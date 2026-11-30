@@ -60,7 +60,6 @@ export function SettlementCard({
       }
       testID="weekly-settlement-card"
     >
-      {corner ? <View className="absolute right-1 top-1">{corner}</View> : null}
       <Text className="text-overline text-text-muted">WEEKLY SETTLEMENT</Text>
       <Text className="mt-1 text-body-lg text-text-primary">{view.heading}</Text>
       <Text className="text-display text-text-primary" style={{ fontVariant: ["tabular-nums"] }} testID="weekly-settlement-amount">
@@ -76,6 +75,8 @@ export function SettlementCard({
           {due}
         </Text>
       ) : null}
+      {/* Last, so it sits above the text it overlaps and takes the tap. */}
+      {corner ? <View className="absolute right-1 top-1">{corner}</View> : null}
     </View>
   );
 }

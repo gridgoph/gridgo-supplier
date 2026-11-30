@@ -164,13 +164,13 @@ function WeeklyMoney({
             />
           ) : (
             <View className="gg-card gap-1" testID="weekly-settlement-empty">
-              <View className="absolute right-1 top-1">{history}</View>
               <Text className="text-overline text-text-muted">WEEKLY SETTLEMENT</Text>
               <Text className="text-body-lg text-text-primary">Nothing to settle yet</Text>
               <Text className="text-body text-text-secondary">
                 Every week GRIDGO takes its fees on your cash orders out of what it owes you for QR
                 orders, and settles the rest.
               </Text>
+              <View className="absolute right-1 top-1">{history}</View>
             </View>
           )}
           {note ? <SettlementNote text={note} testID="weekly-settlement-note" /> : null}
