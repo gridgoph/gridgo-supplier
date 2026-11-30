@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { router } from "expo-router";
 
 import AddExtraSheet from "@/app/express-extra";
 import ExpressOfferScreen from "@/app/express-offer";
 import * as api from "@/lib/api";
+import { useExtraAgreements } from "@/store/expressExtras";
 import { useSession } from "@/store/session";
 
 /**
@@ -67,6 +68,7 @@ const owner = { id: "u1", email: "o@example.test", name: "Dana", role: "supplier
 beforeEach(() => {
   jest.clearAllMocks();
   useSession.setState({ user: owner });
+  useExtraAgreements.setState({ byOrder: {}, edits: {} });
   jest.mocked(api.getFile).mockResolvedValue({ originalFilename: "Sample-Quotation.pdf" } as never);
   jest.mocked(api.getClientChat).mockResolvedValue({
     chat: null,
@@ -126,6 +128,17 @@ it("adds an extra against the client's message", async () => {
     ]),
   );
   expect(router.back).toHaveBeenCalled();
+  await view.unmount();
+});
+
+it("reads the job again when an extra is added in the panel over the card", async () => {
+  jest.mocked(api.getOrder).mockResolvedValueOnce(offer(null)).mockResolvedValue(offer());
+  const view = await render(<ExpressOfferScreen />);
+  expect(await screen.findByText("Accept · ₱108")).toBeTruthy();
+  await act(async () => {
+    useExtraAgreements.getState().remember("ord_x", "Staple by set|1|100", clientMessage.id);
+  });
+  expect(await screen.findByText("Accept · ₱111")).toBeTruthy();
   await view.unmount();
 });
 

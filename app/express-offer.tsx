@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -113,6 +113,11 @@ export default function ExpressOfferScreen() {
   const extras = shopExtrasOf(job);
   const { candidates } = useChatAgreement(orderId || undefined, extrasOpen);
   const known = useExtraAgreements((s) => s.byOrder[orderId]) ?? NO_AGREEMENTS;
+  // An extra added in the panel over this card: read the job again for the new total.
+  const edits = useExtraAgreements((s) => s.edits[orderId] ?? 0);
+  useEffect(() => {
+    if (edits > 0) void reload();
+  }, [edits, reload]);
   const [extrasBusy, setExtrasBusy] = useState(false);
   const total = acceptTotalMinor(price, extras);
   const latest = candidates[0] ?? null;

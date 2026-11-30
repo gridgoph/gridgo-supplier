@@ -1,5 +1,5 @@
 import { ChevronLeft } from "lucide-react-native";
-import { Pressable, Text, View } from "react-native";
+import { Pressable, Text, View, useWindowDimensions } from "react-native";
 import { useCallback } from "react";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
@@ -29,6 +29,7 @@ export default function ClientChatScreen() {
   const { id, client } = useLocalSearchParams<{ id: string; client?: string }>();
   const router = useRouter();
   const colors = useThemeColors();
+  const { width } = useWindowDimensions();
   const { job, loading } = useJob(id);
   const shopName = useSession((s) => s.user?.supplierName?.trim() || "your shop");
 
@@ -77,7 +78,7 @@ export default function ClientChatScreen() {
           options={{
             ...escape,
             headerTitle: () => (
-              <View className="flex-row items-center gap-3" style={{ maxWidth: 240 }} testID="express-chat-header">
+              <View className="flex-row items-center gap-3" style={{ maxWidth: Math.max(160, width - TITLE_RESERVE) }} testID="express-chat-header">
                 <PersonCircle name={name} tone="plain" size={40} />
                 <View className="min-w-0 shrink">
                   <Text className="text-body-lg font-bold text-text-primary" numberOfLines={1}>
@@ -91,7 +92,7 @@ export default function ClientChatScreen() {
             ),
             headerRight: () => (
               <View
-                className="rounded-pill px-3 py-1"
+                className="mr-1 rounded-pill px-3 py-1"
                 style={{ backgroundColor: ready ? colors.success : colors.surfaceVariant }}
                 accessibilityLabel={`Status: ${status}`}
                 testID="express-chat-status"
@@ -115,3 +116,6 @@ export default function ClientChatScreen() {
     </>
   );
 }
+
+/** Room beside the client's name for the back control and the status chip. */
+const TITLE_RESERVE = 170;
