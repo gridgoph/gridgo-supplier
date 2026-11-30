@@ -84,7 +84,7 @@ export default function TeamTab() {
 
   return (
     <View className="gg-screen">
-      <ScrollView className="flex-1" contentContainerClassName="gg-page gap-6 pb-6">
+      <ScrollView className="flex-1" contentContainerClassName="gg-page gap-4 pb-4">
         <ScreenHeader
           title="Team"
           right={
@@ -114,7 +114,7 @@ export default function TeamTab() {
         {team && layout ? (
           <>
             {/* Whose shop, and everyone on it: Owner, Managers, then Staff. */}
-            <View className="gg-card gap-4" testID="team-shop-card">
+            <View className="gg-card gap-3" testID="team-shop-card">
               <Text className="text-h3 text-text-primary" numberOfLines={2}>
                 {team.shopName ?? fallbackShopName ?? "Your shop"}
               </Text>
@@ -169,7 +169,7 @@ export default function TeamTab() {
             ) : null}
 
             {manage ? (
-              <View className="gap-3">
+              <View className="gap-2">
                 <Text className="text-overline text-text-muted">ADD TO YOUR TEAM</Text>
                 <View className="gg-card-flush" testID="team-add-options">
                   <OptionRow
@@ -263,7 +263,7 @@ function OptionRow({
       accessibilityHint={detail}
       accessibilityState={{ disabled }}
       className={[
-        "min-h-16 flex-row items-center gap-3 px-4 py-3",
+        "min-h-16 flex-row items-center gap-3 px-4 py-2.5",
         divided ? "border-t border-outline-subtle" : "",
         disabled ? "opacity-50" : "",
       ]

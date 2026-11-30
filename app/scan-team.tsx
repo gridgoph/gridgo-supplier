@@ -101,6 +101,8 @@ export default function ScanTeamScreen() {
         barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
         onBarcodeScanned={({ data }) => void onScanned(data)}
       />
+      {/* A dark wash, so the words read over any scene the camera sees. */}
+      <View pointerEvents="none" className="absolute inset-0" style={{ backgroundColor: DARK.scrim }} />
       <View pointerEvents="none" className="absolute inset-0 items-center justify-center gap-10 px-6">
         {/* The target: where to hold the code. Corners only, so the code shows through. */}
         <View style={{ width: 240, height: 240 }}>
