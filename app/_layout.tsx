@@ -264,6 +264,12 @@ function RootStack({ introDone }: { introDone: boolean }) {
       */}
       <Stack.Screen name="app-update" options={sheetScreenOptions(scheme)} />
       {/*
+        The list picker sheet. Public, because the onboarding line asks for
+        opening and closing times before the shop exists (report 2EBCAAF0);
+        it only ever draws the question a screen has just asked.
+      */}
+      <Stack.Screen name="pick" options={sheetScreenOptions(scheme)} />
+      {/*
         One legal document, by its version. Public: apply links to it before
         there is an account, and the agreement screen opens it while the rest
         of the app is closed.
@@ -413,7 +419,6 @@ function RootStack({ introDone }: { introDone: boolean }) {
         */}
         <Stack.Screen name="confirm" options={sheetScreenOptions(scheme)} />
         <Stack.Screen name="pick-date" options={sheetScreenOptions(scheme)} />
-        <Stack.Screen name="pick" options={sheetScreenOptions(scheme)} />
         {/*
           The notifications explainer opens by itself over Home — see
           `hooks/usePushPromptCheck`. Signed-in, because what it promises is a
@@ -441,15 +446,16 @@ function RootStack({ introDone }: { introDone: boolean }) {
       */}
       <Stack.Protected guard={floorOpen && runsShop}>
         {/*
-          Guided sign-up after the shop opens (gridgo-supplier#265): the same
-          map of steps, each opening a screen the shop already has, then the
-          finish. An Owner or the Manager who registered the shop; never Staff.
+          The onboarding line after the shop opens (report 2EBCAAF0): step 7,
+          the payout QR and the finish, then "You're live". The Owner finishes;
+          GRIDGO refuses the finish to anyone else.
         */}
         <Stack.Screen
           name="setup"
-          options={{ title: "Set up your shop", headerBackButtonDisplayMode: "minimal" }}
+          options={{ title: "How you get paid", headerBackButtonDisplayMode: "minimal" }}
         />
-        <Stack.Screen name="setup-ready" options={{ headerShown: false, title: "Ready", gestureEnabled: false }} />
+        <Stack.Screen name="setup-ready" options={{ headerShown: false, title: "You're live", gestureEnabled: false }} />
+        <Stack.Screen name="setup-next" options={sheetScreenOptions(scheme)} />
         <Stack.Screen
           name="team-invite"
           options={{ title: "Add to your team", headerBackButtonDisplayMode: "minimal" }}

@@ -34,7 +34,7 @@ export default function SignupLayout() {
       <Stack.Screen
         name="start"
         options={{
-          title: "Before you start",
+          title: "How do you print?",
           headerLeft: (props) => (
             <HeaderBackButton
               tintColor={props.tintColor}
@@ -44,12 +44,12 @@ export default function SignupLayout() {
           ),
         }}
       />
-      <Stack.Screen name="account" options={{ title: "Your sign-in" }} />
-      <Stack.Screen name="missions" options={{ title: "Set up your shop" }} />
+      <Stack.Screen name="account" options={{ title: "Create your account" }} />
       <Stack.Screen name="your-shop" options={{ title: "Your shop" }} />
       <Stack.Screen name="pin" options={{ title: "Pin your shop" }} />
+      <Stack.Screen name="pickup" options={{ title: "Pickup point" }} />
       <Stack.Screen name="prints" options={{ title: "What you print" }} />
-      <Stack.Screen name="open-shop" options={{ title: "Who takes jobs" }} />
+      <Stack.Screen name="hours" options={{ title: "Your hours" }} />
       <Stack.Screen
         name="index"
         options={{

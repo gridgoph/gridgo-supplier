@@ -1,51 +1,54 @@
 import { useAuth } from "@clerk/expo";
 import { router } from "expo-router";
+import { House, Store } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import { ErrorNotice } from "@/components/ErrorNotice";
-import { OnboardingStep } from "@/components/OnboardingStep";
+import { Pressable } from "@/components/Pressable";
 import { PrimaryButton } from "@/components/PrimaryButton";
-import { SecondaryButton } from "@/components/SecondaryButton";
 import { SessionWait } from "@/components/SessionWait";
-import { CheckboxRow } from "@/components/controls/CheckboxRow";
-import { FieldShell } from "@/components/controls/FieldShell";
-import { OptionList } from "@/components/controls/OptionList";
+import { ChoiceCard } from "@/components/onboarding/ChoiceCard";
+import { LineStep } from "@/components/onboarding/LineStep";
 import { useApplyEntry } from "@/hooks/useApplyEntry";
-import {
-  EMPTY_ELIGIBILITY,
-  eligibilityProblems,
-  isHomeKind,
-  ROLE_OPTIONS,
-  shopKindOptions,
-  type Eligibility,
-} from "@/lib/guidedSignup";
+import { EMPTY_ELIGIBILITY, isHomeKind, type ShopKind } from "@/lib/guidedSignup";
 import { HOME_NOT_OPEN_YET, homePrintingOffered, type HomeOffer } from "@/lib/homePrinter";
+import { lineStepLabel } from "@/lib/shopOnboarding";
 import { useGuidedSignup } from "@/store/guidedSignup";
 import { useSignupDraft } from "@/store/signupDraft";
 
+const KINDS: readonly { value: ShopKind; title: string; detail: string; local: string; Icon: typeof Store }[] = [
+  {
+    value: "print_shop",
+    title: "Print shop",
+    detail: "Students walk in to your counter",
+    local: "Imprentahan nga tindahan",
+    Icon: Store,
+  },
+  {
+    value: "home_printer",
+    title: "Home printer",
+    detail: "You print from home, Short, A4 and Long",
+    local: "Nag-print sa balay",
+    Icon: House,
+  },
+];
+
 /**
- * Step 0: three answers before anything else (gridgo-supplier#265).
+ * Step 1 of the line: how the shop prints (report 2EBCAAF0).
  *
- * Asked before the sign-in exists, so nobody under 18 is asked for an email
- * first. The answers wait on the phone until there is a session to save them
- * with. A phone already signed in at Clerk goes straight to wherever GRIDGO
- * says the sign-up stands.
- *
- * "I print from home" (gridgo-api#412) is drawn only when GRIDGO offers home
- * printing, so an older API keeps today's two questions. A home printer is
- * its own owner, so the owner question goes away for them.
+ * Asked before any account exists, and kept on the phone until there is a
+ * session to save it with. "Home printer" is drawn only while GRIDGO offers
+ * home printing, so an API without it keeps one honest choice. A phone
+ * already signed in goes straight to wherever GRIDGO says the line stands.
  */
 export default function SignupStartStep() {
   const { isSignedIn } = useAuth();
   const draft = useSignupDraft((s) => s.draft);
   const patch = useSignupDraft((s) => s.patch);
   const { enter, entering, entryError } = useApplyEntry();
-  const [showProblems, setShowProblems] = useState(false);
-  // Sent back here because GRIDGO did not take home printing: answer again, no auto-entry.
   const [checking, setChecking] = useState(Boolean(isSignedIn) && !useGuidedSignup.getState().homeUnavailable);
   const checked = useRef(false);
-  // Shown unless GRIDGO said it does not take home printers (see `homeKindHonoured`).
   const [offer, setOffer] = useState<HomeOffer>("unknown");
   const homeUnavailable = useGuidedSignup((s) => s.homeUnavailable);
   const homeOffered = offer === "offered" || (offer === "unknown" && !homeUnavailable);
@@ -60,40 +63,23 @@ export default function SignupStartStep() {
     };
   }, []);
 
-  const stored: Eligibility = draft.eligibility ?? EMPTY_ELIGIBILITY;
-  // A home choice kept from a GRIDGO that offered it is dropped where it is not.
-  const value: Eligibility = !homeOffered && isHomeKind(stored) ? { ...stored, shopKind: null } : stored;
-  const home = isHomeKind(value);
-  const problems = eligibilityProblems(value);
-  const problem = (field: keyof Eligibility) => (showProblems ? (problems[field] ?? null) : null);
+  const stored = draft.eligibility ?? EMPTY_ELIGIBILITY;
+  const kind: ShopKind = !homeOffered && isHomeKind(stored) ? "print_shop" : (stored.shopKind ?? "print_shop");
 
   // Signed in already (back from Sign in, or reopening the app): GRIDGO knows
-  // where this sign-up stands, unless step 0 has not been answered anywhere.
+  // where the line stands once it has the first answer.
   useEffect(() => {
     if (!isSignedIn || checked.current || useGuidedSignup.getState().homeUnavailable) return;
     checked.current = true;
     void (async () => {
-      const local = useSignupDraft.getState().draft.eligibility;
-      const answered = Boolean(local && !Object.keys(eligibilityProblems(local)).length);
-      if (answered) {
-        await enter();
-      } else {
-        const mode = await useGuidedSignup.getState().load();
-        if (mode === "legacy" || useGuidedSignup.getState().signup?.steps.eligibility) await enter();
-      }
+      const mode = await useGuidedSignup.getState().load();
+      if (mode === "legacy" || useGuidedSignup.getState().signup?.steps.eligibility) await enter();
       setChecking(false);
     })();
   }, [enter, isSignedIn]);
 
-  function edit(next: Partial<Eligibility>) {
-    patch({ eligibility: { ...value, ...next } });
-  }
-
   async function next() {
-    if (Object.keys(problems).length) {
-      setShowProblems(true);
-      return;
-    }
+    patch({ eligibility: { ...stored, shopKind: kind } });
     if (isSignedIn) {
       await enter();
       return;
@@ -104,79 +90,56 @@ export default function SignupStartStep() {
   if (checking) return <SessionWait tone="in" role="supplier" />;
 
   return (
-    <OnboardingStep
-      progress={{ label: "Takes 30 sec", now: 0, max: home ? 5 : 6 }}
-      title="Tell us about you"
-      lede={
-        home
-          ? "Two quick answers. Then you're about 5 minutes from printing."
-          : "Three quick answers. Then your shop is about 5 minutes away."
-      }
-      contentClassName="gap-6 pb-4 pt-4"
+    <LineStep
+      label={lineStepLabel(1)}
+      filled={1}
+      title="How do you print?"
+      lede="Pick one. You can add more later."
       footer={
         <>
           {entryError ? <ErrorNotice message={entryError} /> : null}
           <PrimaryButton
-            label={entering ? "Opening…" : "Start"}
-            hint="Sugdi na"
+            label={entering ? "Opening…" : "Continue"}
+            hint="Padayon"
             disabled={entering}
             onPress={() => void next()}
+            testID="start-continue"
           />
           {isSignedIn ? null : (
-            <SecondaryButton
-              label="I already have an account"
+            <Pressable
               onPress={() => router.replace("/(auth)/login")}
-            />
+              accessibilityRole="link"
+              accessibilityLabel="I already have an account"
+              className="gg-touch items-center justify-center"
+              style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+            >
+              <Text className="text-body-lg font-medium text-text-primary">
+                I already have an account · Naa na koy account
+              </Text>
+            </Pressable>
           )}
         </>
       }
     >
-      <FieldShell label="Where do you print?" error={problem("shopKind")}>
-        <OptionList
-          options={shopKindOptions(homeOffered)}
-          value={value.shopKind}
-          onChange={(shopKind) => edit({ shopKind })}
-          accessibilityLabel="Where do you print?"
-        />
-      </FieldShell>
-
+      <View className="gap-3">
+        {KINDS.filter((option) => homeOffered || option.value !== "home_printer").map((option) => (
+          <ChoiceCard
+            key={option.value}
+            selected={kind === option.value}
+            onPress={() => patch({ eligibility: { ...stored, shopKind: option.value } })}
+            title={option.title}
+            detail={option.detail}
+            local={option.local}
+            Icon={option.Icon}
+            testID={`kind-${option.value}`}
+          />
+        ))}
+      </View>
       {homeUnavailable ? (
-        <Text className="-mt-3 text-caption text-text-muted" testID="home-not-open">
+        <Text className="text-caption text-text-muted" testID="home-not-open">
           {HOME_NOT_OPEN_YET}
         </Text>
       ) : null}
-
-      {home ? (
-        <Text className="-mt-3 text-caption text-text-muted" testID="home-kind-note">
-          {"No shop hours: you go online when you're ready. Clients only ever see your barangay."}
-        </Text>
-      ) : null}
-
-      {home ? null : (
-        <FieldShell label="Are you the owner?" error={problem("registrantRole")}>
-          <OptionList
-            options={ROLE_OPTIONS}
-            value={value.registrantRole}
-            onChange={(registrantRole) => edit({ registrantRole })}
-            accessibilityLabel="Are you the owner?"
-          />
-        </FieldShell>
-      )}
-      {!home && value.registrantRole === "manager" ? (
-        <Text className="-mt-3 text-caption text-text-muted">
-          {"You set up the shop. Your owner gets a link to claim it and sets where GRIDGO pays."}
-        </Text>
-      ) : null}
-
-      <View className="gap-2">
-        <CheckboxRow
-          checked={value.adult}
-          onChange={(adult) => edit({ adult })}
-          label="I am 18 or older"
-          hint="18 anyos pataas ko"
-        />
-        {problem("adult") ? <Text className="text-caption text-error">{problem("adult")}</Text> : null}
-      </View>
-    </OnboardingStep>
+    </LineStep>
   );
 }

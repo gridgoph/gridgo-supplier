@@ -1,27 +1,28 @@
-import { Stack, router } from "expo-router";
+import { router } from "expo-router";
 import { useEffect, useRef, useState } from "react";
 import { Keyboard, Text, View } from "react-native";
 import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 
 import { BusyOverlay } from "@/components/BusyOverlay";
 import { ErrorNotice } from "@/components/ErrorNotice";
-import { OnboardingStep } from "@/components/OnboardingStep";
+import { LineStep } from "@/components/onboarding/LineStep";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { ShopLocationPicker } from "@/components/ShopLocationPicker";
-import { CheckboxRow } from "@/components/controls/CheckboxRow";
 import { HomePinFields } from "@/components/home/HomePinFields";
-import { isHomeSignup, locationValue, missionProgress, pinStepProblem } from "@/lib/guidedSignup";
+import { isHomeKind, isHomeSignup, locationValue, pinStepProblem } from "@/lib/guidedSignup";
 import { homePinDraftFrom, homePinProblems, homePinValue, type HomePinDraft } from "@/lib/homePrinter";
-import { returnToMissions, useGuidedStepDraft } from "@/hooks/useApplyEntry";
+import { useGuidedStepDraft } from "@/hooks/useApplyEntry";
+import { lineStepLabel, resumeRoute } from "@/lib/shopOnboarding";
 import { useGuidedSignup } from "@/store/guidedSignup";
 import { useSignupDraft } from "@/store/signupDraft";
 
 /**
- * Mission 2: the pin, and the one consent it needs (gridgo-supplier#265).
+ * Step 4 of the line: the pin (report 2EBCAAF0) — search, Use my location,
+ * drag, and the arrows to move it a little, all in `ShopLocationPicker`.
  *
- * The consent is GRIDGO's own sentence, drawn and sent back word for word:
- * GRIDGO stores the wording with the time it received it, and refuses any
- * other wording. Nothing here paraphrases it.
+ * GRIDGO stores its own location consent with the time it received it and
+ * refuses any other wording, so the sentence is drawn above the action word
+ * for word, and "Use this pin" is the agreement to it.
  */
 export default function SignupPinStep() {
   useGuidedStepDraft();
@@ -60,24 +61,23 @@ function HomePinStep() {
     setBusy(true);
     const result = await save("location", value);
     setBusy(false);
-    if (result.status === "ok") returnToMissions();
-    else if (result.status === "enrolled") router.replace("/(auth)/signup/missions");
+    if (result.status === "ok") router.push(resumeRoute(result.signup, { home: isHomeKind(result.signup.steps.eligibility), haveContact: true }));
+    else if (result.status === "enrolled") router.replace("/setup");
     else setError(result.status === "failed" ? result.message : "Try again in a moment.");
   }
 
   return (
     <>
-      <Stack.Screen options={{ title: "Your home pin" }} />
-      <OnboardingStep
-        progress={missionProgress("pin", true)}
-        title="Your home pin"
-        lede="Where your rider picks up. Only GRIDGO and your rider see it."
-        contentClassName="gap-6 pb-4 pt-4"
+      <LineStep
+        label={lineStepLabel(4, true)}
+        filled={4}
+        title="Pin your home"
+        lede="Only GRIDGO sees your home. You choose where students pick up next."
         overlay={<BusyOverlay visible={busy} label="Saving…" />}
         footer={
           <>
             {error ? <ErrorNotice message={error} /> : null}
-            <PrimaryButton label="Save my pin" hint="I-save" disabled={busy} onPress={() => void next()} />
+            <PrimaryButton label="Use this pin" hint="Gamita kini nga pin" disabled={busy} onPress={() => void next()} />
           </>
         }
       >
@@ -90,7 +90,7 @@ function HomePinStep() {
           onConsent={setConsented}
           onBlockerChange={setBlocker}
         />
-      </OnboardingStep>
+      </LineStep>
     </>
   );
 }
@@ -102,7 +102,7 @@ function ShopPinStep() {
   const draft = useSignupDraft((s) => s.draft);
   const patch = useSignupDraft((s) => s.patch);
   const saved = signup?.steps.location;
-  const [consented, setConsented] = useState(Boolean(saved));
+  const consented = true;
   const [showProblem, setShowProblem] = useState(false);
   const [blocker, setBlocker] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -141,32 +141,34 @@ function ShopPinStep() {
     setBusy(true);
     const result = await save("location", value);
     setBusy(false);
-    if (result.status === "ok") returnToMissions();
-    else if (result.status === "enrolled") router.replace("/(auth)/signup/missions");
+    if (result.status === "ok") router.push(resumeRoute(result.signup, { home: isHomeKind(result.signup.steps.eligibility), haveContact: true }));
+    else if (result.status === "enrolled") router.replace("/setup");
     else setError(result.status === "failed" ? result.message : "Try again in a moment.");
   }
 
   return (
-    <OnboardingStep
-      progress={missionProgress("pin")}
+    <LineStep
+      label={lineStepLabel(4)}
+      filled={4}
       title="Pin your shop"
-      lede="Riders come to this pin, and delivery fees start here."
+      lede="Students find you by this pin. Put it on your door."
       fill
+      contentClassName="gap-3 pb-4 pt-5"
       scrollRef={scrollRef}
       overlay={<BusyOverlay visible={busy} label="Saving…" />}
       footer={
         <>
-          {/* In the footer so the one required tick is never below the map. */}
+          {/* GRIDGO's own consent, word for word: "Use this pin" agrees to it. */}
           {wording ? (
-            <View testID="location-consent">
-              <CheckboxRow checked={consented} onChange={setConsented} label={wording} />
-            </View>
+            <Text className="text-caption text-text-muted" testID="location-consent">
+              {wording}
+            </Text>
           ) : null}
           {showProblem && problem ? <Text className="text-caption text-error">{problem}</Text> : null}
           {error ? <ErrorNotice message={error} /> : null}
           <PrimaryButton
             label="Use this pin"
-            hint="Gamita kini"
+            hint="Gamita kini nga pin"
             disabled={busy}
             onPress={() => void next()}
           />
@@ -186,6 +188,6 @@ function ShopPinStep() {
           onBlockerChange={setBlocker}
         />
       </View>
-    </OnboardingStep>
+    </LineStep>
   );
 }

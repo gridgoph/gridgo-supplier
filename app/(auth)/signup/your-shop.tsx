@@ -1,291 +1,166 @@
-import { useUser } from "@clerk/expo";
-import { Image } from "expo-image";
-import { Stack, router } from "expo-router";
-import { BadgeCheck, ImagePlus } from "lucide-react-native";
+import { router } from "expo-router";
+import { UserRound, UsersRound } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Text, View } from "react-native";
-import { Pressable } from "@/components/Pressable";
+import { View } from "react-native";
 
 import { BusyOverlay } from "@/components/BusyOverlay";
 import { ErrorNotice } from "@/components/ErrorNotice";
-import { JobTicketCode } from "@/components/JobTicketCode";
-import { OnboardingStep } from "@/components/OnboardingStep";
 import { PrimaryButton } from "@/components/PrimaryButton";
-import { SecondaryButton } from "@/components/SecondaryButton";
 import { FieldShell } from "@/components/controls/FieldShell";
 import { TextField } from "@/components/controls/TextField";
-import { useThemeColors } from "@/hooks/useTheme";
-import {
-  confirmPhoneCode,
-  isVerifiedPhone,
-  resendPhoneCode,
-  startPhoneConfirm,
-  type ClerkPhoneNumber,
-  type ClerkPhoneUser,
-} from "@/lib/clerkPhone";
-import {
-  isHomeSignup,
-  isManagerSignup,
-  missionProgress,
-  philippineMobile,
-  shopProblems,
-  shopValue,
-  type ShopFields,
-} from "@/lib/guidedSignup";
-import { choosePhoto } from "@/lib/pickFile";
-import { returnToMissions, useGuidedStepDraft } from "@/hooks/useApplyEntry";
+import { ChoiceCard } from "@/components/onboarding/ChoiceCard";
+import { LineStep } from "@/components/onboarding/LineStep";
+import { TickRow } from "@/components/onboarding/TickRow";
+import { useGuidedStepDraft } from "@/hooks/useApplyEntry";
+import { isHomeKind, shopValue } from "@/lib/guidedSignup";
+import { HOME_NOT_OPEN_YET, homeKindHonoured } from "@/lib/homePrinter";
+import { lineStepLabel, resumeRoute } from "@/lib/shopOnboarding";
 import { useGuidedSignup } from "@/store/guidedSignup";
 import { useSignupDraft } from "@/store/signupDraft";
 
+type Role = "owner" | "team";
+
 /**
- * Mission 1: your shop (gridgo-supplier#265).
+ * Step 3 of the line: the shop's name, who is signing up, and 18+
+ * (report 2EBCAAF0).
  *
- * The mobile is confirmed here with a texted code because GRIDGO checks it on
- * Clerk's record, not on what was typed: riders and Operations call this
- * number. A manager also names the owner's mobile, which is where the owner's
- * claim link is tied — it grants nothing by itself.
+ * Only an owner opens a shop on this line. A manager or staff member is sent
+ * to the team QR instead (report R9): their owner adds them to the shop that
+ * already exists. Saving this step also records the answers from step 1 —
+ * GRIDGO takes them together, once there is a session.
  */
 export default function SignupYourShopStep() {
   useGuidedStepDraft();
-  const colors = useThemeColors();
-  const { user } = useUser();
-  const clerkUser = user as unknown as ClerkPhoneUser | null;
   const signup = useGuidedSignup((s) => s.signup);
   const save = useGuidedSignup((s) => s.save);
   const draft = useSignupDraft((s) => s.draft);
   const patch = useSignupDraft((s) => s.patch);
-  const manager = isManagerSignup(signup);
-  // A home printer's name and photo never reach a client (gridgo-api#412):
-  // no logo, and the name is said to be GRIDGO's only.
-  const home = isHomeSignup(signup);
-  const progress = missionProgress("shop", home);
+  const eligibility = draft.eligibility ?? { shopKind: null, registrantRole: null, adult: false };
+  const home = isHomeKind(eligibility) || isHomeKind(signup?.steps.eligibility);
+  const [role, setRole] = useState<Role>("owner");
   const [showProblems, setShowProblems] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [codeFor, setCodeFor] = useState<ClerkPhoneNumber | null>(null);
-  const [code, setCode] = useState("");
-  const [confirmedNow, setConfirmedNow] = useState<string | null>(null);
   const prefilled = useRef(false);
 
-  // Resume: what GRIDGO already saved fills the fields once.
   useEffect(() => {
     const saved = signup?.steps.shop;
     if (prefilled.current || !saved) return;
     prefilled.current = true;
-    patch({
-      shopName: draft.shopName || saved.shopName,
-      contactName: draft.contactName || saved.contactName,
-      phone: draft.phone || saved.phone,
-      ownerPhone: draft.ownerPhone || saved.ownerPhone || "",
-    });
-  }, [draft.contactName, draft.ownerPhone, draft.phone, draft.shopName, patch, signup]);
+    if (!draft.shopName) patch({ shopName: saved.shopName });
+  }, [draft.shopName, patch, signup]);
 
-  const fields: ShopFields = {
-    shopName: draft.shopName,
-    contactName: draft.contactName,
-    phone: draft.phone,
-    ownerPhone: draft.ownerPhone ?? "",
-  };
-  const mobile = philippineMobile(draft.phone);
-  const phoneConfirmed = Boolean(mobile && (confirmedNow === mobile || isVerifiedPhone(clerkUser, mobile)));
-  const problems = shopProblems(fields, { manager, phoneConfirmed, home });
-  const problem = (field: keyof ShopFields) => (showProblems ? (problems[field] ?? null) : null);
-
-  async function sendCode() {
-    setError(null);
-    if (!mobile || !clerkUser) {
-      setShowProblems(true);
-      return;
-    }
-    setBusy(true);
-    const started = await startPhoneConfirm(clerkUser, mobile);
-    setBusy(false);
-    if (started.status === "verified") setConfirmedNow(mobile);
-    else if (started.status === "code_sent") {
-      setCode("");
-      setCodeFor(started.phone);
-    } else setError(started.message);
-  }
-
-  async function confirm() {
-    if (!codeFor || !clerkUser || code.replace(/\D/g, "").length < 6) return;
-    setBusy(true);
-    const problem = await confirmPhoneCode(clerkUser, codeFor, code);
-    setBusy(false);
-    if (problem) {
-      setError(problem);
-      return;
-    }
-    setError(null);
-    setConfirmedNow(codeFor.phoneNumber);
-    setCodeFor(null);
-  }
-
-  async function pickLogo() {
-    const picked = await choosePhoto();
-    if (picked.ok) patch({ logo: picked.document });
-  }
+  const nameProblem = draft.shopName.trim() ? null : "Enter your shop's name.";
+  const adultProblem = eligibility.adult ? null : "You must be 18 or older to open a shop on GRIDGO.";
 
   async function next() {
     setError(null);
-    if (Object.keys(problems).length) {
+    if (role === "team") {
+      router.push("/join-team");
+      return;
+    }
+    if (nameProblem || adultProblem) {
       setShowProblems(true);
       return;
     }
     setBusy(true);
-    const result = await save("shop", shopValue(fields, manager));
-    setBusy(false);
-    if (result.status === "ok") {
-      returnToMissions();
-      return;
+    try {
+      const shopKind = home ? "home_printer" : "print_shop";
+      const saved = signup?.steps.eligibility;
+      if (!saved || saved.shopKind !== shopKind || saved.registrantRole !== "owner") {
+        const before = useGuidedSignup.getState().terms?.locationConsentWording ?? "";
+        const result = await save("eligibility", { shopKind, registrantRole: "owner", adult: true });
+        if (result.status !== "ok") {
+          setError(result.status === "failed" ? result.message : "Try again in a moment.");
+          return;
+        }
+        // A GRIDGO without home printers would open a print shop: say so, and ask again.
+        if (home && !homeKindHonoured(before, result.terms.locationConsentWording)) {
+          useGuidedSignup.setState({ homeUnavailable: true });
+          patch({ eligibility: { ...eligibility, shopKind: null } });
+          setError(HOME_NOT_OPEN_YET);
+          router.replace("/(auth)/signup/start");
+          return;
+        }
+      }
+      const result = await save(
+        "shop",
+        shopValue({ shopName: draft.shopName, contactName: draft.contactName, phone: draft.phone, ownerPhone: "" }, false),
+      );
+      if (result.status === "ok") {
+        router.push(resumeRoute(result.signup, { home, haveContact: true }));
+        return;
+      }
+      if (result.status === "enrolled") {
+        router.replace("/setup");
+        return;
+      }
+      if (result.status === "failed" && /confirm your mobile/i.test(result.message)) {
+        router.replace("/(auth)/signup/account");
+        return;
+      }
+      setError(result.status === "failed" ? result.message : "Try again in a moment.");
+    } finally {
+      setBusy(false);
     }
-    if (result.status === "enrolled") {
-      router.replace("/(auth)/signup/missions");
-      return;
-    }
-    setError(result.status === "failed" ? result.message : "Try again in a moment.");
-  }
-
-  if (codeFor) {
-    return (
-      <OnboardingStep progress={progress} title="Enter the code" lede="" contentClassName="gap-6 pb-4 pt-4">
-        <JobTicketCode
-          title=""
-          email={draft.phone.trim()}
-          value={code}
-          onChange={setCode}
-          onVerify={() => void confirm()}
-          onResend={() => {
-            void resendPhoneCode(codeFor).then(setError);
-          }}
-          verifyLabel="Confirm number"
-          busy={busy}
-          error={error}
-        />
-        <SecondaryButton label="Change the number" onPress={() => setCodeFor(null)} />
-      </OnboardingStep>
-    );
   }
 
   return (
-    <>
-      {home ? <Stack.Screen options={{ title: "About you" }} /> : null}
-      <OnboardingStep
-        progress={progress}
-        title={home ? "About you" : "Your shop"}
-        lede={
-          home
-            ? "Clients never see your name. GRIDGO and your rider call this number."
-            : "What clients and riders see, and the number they call."
-        }
-        contentClassName="gap-6 pb-4 pt-4"
-        overlay={<BusyOverlay visible={busy} label="Saving…" />}
-        footer={
-          <>
-            {error ? <ErrorNotice message={error} /> : null}
-            <PrimaryButton label="Save" hint="I-save" disabled={busy} onPress={() => void next()} />
-          </>
-        }
-      >
-        {home ? null : (
-          <Pressable
-            onPress={() => void pickLogo()}
-            accessibilityRole="button"
-            accessibilityLabel={draft.logo ? "Change your shop logo" : "Add your shop logo"}
-            className="flex-row items-center gap-3"
-            style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
-          >
-            <View className="h-16 w-16 items-center justify-center overflow-hidden rounded-card border border-outline bg-surface-variant">
-              {draft.logo ? (
-                <Image
-                  source={{ uri: draft.logo.uri }}
-                  style={{ width: 64, height: 64 }}
-                  contentFit="cover"
-                />
-              ) : (
-                <ImagePlus size={24} color={colors.textMuted} aria-hidden />
-              )}
-            </View>
-            <View className="min-w-0 flex-1">
-              <Text className="text-body font-medium text-text-primary">
-                {draft.logo ? "Change logo" : "Add your logo"}
-              </Text>
-              <Text className="text-caption text-text-muted">Optional. You can add it later.</Text>
-            </View>
-          </Pressable>
-        )}
-
-        <FieldShell
-          label={home ? "A name for your printing" : "Shop name"}
-          hint={home ? "Only GRIDGO sees this. Clients see your barangay." : undefined}
-          error={problem("shopName")}
-        >
-          <TextField
-            value={draft.shopName}
-            onChange={(shopName) => patch({ shopName })}
-            kind="name"
-            placeholder={home ? "For example, Night prints" : "Your shop's name"}
-            accessibilityLabel={home ? "A name for your printing" : "Shop name"}
+    <LineStep
+      label={lineStepLabel(3)}
+      filled={3}
+      title="Your shop"
+      lede="This is the name students see on the map."
+      overlay={<BusyOverlay visible={busy} label="Saving…" />}
+      footer={
+        <>
+          {error ? <ErrorNotice message={error} /> : null}
+          <PrimaryButton label="Continue" hint="Padayon" disabled={busy} onPress={() => void next()} testID="shop-continue" />
+        </>
+      }
+    >
+      <FieldShell label="Shop name" error={showProblems ? nameProblem : null}>
+        <TextField
+          value={draft.shopName}
+          onChange={(shopName) => patch({ shopName })}
+          kind="name"
+          placeholder="Your shop's name"
+          accessibilityLabel="Shop name"
+        />
+      </FieldShell>
+      <FieldShell label="You are the">
+        <View className="gap-3">
+          <ChoiceCard
+            selected={role === "owner"}
+            onPress={() => setRole("owner")}
+            title="I own the shop"
+            local="Ako ang tag-iya"
+            Icon={UserRound}
+            testID="role-owner"
           />
-        </FieldShell>
-
-        <FieldShell label="Your name" error={problem("contactName")}>
-          <TextField
-            value={draft.contactName}
-            onChange={(contactName) => patch({ contactName })}
-            kind="name"
-            placeholder="First and last name"
-            accessibilityLabel="Your name"
+          <ChoiceCard
+            selected={role === "team"}
+            onPress={() => setRole("team")}
+            title="Manager or staff?"
+            detail="Ask the owner for a team QR instead"
+            local="Pangayo og QR sa tag-iya"
+            Icon={UsersRound}
+            testID="role-team"
           />
-        </FieldShell>
-
-        <FieldShell
-          label="Your mobile"
-          hint={phoneConfirmed ? undefined : "We text you a code to confirm it."}
-          error={problem("phone")}
-        >
-          <TextField
-            value={draft.phone}
-            onChange={(phone) => {
-              patch({ phone });
-              setConfirmedNow(null);
-            }}
-            kind="phone"
-            placeholder="0917 123 4567"
-            accessibilityLabel="Your mobile"
+        </View>
+      </FieldShell>
+      {role === "owner" ? (
+        <View>
+          <TickRow
+            checked={eligibility.adult}
+            onChange={(adult) => patch({ eligibility: { ...eligibility, adult } })}
+            label="I am 18 or older"
+            local="18 anyos pataas ko"
+            testID="adult-tick"
           />
-        </FieldShell>
-        {phoneConfirmed ? (
-          <View className="-mt-3 flex-row items-center gap-2" testID="phone-confirmed">
-            <BadgeCheck size={18} color={colors.success} aria-hidden />
-            <Text className="text-caption font-medium text-success">Number confirmed</Text>
-          </View>
-        ) : (
-          <View className="-mt-3">
-            <SecondaryButton
-              label="Text me a code"
-              disabled={busy || !mobile}
-              onPress={() => void sendCode()}
-            />
-          </View>
-        )}
-
-        {manager ? (
-          <FieldShell
-            label="Owner's mobile"
-            hint="Your owner gets a link to claim the shop. It only works with this number."
-            error={problem("ownerPhone")}
-          >
-            <TextField
-              value={draft.ownerPhone ?? ""}
-              onChange={(ownerPhone) => patch({ ownerPhone })}
-              kind="phone"
-              placeholder="0917 765 4321"
-              accessibilityLabel="Owner's mobile"
-            />
-          </FieldShell>
-        ) : null}
-      </OnboardingStep>
-    </>
+          {showProblems && adultProblem ? <ErrorNotice message={adultProblem} /> : null}
+        </View>
+      ) : null}
+    </LineStep>
   );
 }

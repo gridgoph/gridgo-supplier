@@ -1360,7 +1360,7 @@ export async function getGuidedSignup(): Promise<unknown> {
 /** Save one step. A stale version is `409 supplier_signup_stale`. */
 export async function saveGuidedSignupStep(
   expectedVersion: number,
-  step: "eligibility" | "shop" | "location" | "prints",
+  step: "eligibility" | "shop" | "location" | "pickup" | "prints" | "hours",
   value: Record<string, unknown>,
 ): Promise<unknown> {
   return request<unknown>("/auth/clerk/supplier-signup", {
@@ -1373,6 +1373,18 @@ export async function saveGuidedSignupStep(
 /** After enrollment: saved steps, `nextStep` and the payout hold, for Owner or Manager. */
 export async function getMySupplierSignup(): Promise<unknown> {
   return request<unknown>("/me/supplier-signup");
+}
+
+/**
+ * `POST /me/supplier-signup/finish` (gridgo-api `docs/SHOP_ONBOARDING_API.md`):
+ * the Owner's last step. `live` is false while GRIDGO's release switches are
+ * off; the setup is saved either way. Read through `finishShopSignup` in `lib/guidedSignup.ts`.
+ */
+export async function finishSupplierSignup(expectedVersion: number): Promise<unknown> {
+  return request<unknown>("/me/supplier-signup/finish", {
+    method: "POST",
+    body: JSON.stringify({ expectedVersion }),
+  });
 }
 
 /** Attach a stored `supplier_shop_image` as the shop's logo. */
@@ -3144,7 +3156,7 @@ export type PayoutAccount = {
   payoutStatus?: unknown;
 };
 
-export type PayoutHolder = "mine" | "family" | "friend" | "staff";
+export type PayoutHolder = "mine" | "family" | "business" | "friend" | "staff";
 
 /**
  * What one save may change. `qrFileId` binds a stored `supplier_payout_qr`
