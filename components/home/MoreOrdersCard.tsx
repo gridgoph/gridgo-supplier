@@ -22,7 +22,7 @@ export function MoreOrdersCard({ documents, takesYellow }: Props) {
   return (
     <View testID="more-orders-card">
       <View className="gap-3 rounded-card border-2 border-action-yellow bg-surface p-4">
-        <Text className="text-overline text-brand">{COPY.eyebrow}</Text>
+        <Text className="text-overline font-bold text-brand">{COPY.eyebrow}</Text>
         <Text className="text-h2 text-text-primary">{COPY.title}</Text>
         <Text className="text-body text-text-secondary">{COPY.body}</Text>
         {takesYellow ? (
