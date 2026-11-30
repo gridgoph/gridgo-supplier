@@ -118,6 +118,23 @@ export const colors = {
 export type ColorToken = keyof typeof colors.light;
 
 /**
+ * A teammate's circle in the shared inbox and its threads (report 2F969819):
+ * each first name keeps one soft colour, so a shop can tell at a glance who
+ * replied. The same in both themes, always with dark ink on top, and always
+ * beside the name or initial — colour never says who on its own.
+ */
+export const personTones = ["#F5B651", "#6EA8FE", "#E3A8F5", "#5CD08A", "#F28B82", "#7DD3C0"] as const;
+export const personToneInk = "#1A1A1A";
+
+/** The colour that stays with one first name. */
+export function personTone(name: string | null | undefined): string {
+  const key = (name ?? "").trim().toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < key.length; i++) hash = (hash * 31 + key.charCodeAt(i)) >>> 0;
+  return personTones[hash % personTones.length];
+}
+
+/**
  * Type scale. Each step names the Satoshi cut it is set in — React Native
  * resolves a font by family, not by weight. Mirrors the `text-*` utilities.
  */

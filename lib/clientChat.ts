@@ -31,12 +31,22 @@ export type ClientChatSummary = {
   closesAt: string | null;
 };
 
+/** A one-tap reply GRIDGO offers this shop now (Express only). */
+export type QuickReply = { code: string; text: string };
+
+/** Someone else writing in this conversation right now (Express only). */
+export type ChatTyping = { firstName: string; role: "client" | "supplier" };
+
 /** What the thread read adds to the job's summary. */
 export type ClientChatThread = ClientChatSummary & {
   /** Messages from the others not read before this read. */
   unread: number;
   /** True once GRIDGO has warned this shop about repeated contact sharing. */
   warned: boolean;
+  /** Express: the one-tap replies the shop may send now. Empty elsewhere. */
+  quickReplies: QuickReply[];
+  /** Express: who else is writing, client or teammate. Never this person. */
+  typing: ChatTyping[];
 };
 
 export type ClientChatSender = "Client" | "Print shop" | "GRIDGO";
@@ -52,6 +62,15 @@ export type ClientChatAttachment = {
 export type ClientChatMessage = {
   id: string;
   senderLabel: ClientChatSender;
+  /**
+   * Express: the first name of the teammate who wrote a shop message, or who
+   * did the thing a system line says. Null for the client and for GRIDGO.
+   */
+  senderFirstName: string | null;
+  /** Express: a line GRIDGO wrote when someone accepted or marked it ready. */
+  systemEvent: "accepted" | "ready" | null;
+  /** Express: files GRIDGO withheld because they carried a number or a payment code. */
+  hiddenAttachments: number;
   /** As GRIDGO masked it. Empty when an attachment is the whole message. */
   body: string;
   mine: boolean;
@@ -69,6 +88,8 @@ export const CLIENT_CHAT_NOTICE = "client_shop_chat_message";
 export const CLIENT_CHAT_POLL_MS = 10_000;
 /** What GRIDGO puts where a phone number, email, handle or link was. */
 export const CONTACT_HIDDEN = "[contact hidden]";
+/** The Express spelling of the same thing, drawn as a "number hidden" chip. */
+export const NUMBER_HIDDEN = "[number hidden]";
 
 const SENDERS: ClientChatSender[] = ["Client", "Print shop", "GRIDGO"];
 const TYPES = ["image/jpeg", "image/png", "image/webp", "application/pdf"];
@@ -94,12 +115,27 @@ export function clientChatOf(order: { clientShopChat?: unknown } | null | undefi
 export function parseClientChatThread(raw: unknown): ClientChatThread | null {
   const summary = clientChatOf({ clientShopChat: raw });
   if (!summary) return null;
-  const { unread, warning } = raw as Record<string, unknown>;
+  const { unread, warning, quickReplies, typing } = raw as Record<string, unknown>;
   return {
     ...summary,
     unread: typeof unread === "number" && Number.isFinite(unread) && unread > 0 ? Math.floor(unread) : 0,
     warned: typeof warning === "string" && warning.length > 0,
+    quickReplies: Array.isArray(quickReplies) ? quickReplies.map(parseQuickReply).filter((row) => row !== null) : [],
+    typing: Array.isArray(typing) ? typing.map(parseTyping).filter((row) => row !== null) : [],
   };
+}
+
+function parseQuickReply(raw: unknown): QuickReply | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { code, text } = raw as Record<string, unknown>;
+  return typeof code === "string" && code && typeof text === "string" && text ? { code, text } : null;
+}
+
+function parseTyping(raw: unknown): ChatTyping | null {
+  if (!raw || typeof raw !== "object") return null;
+  const { firstName, role } = raw as Record<string, unknown>;
+  if (typeof firstName !== "string" || !firstName.trim()) return null;
+  return { firstName: firstName.trim(), role: role === "client" ? "client" : "supplier" };
 }
 
 function parseAttachment(raw: unknown): ClientChatAttachment | null {
@@ -114,15 +150,24 @@ function parseAttachment(raw: unknown): ClientChatAttachment | null {
   };
 }
 
-/** One message, or null when it is not one. An unknown sender is GRIDGO, never a name. */
+/**
+ * One message, or null when it is not one. An unknown sender is GRIDGO, never
+ * a name — except on Express, where a shop message carries its teammate's
+ * first name ("Joan · Print shop" as GRIDGO labels it) and is the shop's own.
+ */
 export function parseClientChatMessage(raw: unknown): ClientChatMessage | null {
   if (!raw || typeof raw !== "object") return null;
   const row = raw as Record<string, unknown>;
   if (typeof row.id !== "string" || !row.id || !readDate(row.createdAt)) return null;
-  const label = SENDERS.find((sender) => sender === row.senderLabel) ?? "GRIDGO";
+  const firstName = typeof row.senderFirstName === "string" && row.senderFirstName.trim() ? row.senderFirstName.trim() : null;
+  const label = firstName ? "Print shop" : (SENDERS.find((sender) => sender === row.senderLabel) ?? "GRIDGO");
+  const hidden = Array.isArray(row.hiddenAttachments) ? row.hiddenAttachments.length : 0;
   return {
     id: row.id,
     senderLabel: label,
+    senderFirstName: firstName,
+    systemEvent: row.systemEvent === "accepted" || row.systemEvent === "ready" ? row.systemEvent : null,
+    hiddenAttachments: hidden,
     body: typeof row.body === "string" ? row.body : "",
     mine: row.mine === true,
     createdAt: row.createdAt as string,
@@ -195,7 +240,21 @@ export const CONTACT_WARNING_NOTE =
   "Several of your messages included contact details. They were hidden, and Operations will review this conversation. Keep every arrangement inside GRIDGO.";
 
 export function hidesContact(message: Pick<ClientChatMessage, "body">): boolean {
-  return message.body.includes(CONTACT_HIDDEN);
+  return message.body.includes(CONTACT_HIDDEN) || message.body.includes(NUMBER_HIDDEN);
+}
+
+/**
+ * A message body cut where GRIDGO hid something, so the screen can draw a
+ * "number hidden" chip in its place rather than GRIDGO's bracketed marker.
+ */
+export function hiddenSegments(body: string): { text: string; hidden: boolean }[] {
+  const parts: { text: string; hidden: boolean }[] = [];
+  for (const piece of body.split(/(\[number hidden\]|\[contact hidden\])/)) {
+    if (!piece) continue;
+    const hidden = piece === NUMBER_HIDDEN || piece === CONTACT_HIDDEN;
+    parts.push({ text: hidden ? "number hidden" : piece, hidden });
+  }
+  return parts;
 }
 
 export function isPdf(attachment: Pick<ClientChatAttachment, "contentType" | "originalFilename">): boolean {

@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TourTarget } from "@/components/TourTarget";
 import { TAB_SECTION, TABS, type BarTabName, type TabName } from "@/constants/tabs";
+import { useShopInboxStore } from "@/store/shopInbox";
 import { useThemeColors } from "@/hooks/useTheme";
 import { TAB_TOUR_STEPS } from "@/lib/tour";
 
@@ -149,6 +150,7 @@ const ICONS: Record<BarTabName, LucideIcon> = {
  */
 export function GridgoTabBar({ state, navigation }: BottomTabBarProps) {
   const insets = useSafeAreaInsets();
+  const unread = useShopInboxStore((s) => s.unreadCount);
 
   return (
     <View
@@ -198,6 +200,7 @@ export function GridgoTabBar({ state, navigation }: BottomTabBarProps) {
               name={tab.name}
               label={tab.label}
               focused={lit}
+              badge={tab.name === "messages" ? unread : 0}
               onPress={onPress}
             />
           );
@@ -233,17 +236,20 @@ type TabItemProps = {
   name: BarTabName;
   label: string;
   focused: boolean;
+  /** Unread client messages; only Messages carries one. */
+  badge: number;
   onPress: () => void;
 };
 
 /**
- * One destination. Nothing in this bar counts anything.
+ * One destination.
  *
- * The unread badge used to hang off the Alerts tab; alerts are now a bell in
- * every masthead and the badge went with them. A bar that carries a number on
- * one column is a bar a shop reads for numbers, and these four are places.
+ * Only Messages counts anything: the shared inbox's unread client messages
+ * (report 2F969819, screen S4), because a client waiting on a reply is the one
+ * thing on the bar a shop has to go and answer. Alerts stay a bell in every
+ * masthead.
  */
-function TabItem({ name, label, focused, onPress }: TabItemProps) {
+function TabItem({ name, label, focused, badge, onPress }: TabItemProps) {
   const colors = useThemeColors();
   const Icon = ICONS[name];
 
@@ -251,7 +257,7 @@ function TabItem({ name, label, focused, onPress }: TabItemProps) {
     <Pressable
       onPress={onPress}
       accessibilityRole="tab"
-      accessibilityLabel={label}
+      accessibilityLabel={badge > 0 ? `${label}, ${badge} unread` : label}
       accessibilityState={{ selected: focused }}
       // Height and padding are the platform's, from `tabBarMetrics`. A minimum
       // rather than a fixed height, so the column still grows when the label
@@ -272,6 +278,17 @@ function TabItem({ name, label, focused, onPress }: TabItemProps) {
               strokeWidth={2}
               color={focused ? colors.textPrimary : colors.textMuted}
             />
+            {badge > 0 ? (
+              <View
+                className="absolute -right-2 -top-1.5 h-4 min-w-4 items-center justify-center rounded-pill bg-error px-1"
+                testID="tab-badge-messages"
+                aria-hidden
+              >
+                <Text className="text-nav font-bold" style={{ color: colors.errorOn, includeFontPadding: false }}>
+                  {badge > 9 ? "9+" : String(badge)}
+                </Text>
+              </View>
+            ) : null}
           </View>
           <Text
             numberOfLines={1}

@@ -1,25 +1,30 @@
-import { useCallback, useMemo, useRef, useState } from "react";
-import { Text, View } from "react-native";
-import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ScrollView, Text, View } from "react-native";
+import { router, useFocusEffect, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { MessageSquare, X } from "lucide-react-native";
 
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { Pressable } from "@/components/Pressable";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
+import { useChatAgreement } from "@/hooks/useChatAgreement";
 import { useJob } from "@/hooks/useJob";
 import { useLastExpressJob } from "@/hooks/useLastExpressJob";
 import { useNow } from "@/hooks/useNow";
+import { useThemeColors } from "@/hooks/useTheme";
 import { useUploadedNames } from "@/hooks/useUploadedNames";
 import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
-import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
+import { apiErrorCode, expressExtrasError, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { ALERT_DECLINE_REASON, expressAlertSummary, initialOf } from "@/lib/expressAlert";
+import { EXTRAS_NOTE, acceptTotalMinor, canEditExtras, extraCountLine, nextExtras, shopExtrasOf } from "@/lib/expressExtras";
 import { expressView, isAcceptFirstExpress } from "@/lib/expressOrder";
 import { formatPhpShort } from "@/lib/money";
 import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
 import { useExpressAlert } from "@/store/expressAlert";
+import { useExtraAgreements } from "@/store/expressExtras";
 import { isShopStaff, useSession } from "@/store/session";
 import { useToasts, useViewing } from "@/store/toasts";
 
@@ -102,6 +107,40 @@ export default function ExpressOfferScreen() {
   const summary = job ? expressAlertSummary(job, names) : null;
   const price = staff ? null : (summary?.printingMinor ?? null);
   const acceptFirst = job ? isAcceptFirstExpress(job) : false;
+  const colors = useThemeColors();
+  // Extras agreed in chat (report 2F969819 screen 2.0.3): accept-first jobs, before answering.
+  const extrasOpen = canEditExtras(job) && !outcome;
+  const extras = shopExtrasOf(job);
+  const { candidates } = useChatAgreement(orderId || undefined, extrasOpen);
+  const known = useExtraAgreements((s) => s.byOrder[orderId]) ?? NO_AGREEMENTS;
+  // An extra added in the panel over this card: read the job again for the new total.
+  const edits = useExtraAgreements((s) => s.edits[orderId] ?? 0);
+  useEffect(() => {
+    if (edits > 0) void reload();
+  }, [edits, reload]);
+  const [extrasBusy, setExtrasBusy] = useState(false);
+  const total = acceptTotalMinor(price, extras);
+  const latest = candidates[0] ?? null;
+
+  async function removeExtra(index: number) {
+    if (!job || !extras || extrasBusy) return;
+    const evidence = latest?.id;
+    if (!evidence) {
+      setActionError("The client's message in chat is needed to change the extras.");
+      return;
+    }
+    setExtrasBusy(true);
+    setActionError(null);
+    try {
+      await api.setExpressExtras(job.id, extras.version, nextExtras(extras.items, { removeAt: index }, evidence, known));
+      await reload();
+    } catch (e) {
+      setActionError(expressExtrasError(e));
+      void reload();
+    } finally {
+      setExtrasBusy(false);
+    }
+  }
 
   async function accept() {
     if (!job || busy) return;
@@ -183,7 +222,7 @@ export default function ExpressOfferScreen() {
         ) : null}
       </View>
 
-      <View className="mt-6 flex-1 gap-4">
+      <ScrollView className="mt-6 flex-1" contentContainerClassName="gap-4 pb-4" showsVerticalScrollIndicator={false}>
         {!job && loading ? (
           <SkeletonBlock className="h-44 w-full rounded-card" />
         ) : !job ? (
@@ -210,6 +249,68 @@ export default function ExpressOfferScreen() {
                 </View>
               </>
             ) : null}
+          </View>
+        ) : null}
+
+        {extrasOpen ? (
+          <View className="gap-2" testID="express-alert-extras">
+            <Text className="text-overline text-text-muted">EXTRAS AGREED IN CHAT</Text>
+            {extras?.items.map((extra, index) => (
+              <View
+                key={`${extra.label}-${index}`}
+                className="flex-row items-center gap-3 rounded-card border-2 border-action-yellow bg-surface-variant py-2 pl-4 pr-2"
+                testID="express-alert-extra"
+              >
+                <View className="min-w-0 flex-1">
+                  <Text className="text-body-lg font-bold text-text-primary" numberOfLines={1}>
+                    {extra.label}
+                  </Text>
+                  {staff ? (
+                    <Text className="text-caption text-text-secondary">{`Qty ${extra.quantity}`}</Text>
+                  ) : (
+                    <Text className="text-caption text-text-secondary">
+                      {extraCountLine(extra, formatPhpShort(extra.unitPriceMinor))}
+                    </Text>
+                  )}
+                </View>
+                {staff ? null : (
+                  <Text className="text-h3 text-text-primary">{formatPhpShort(extra.amountMinor)}</Text>
+                )}
+                <Pressable
+                  onPress={() => void removeExtra(index)}
+                  disabled={extrasBusy || busy != null}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Remove ${extra.label}`}
+                  className="h-11 w-11 items-center justify-center rounded-pill bg-surface"
+                  testID="express-alert-extra-remove"
+                >
+                  <X size={18} color={colors.textSecondary} strokeWidth={2} aria-hidden />
+                </Pressable>
+              </View>
+            ))}
+            <Pressable
+              onPress={() => router.push({ pathname: "/express-extra", params: { orderId } } as unknown as Href)}
+              disabled={busy != null}
+              accessibilityRole="button"
+              accessibilityLabel="Add an extra agreed in chat"
+              className="gg-touch items-center justify-center rounded-card border border-dashed border-outline px-4 py-3"
+              testID="express-alert-add-extra"
+            >
+              <Text className="text-body-lg font-medium text-text-primary">+ Add extra (staple, binding, lamination…)</Text>
+            </Pressable>
+            <Text className="text-body text-text-muted">{EXTRAS_NOTE}</Text>
+            <Pressable
+              onPress={() => router.push({ pathname: "/job/[id]/client-messages", params: { id: orderId } })}
+              accessibilityRole="button"
+              accessibilityLabel={latest ? `Chat with the client. Last message: ${latest.body}` : "Chat with the client"}
+              className="gg-touch flex-row items-center gap-3 rounded-card bg-surface-variant px-4 py-3"
+              testID="express-alert-chat"
+            >
+              <MessageSquare size={18} color={colors.textPrimary} strokeWidth={2} aria-hidden />
+              <Text className="min-w-0 flex-1 text-body-lg text-text-primary" numberOfLines={1}>
+                {latest ? `Chat with the client · “${latest.body}”` : "Chat with the client"}
+              </Text>
+            </Pressable>
           </View>
         ) : null}
 
@@ -251,7 +352,7 @@ export default function ExpressOfferScreen() {
             {actionError}
           </Text>
         ) : null}
-      </View>
+      </ScrollView>
 
       {outcome || !job ? (
         <PrimaryButton label="Back to To do" onPress={leave} />
@@ -275,7 +376,7 @@ export default function ExpressOfferScreen() {
           </View>
           <View className="flex-[2]">
             <PrimaryButton
-              label={busy === "accept" ? "Accepting…" : price != null ? `Accept · ${formatPhpShort(price)}` : "Accept"}
+              label={busy === "accept" ? "Accepting…" : total != null ? `Accept · ${formatPhpShort(total)}` : "Accept"}
               hint="Dawaton"
               disabled={busy != null}
               onPress={() => void accept()}
@@ -301,3 +402,6 @@ const OUTCOME_LINE: Record<Outcome, string> = {
   timed_out: "It went to the next shop.",
   gone: "Someone on your team answered it, or it went to another shop.",
 };
+
+/** Nothing remembered yet; one shared empty map, so the store selector stays stable. */
+const NO_AGREEMENTS: Record<string, string> = {};

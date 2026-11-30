@@ -16,6 +16,8 @@ import {
   type ClientChatThread,
   type ReportReason,
 } from "@/lib/clientChat";
+import { shopExtrasOf, type ShopExtraInput, type ShopExtras } from "@/lib/expressExtras";
+import { parseShopInbox, type ShopInbox, type ShopInboxFilter } from "@/lib/shopInbox";
 import { parseRiderApproach, type RiderApproach } from "@/lib/riderApproach";
 import { pushTokenProvider, type DevicePlatform, type PushTokenProvider } from "@/lib/push";
 import { installChannel } from "@/lib/buildDistribution";
@@ -577,6 +579,8 @@ export type Order = {
    * keeps one. Read only through `pickupChatOf` in `lib/pickupChat.ts`.
    */
   pickupChat?: unknown;
+  /** GRIDGO's order number ("EX-1042"), where it sends one. */
+  orderNumber?: string;
   /**
    * The conversation with the client through GRIDGO, once the shop accepts.
    * Read only through `clientChatOf` in `lib/clientChat.ts`.
@@ -3264,6 +3268,52 @@ export async function sendClientChatMessage(
     { method: "POST", body: JSON.stringify({ body, attachmentFileIds }) },
   );
   return { chat: parseClientChatThread(result.chat), message: parseClientChatMessage(result.message) };
+}
+
+/** One of GRIDGO's one-tap replies (`chat.quickReplies`), sent as an ordinary message. */
+export async function sendClientChatQuickReply(
+  orderId: string,
+  code: string,
+): Promise<{ chat: ClientChatThread | null; message: ClientChatMessage | null }> {
+  const result = await request<{ chat?: unknown; message?: unknown }>(
+    `/orders/${encodeURIComponent(orderId)}/client-shop-chat/messages`,
+    { method: "POST", body: JSON.stringify({ quickMessage: { code } }) },
+  );
+  return { chat: parseClientChatThread(result.chat), message: parseClientChatMessage(result.message) };
+}
+
+/**
+ * "Joan is typing…" for everyone else in an Express chat. `true` holds it for
+ * eight seconds, so a writer renews it; `false` takes it down at once.
+ */
+export async function setClientChatTyping(orderId: string, typing: boolean): Promise<void> {
+  await request<{ ok?: boolean }>(`/orders/${encodeURIComponent(orderId)}/client-shop-chat/typing`, {
+    method: "POST",
+    body: JSON.stringify({ typing }),
+  });
+}
+
+/** The shop's shared Express inbox (`lib/shopInbox.ts`). Reading it marks nothing read. */
+export async function getShopChats(filter: ShopInboxFilter = "all", offset = 0): Promise<ShopInbox> {
+  const query = new URLSearchParams({ filter, limit: "100" });
+  if (offset) query.set("offset", String(offset));
+  return parseShopInbox(await request<unknown>(`/me/shop-chats?${query.toString()}`));
+}
+
+/**
+ * Replace the extras agreed in chat on a new Express job (`lib/expressExtras.ts`).
+ * `expectedVersion` is the version last read; an empty list removes them all.
+ */
+export async function setExpressExtras(
+  orderId: string,
+  expectedVersion: number,
+  items: ShopExtraInput[],
+): Promise<ShopExtras | null> {
+  const result = await request<{ shopExtras?: unknown }>(`/orders/${encodeURIComponent(orderId)}/express/extras`, {
+    method: "PATCH",
+    body: JSON.stringify({ expectedVersion, items }),
+  });
+  return shopExtrasOf({ expressOrder: { shopExtras: result.shopExtras } });
 }
 
 /** One report per message per shop; sending it again keeps the first reason. */
