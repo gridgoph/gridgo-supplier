@@ -1,7 +1,9 @@
 import {
   changeSentence,
+  missedJobsPaused,
   nightChipLabel,
   normalizeShopStatus,
+  openChoiceLabel,
   pauseLine,
   signOf,
   statusPillLabel,
@@ -127,11 +129,62 @@ describe("words around the status", () => {
   });
 });
 
-describe("the night printer ping", () => {
-  it("opens To do, where the next Express offer lands", () => {
-    const { pushTargetRoute } = jest.requireActual("@/lib/push") as typeof import("@/lib/push");
-    expect(pushTargetRoute({ notificationId: "ntf_1", type: "printer_demand", orderId: null, at: "2026-11-22T13:00:00Z" })).toBe(
-      "/(tabs)/home",
-    );
+describe("job alerts and pause notices (report 8CBA54AF)", () => {
+  const { pushTargetRoute } = jest.requireActual("@/lib/push") as typeof import("@/lib/push");
+  const tap = (type: string) => pushTargetRoute({ notificationId: "ntf_1", type, orderId: null, at: "2026-11-22T13:00:00Z" });
+
+  it("opens Open for a while? from a job alert", () => {
+    expect(tap("printer_demand")).toBe("/open-for-a-while");
+  });
+
+  it("opens Jobs from a missed job, and Money from a settlement notice", () => {
+    expect(tap("shop_missed_job")).toBe("/(tabs)/home");
+    expect(tap("shop_money_settlement")).toBe("/(tabs)/money");
+    expect(tap("shop_money_receipt")).toBe("/(tabs)/money");
+  });
+});
+
+describe("missed jobs, the money pause and opening for a while", () => {
+  const performance = {
+    consecutiveMisses: 3,
+    paused: true,
+    missedToday: [
+      { orderId: "ord_b", at: "2026-11-22T07:20:00.000Z", rerouted: true },
+      { orderId: "ord_a", at: "2026-11-22T07:02:00.000Z", rerouted: false },
+      { orderId: 7, at: "nope" },
+    ],
+    acceptance: { offered: 8, accepted: 5, declined: 0, timedOut: 3, rate: 0.625 },
+  };
+
+  it("reads GRIDGO's performance, oldest miss first, dropping rows it cannot read", () => {
+    const read = normalizeShopStatus(raw({ performance, moneyPaused: false, openOptions: { minutes: [30, 60], midnight: true } }))!;
+    expect(read.performance?.paused).toBe(true);
+    expect(read.performance?.missedToday.map((m) => m.orderId)).toEqual(["ord_a", "ord_b"]);
+    expect(read.performance?.acceptance.rate).toBe(0.625);
+    expect(read.openMinutes).toEqual([30, 60]);
+    expect(read.openUntilMidnight).toBe(true);
+    expect(missedJobsPaused(read)).toBe(true);
+  });
+
+  it("treats an older answer as no pause and no opening choices", () => {
+    const read = normalizeShopStatus(raw())!;
+    expect(read.performance).toBeNull();
+    expect(read.moneyPaused).toBe(false);
+    expect(read.openMinutes).toEqual([]);
+    expect(missedJobsPaused(read)).toBe(false);
+  });
+
+  it("reads Paused on the pill for a missed-job or unpaid-week pause", () => {
+    expect(statusPillLabel(status({ moneyPaused: true }), NOW)).toBe("Paused");
+    expect(statusPillLabel(status({ performance }), NOW)).toBe("Paused");
+  });
+
+  it("says what the owner's answer did", () => {
+    expect(changeSentence({ missedJobs: "resume" })).toMatch(/back/);
+    expect(changeSentence({ missedJobs: "closed_today" })).toMatch(/closed for today/);
+    expect(changeSentence({ openFor: 60 })).toBe("Your shop is open for 1 hour.");
+    expect(changeSentence({ openFor: "midnight" })).toBe("Your shop is open until 12 AM.");
+    expect(openChoiceLabel(30)).toBe("30 min");
+    expect(openChoiceLabel(120)).toBe("2 hours");
   });
 });

@@ -1,4 +1,5 @@
 import { formatPhp } from "@/lib/money";
+import { readWeeklySettlement, type WeeklySettlement } from "@/lib/weeklySettlement";
 
 /**
  * The shop's two running balances with GRIDGO, and the words for them
@@ -79,6 +80,17 @@ export type PayGridgo = {
   deadlineAt: string | null;
   /** A path on the API (`/public/payment-qr?v=…`), or null when GRIDGO has no QR on file. */
   qrImageUrl: string | null;
+  /** A weekly settlement request: paid with a receipt GRIDGO checks. */
+  weekly: boolean;
+  /** The receipt the shop already sent for this request, if any. */
+  receipt: PaymentReceipt | null;
+};
+
+export type PaymentReceipt = {
+  reference: string;
+  submittedAt: string | null;
+  /** When GRIDGO's check is due, counted in its review hours. */
+  reviewBy: string | null;
 };
 
 export type ShopMoneyRead = {
@@ -90,6 +102,8 @@ export type ShopMoneyRead = {
   /** Jobs per client payment method. A mixed voucher/QR job counts in both. */
   paymentMethods: Partial<Record<ClientPaymentMethod, number>>;
   payGridgo: PayGridgo | null;
+  /** The shop's line in GRIDGO's last weekly run. Null while weekly netting is off. */
+  weeklySettlement: WeeklySettlement | null;
 };
 
 /** `GET /settings` → `shopMoney`: the schedule and the launch bonus terms. */
@@ -207,7 +221,16 @@ function readPayGridgo(value: unknown): PayGridgo | null {
     reference,
     deadlineAt: text(value.deadlineAt),
     qrImageUrl: text(value.qrImageUrl),
+    weekly: value.weekly === true,
+    receipt: readReceipt(value.receipt),
   };
+}
+
+function readReceipt(value: unknown): PaymentReceipt | null {
+  if (!isObject(value)) return null;
+  const reference = text(value.reference);
+  if (!reference) return null;
+  return { reference, submittedAt: text(value.submittedAt), reviewBy: text(value.reviewBy) };
 }
 
 /** The Owner's `GET /me/shop-money` body, or null when it is not one. */
@@ -243,6 +266,7 @@ export function readShopMoney(body: unknown): ShopMoneyRead | null {
     earningsByDay,
     paymentMethods,
     payGridgo: readPayGridgo(body.payGridgo),
+    weeklySettlement: readWeeklySettlement(body.weeklySettlement),
   };
 }
 

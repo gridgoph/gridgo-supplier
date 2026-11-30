@@ -37,7 +37,8 @@ import { quickAction, todoTitle } from "@/lib/todo";
 import { boardCountLine, boardPrompt, photoViewUrl, type Listing, type ServiceLine } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
 import { isTightBeforeAccepting } from "@/lib/scheduling";
-import { statusPillLabel } from "@/lib/shopStatus";
+import { missedJobsPaused, statusPillLabel } from "@/lib/shopStatus";
+import { MissedJobsPaused } from "@/components/jobs/MissedJobsPaused";
 import { useAlertsStore } from "@/store/alerts";
 import { canRunShop, isMatchable, isShopOwner, isShopStaff, useSession } from "@/store/session";
 import { useSetupNudgeCheck } from "@/hooks/useSetupNudgeCheck";
@@ -201,11 +202,16 @@ export default function HomeScreen() {
 
   // The status pill's answer, shared with My shop and the status sheet.
   const shopStatus = useShopStatus((s) => s.status);
+  const loadStatus = useCallback(async () => {
+    await useShopStatus.getState().load();
+  }, []);
   useFocusEffect(
     useCallback(() => {
-      void useShopStatus.getState().load();
-    }, []),
+      void loadStatus();
+    }, [loadStatus]),
   );
+  // A missed job, a pause or an opening changes the status behind the floor.
+  useLiveRefresh(["availability", "notifications"], loadStatus);
 
   /*
     A Google Play tester's open is the day's check-in, and so is coming back
@@ -311,6 +317,20 @@ export default function HomeScreen() {
         ? { id: obligation.orderId, action: obligation.actionKind }
         : { id: obligation.orderId },
     });
+  }
+
+  /*
+    Paused for missed jobs (report 8CBA54AF, screen J1): until the Owner
+    answers, Jobs is that question. Staff cannot answer it, so they keep the
+    floor, where the status pill reads "Paused".
+  */
+  if (isShopOwner(user) && !user?.worker && missedJobsPaused(shopStatus) && shopStatus?.performance) {
+    return (
+      <MissedJobsPaused
+        shopName={user?.supplierName || "Your shop"}
+        performance={shopStatus.performance}
+      />
+    );
   }
 
   return (
