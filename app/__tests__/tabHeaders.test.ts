@@ -48,22 +48,27 @@ function masthead(file: string): string {
  */
 describe("the four places and the one inbox", () => {
   /** gridgo-supplier#269: the same four on phone and web, in plain words. */
-  it("gives the bar to To do, Messages, Money and My shop", () => {
+  it("gives the bar to To do, Messages, Money, Leaderboards and My shop", () => {
     expect(TABS.map((tab) => [tab.name, tab.label])).toEqual([
       ["home", "To do"],
       ["messages", "Messages"],
       ["money", "Money"],
+      // The Owner's fifth place (report 862A3564); guarded out for Staff.
+      ["leaderboards", "Leaderboards"],
       ["account", "My shop"],
     ]);
   });
 
   /** Moved, not deleted: every older page is still a tab route inside a place. */
   it("keeps All jobs, Schedule and Products as pages inside a place", () => {
-    expect([...SECTION_TABS]).toEqual(["jobs", "schedule", "catalogues"]);
+    expect([...SECTION_TABS]).toEqual(["jobs", "schedule", "catalogues", "score"]);
     expect(TAB_SECTION.jobs).toBe("home");
     expect(TAB_SECTION.schedule).toBe("home");
     expect(TAB_SECTION.catalogues).toBe("account");
-    for (const page of SECTION_TABS) {
+    expect(TAB_SECTION.score).toBe("leaderboards");
+    // "Your score" draws the report's arrow beside its title (862A3564, 6.1).
+    expect(source("app/(tabs)/score.tsx")).toContain('accessibilityLabel="Back to Leaderboard"');
+    for (const page of SECTION_TABS.filter((name) => name !== "score")) {
       expect(masthead(`app/(tabs)/${page}.tsx`)).toContain("back={{");
     }
   });
