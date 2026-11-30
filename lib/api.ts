@@ -29,6 +29,7 @@ import {
   type ShopMoneyRead,
   type ShopMoneySchedule,
 } from "@/lib/shopMoney";
+import { readShopMoneyRules, type ShopMoneyRules } from "@/lib/weeklySettlement";
 import { readShopLeaderboard, type LeaderboardPeriod, type ShopLeaderboard } from "@/lib/leaderboard";
 import type {
   ActionActor,
@@ -725,6 +726,8 @@ export type Settings = {
   sampleBatchHoldDays?: number;
   /** Daily payout schedule and launch bonus. Read with `readShopMoneySchedule`. */
   shopMoney?: unknown;
+  /** The payment gateway's name under "Pay by QR Ph". Absent from an older API. */
+  paymentGatewayDisplayName?: unknown;
 };
 
 /** Stored file metadata. `fileId` is the only durable identity a client keeps. */
@@ -755,7 +758,9 @@ export type StoredFile = {
     /** A price list (photo, PDF or voice note) for "Let GRIDGO set it up". Private to the shop and the GRIDGO team. */
     | "product_setup"
     /** The shop's logo or cover, attached to a shop media slot. */
-    | "supplier_shop_image";
+    | "supplier_shop_image"
+    /** The shop's receipt for paying GRIDGO its weekly settlement. Private to the owner and GRIDGO. */
+    | "shop_payment_receipt";
   originalFilename: string;
   declaredContentType: string;
   detectedContentType: string;
@@ -2177,6 +2182,46 @@ export async function getShopMoneySchedule(): Promise<ShopMoneySchedule | null> 
   } catch {
     return null;
   }
+}
+
+/**
+ * The weekly settlement rules and the payment gateway's name (`GET /settings`,
+ * gridgo-api `docs/SHOP_WEEKLY_SETTLEMENT_API.md`). Null rules on an API
+ * without weekly settlement, so Money stays the daily statement. Quiet, like
+ * `getShopMoneySchedule`.
+ */
+export async function getShopMoneySettings(): Promise<{
+  schedule: ShopMoneySchedule | null;
+  rules: ShopMoneyRules | null;
+  gatewayName: string | null;
+}> {
+  try {
+    const result = await request<{ settings?: Settings }>("/settings", { ignoreUnauthorized: true });
+    const name = result.settings?.paymentGatewayDisplayName;
+    return {
+      schedule: readShopMoneySchedule(result.settings?.shopMoney),
+      rules: readShopMoneyRules(result.settings?.shopMoney),
+      gatewayName: typeof name === "string" && name.trim() ? name.trim() : null,
+    };
+  } catch {
+    return { schedule: null, rules: null, gatewayName: null };
+  }
+}
+
+/**
+ * Send the receipt for a weekly settlement request. The picture is uploaded
+ * first as `shop_payment_receipt`; `reference` is the transfer's own reference
+ * from the shop's banking app. Sending it does not reopen a paused shop —
+ * GRIDGO's check does.
+ */
+export async function submitShopPaymentReceipt(
+  requestId: string,
+  body: { amountMinor: number; reference: string; receiptFileId: string },
+): Promise<unknown> {
+  return request<unknown>(`/me/shop-money/payments/${encodeURIComponent(requestId)}/receipt`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
 }
 
 /**

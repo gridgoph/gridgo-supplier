@@ -5,6 +5,7 @@ import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useReadVersion } from "@/hooks/useReadVersion";
 import * as api from "@/lib/api";
 import type { MoneyPeriod, ShopMoneyRead, ShopMoneySchedule } from "@/lib/shopMoney";
+import type { ShopMoneyRules } from "@/lib/weeklySettlement";
 import { isShopOwner, useSession } from "@/store/session";
 
 /**
@@ -19,12 +20,20 @@ import { isShopOwner, useSession } from "@/store/session";
 export function useShopMoney(period: MoneyPeriod): {
   read: ShopMoneyRead | null;
   schedule: ShopMoneySchedule | null;
+  /** Weekly settlement rules; null on an API without them. */
+  rules: ShopMoneyRules | null;
+  gatewayName: string | null;
+  /** True once GRIDGO has answered at least once (or refused). */
+  settled: boolean;
   reload: () => Promise<void>;
 } {
   const user = useSession((s) => s.user);
   const enabled = isShopOwner(user) && !user?.worker;
   const [read, setRead] = useState<ShopMoneyRead | null>(null);
   const [schedule, setSchedule] = useState<ShopMoneySchedule | null>(null);
+  const [rules, setRules] = useState<ShopMoneyRules | null>(null);
+  const [gatewayName, setGatewayName] = useState<string | null>(null);
+  const [settled, setSettled] = useState(false);
   const beginRead = useReadVersion();
 
   const reload = useCallback(async () => {
@@ -36,13 +45,17 @@ export function useShopMoney(period: MoneyPeriod): {
     try {
       const [money, terms] = await Promise.all([
         api.getShopMoney(period),
-        api.getShopMoneySchedule(),
+        api.getShopMoneySettings(),
       ]);
       if (!current()) return;
       setRead(money);
-      setSchedule(terms);
+      setSchedule(terms.schedule);
+      setRules(terms.rules);
+      setGatewayName(terms.gatewayName);
     } catch {
       // Quiet: keep the last answer.
+    } finally {
+      if (current()) setSettled(true);
     }
   }, [enabled, period, beginRead]);
 
@@ -52,7 +65,14 @@ export function useShopMoney(period: MoneyPeriod): {
       void reload();
     }, [reload]),
   );
-  useLiveRefresh(["payouts", "jobs", "orders", "identity"], reload);
+  useLiveRefresh(["payouts", "jobs", "orders", "identity", "availability"], reload);
 
-  return { read: enabled ? read : null, schedule: enabled ? schedule : null, reload };
+  return {
+    read: enabled ? read : null,
+    schedule: enabled ? schedule : null,
+    rules: enabled ? rules : null,
+    gatewayName,
+    settled,
+    reload,
+  };
 }

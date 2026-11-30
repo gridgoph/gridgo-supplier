@@ -41,6 +41,33 @@ export type ShopStatusRecord = {
   printerDemandPings: boolean;
   /** Null when there is no pause, or it has run out. */
   pausedUntil: string | null;
+  /** New orders paused for an overdue weekly settlement (report 8CBA54AF). */
+  moneyPaused: boolean;
+  /** Missed Express jobs and this week's accept rate. Null on an older API. */
+  performance: ShopPerformance | null;
+  /** The end of an "Open for a while", or null. */
+  openUntil: string | null;
+  /** The owner's "Open for a while" choices, in minutes; empty on an older API. */
+  openMinutes: number[];
+  /** Whether "Until 12 AM" is offered. */
+  openUntilMidnight: boolean;
+};
+
+export type MissedJob = {
+  orderId: string;
+  /** When the offer ran out with no answer. */
+  at: string;
+  /** GRIDGO sent the job to another shop. */
+  rerouted: boolean;
+};
+
+export type ShopPerformance = {
+  consecutiveMisses: number;
+  /** New jobs are paused until the owner answers. */
+  paused: boolean;
+  missedToday: MissedJob[];
+  /** This Manila week's answered offers. */
+  acceptance: { offered: number; accepted: number; declined: number; timedOut: number; rate: number | null };
 };
 
 export type ShopStatusPatch = {
@@ -50,6 +77,10 @@ export type ShopStatusPatch = {
   printerDemandPings?: boolean;
   /** Null resumes a paused shop. */
   pause?: PauseChoice | null;
+  /** The owner's answer to a missed-job pause. */
+  missedJobs?: "resume" | "closed_today";
+  /** Open for a while: minutes from `openMinutes`, or until midnight. */
+  openFor?: number | "midnight";
 };
 
 const NIGHT_MODES: readonly NightJobs[] = ["off", "until_21", "until_23", "all_night"];
@@ -95,7 +126,50 @@ export function normalizeShopStatus(raw: unknown): ShopStatusRecord | null {
         : null,
     printerDemandPings: raw.printerDemandPings === true,
     pausedUntil: isoOf(raw.pausedUntil),
+    moneyPaused: raw.moneyPaused === true,
+    performance: normalizePerformance(raw.performance),
+    openUntil: isoOf(raw.openUntil),
+    openMinutes: openMinutesOf(raw.openOptions),
+    openUntilMidnight: isRecord(raw.openOptions) && raw.openOptions.midnight === true,
   };
+}
+
+function count(value: unknown): number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 ? value : 0;
+}
+
+function openMinutesOf(value: unknown): number[] {
+  if (!isRecord(value) || !Array.isArray(value.minutes)) return [];
+  return value.minutes.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n > 0);
+}
+
+function normalizePerformance(raw: unknown): ShopPerformance | null {
+  if (!isRecord(raw)) return null;
+  const acceptance = isRecord(raw.acceptance) ? raw.acceptance : {};
+  const rate = typeof acceptance.rate === "number" && acceptance.rate >= 0 && acceptance.rate <= 1 ? acceptance.rate : null;
+  const missedToday: MissedJob[] = [];
+  for (const row of Array.isArray(raw.missedToday) ? raw.missedToday : []) {
+    if (!isRecord(row) || typeof row.orderId !== "string") continue;
+    const at = isoOf(row.at);
+    if (at) missedToday.push({ orderId: row.orderId, at, rerouted: row.rerouted === true });
+  }
+  return {
+    consecutiveMisses: count(raw.consecutiveMisses),
+    paused: raw.paused === true,
+    missedToday: missedToday.sort((a, b) => a.at.localeCompare(b.at)),
+    acceptance: {
+      offered: count(acceptance.offered),
+      accepted: count(acceptance.accepted),
+      declined: count(acceptance.declined),
+      timedOut: count(acceptance.timedOut),
+      rate,
+    },
+  };
+}
+
+/** Whether new jobs are paused for missed jobs and wait on the owner's answer. */
+export function missedJobsPaused(status: ShopStatusRecord | null): boolean {
+  return status?.performance?.paused === true;
 }
 
 /* ------------------------------------------------------------------ words */
@@ -208,7 +282,7 @@ export function signOf(status: ShopStatusRecord, now: Date): Sign {
  * "Paused" and "Closed" win, because nothing else matters while they hold.
  */
 export function statusPillLabel(status: ShopStatusRecord, now: Date): string {
-  if (isPaused(status, now)) return "Paused";
+  if (isPaused(status, now) || status.moneyPaused || missedJobsPaused(status)) return "Paused";
   if (status.temporarilyClosed) return "Closed";
   const express = status.expressEnabled ? "Express on" : "Express off";
   const night = status.nightJobs === "off" ? null : nightChipLabel(status.nightJobs)?.replace("Night: ", "Night ");
@@ -233,5 +307,18 @@ export function changeSentence(patch: ShopStatusPatch): string {
   if (patch.pause === "one_hour") return "Paused for 1 hour. Jobs you already have still finish.";
   if (patch.pause === "today") return "Paused for the rest of today. Jobs you already have still finish.";
   if (patch.pause === null) return "Your shop is taking jobs again.";
+  if (patch.missedJobs === "resume") return "You're back. New orders can reach you again.";
+  if (patch.missedJobs === "closed_today") return "Your shop stays closed for today. Jobs you already have still finish.";
+  if (patch.openFor === "midnight") return "Your shop is open until 12 AM.";
+  if (typeof patch.openFor === "number") return `Your shop is open for ${openChoiceLabel(patch.openFor)}.`;
   return "Saved.";
+}
+
+/** "30 min", "1 hour", "2 hours", "1 hr 30 min". */
+export function openChoiceLabel(minutes: number): string {
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (!rest) return hours === 1 ? "1 hour" : `${hours} hours`;
+  return `${hours} hr ${rest} min`;
 }

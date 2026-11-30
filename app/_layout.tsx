@@ -692,6 +692,16 @@ function RootStack({ introDone }: { introDone: boolean }) {
         />
         {/* Pay GRIDGO: the QR Ph, amount and reference for what the shop owes. */}
         <Stack.Screen name="pay-gridgo" options={sheetScreenOptions(scheme)} />
+        {/* Weekly settlement (report 8CBA54AF): the receipt, the past weeks, and a job alert's "Open for a while?". */}
+        <Stack.Screen
+          name="pay-receipt"
+          options={{ title: "Add the receipt", headerBackButtonDisplayMode: "minimal" }}
+        />
+        <Stack.Screen
+          name="money-history"
+          options={{ title: "Past weeks and payouts", headerBackButtonDisplayMode: "minimal" }}
+        />
+        <Stack.Screen name="open-for-a-while" options={sheetScreenOptions(scheme)} />
         <Stack.Screen
           name="late-production"
           options={{

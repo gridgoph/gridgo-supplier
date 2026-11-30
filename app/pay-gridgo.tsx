@@ -2,7 +2,7 @@ import * as Clipboard from "expo-clipboard";
 import { QrCode } from "lucide-react-native";
 import { useState } from "react";
 import { Image, Text, View } from "react-native";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
@@ -12,6 +12,7 @@ import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { formatPhp } from "@/lib/money";
 import { whenLabel } from "@/lib/shopMoney";
+import { receiptSentLine } from "@/lib/weeklySettlement";
 
 /**
  * Pay GRIDGO (gridgo-api `docs/SHOP_MONEY_API.md`): GRIDGO's QR Ph, the amount
@@ -28,7 +29,7 @@ import { whenLabel } from "@/lib/shopMoney";
  */
 export default function PayGridgoSheet() {
   const colors = useThemeColors();
-  const { read } = useShopMoney("week");
+  const { read, gatewayName } = useShopMoney("week");
   const [copied, setCopied] = useState(false);
   const pay = read?.payGridgo ?? null;
 
@@ -58,6 +59,8 @@ export default function PayGridgoSheet() {
     await Clipboard.setStringAsync(pay.reference);
     setCopied(true);
   };
+  // A weekly settlement is paid with a receipt GRIDGO checks (report 8CBA54AF).
+  const needsReceipt = pay.weekly && !pay.receipt;
 
   return (
     <SheetSurface
@@ -70,14 +73,28 @@ export default function PayGridgoSheet() {
             : undefined
       }
       footer={
-        <>
-          <PrimaryButton
-            label={copied ? "Reference copied" : "Copy reference"}
-            onPress={() => void copy()}
-            testID="pay-gridgo-copy"
-          />
-          <SecondaryButton label="Close" onPress={() => router.back()} />
-        </>
+        needsReceipt ? (
+          <>
+            <PrimaryButton
+              label="Add the receipt"
+              onPress={() => router.replace("/pay-receipt" as Href)}
+              testID="pay-gridgo-receipt"
+            />
+            <SecondaryButton
+              label={copied ? "Reference copied" : "Copy reference"}
+              onPress={() => void copy()}
+            />
+          </>
+        ) : (
+          <>
+            <PrimaryButton
+              label={copied ? "Reference copied" : "Copy reference"}
+              onPress={() => void copy()}
+              testID="pay-gridgo-copy"
+            />
+            <SecondaryButton label="Close" onPress={() => router.back()} />
+          </>
+        )
       }
     >
       <View className="gap-4" testID="pay-gridgo-sheet">
@@ -99,7 +116,9 @@ export default function PayGridgoSheet() {
               </Text>
             </View>
           )}
-          <Text className="text-caption text-text-muted">GRIDGO · QR Ph</Text>
+          <Text className="text-caption text-text-muted">
+            {gatewayName ? `GRIDGO · QR Ph · Powered by ${gatewayName}` : "GRIDGO · QR Ph"}
+          </Text>
         </View>
 
         <View className="gg-panel gap-3">
@@ -108,11 +127,19 @@ export default function PayGridgoSheet() {
           <Row label="Reference" value={pay.reference} testID="pay-gridgo-reference" />
         </View>
 
-        <Text className="text-body text-text-secondary">
-          Scan with your banking app, enter this amount, and put the reference in the note. The
-          GRIDGO team checks the payment arrived and confirms it
-          {read.balances.paused ? "; new orders reopen then." : "."}
-        </Text>
+        {pay.receipt ? (
+          <Text className="text-body text-text-secondary" testID="pay-gridgo-receipt-sent">
+            {receiptSentLine(pay.receipt.reviewBy)}
+          </Text>
+        ) : (
+          <Text className="text-body text-text-secondary">
+            Scan with your banking app, enter this amount, and put the reference in the note.
+            {needsReceipt
+              ? " Then add the receipt so GRIDGO can check it"
+              : " The GRIDGO team checks the payment arrived and confirms it"}
+            {read.balances.paused ? "; new orders reopen then." : "."}
+          </Text>
+        )}
       </View>
     </SheetSurface>
   );

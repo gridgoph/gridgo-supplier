@@ -26,7 +26,13 @@ import { jobScreenHref } from "@/lib/productionNudge";
 import { isLapseAlert } from "@/lib/productionLapse";
 import { isPerformanceAlert, performanceHref } from "@/lib/performance";
 import { PLAY_OPTIN_PUSH_TYPE, PLAY_OPTIN_ROUTE } from "@/lib/playOptIn";
-import { SUPPORT_MESSAGE_PUSH_TYPE } from "@/lib/push";
+import {
+  isShopMoneyNotice,
+  MISSED_JOB_PUSH_TYPE,
+  OPEN_FOR_A_WHILE_ROUTE,
+  PRINTER_DEMAND_PUSH_TYPE,
+  SUPPORT_MESSAGE_PUSH_TYPE,
+} from "@/lib/push";
 import { installChannel } from "@/lib/buildDistribution";
 import { openRelease, releaseNoticeOpen } from "@/lib/releasePush";
 import { isRefundAlert } from "@/lib/refund";
@@ -293,6 +299,12 @@ export default function NotificationsScreen() {
               ? () => router.push(SHOP_HOURS_ROUTE)
               : alert.type === "shop_invite_claimed"
               ? () => router.push("/team" as Href)
+              : alert.type === PRINTER_DEMAND_PUSH_TYPE && !staff
+              ? () => router.push(OPEN_FOR_A_WHILE_ROUTE as Href)
+              : alert.type === MISSED_JOB_PUSH_TYPE
+              ? () => router.push("/(tabs)/home" as Href)
+              : isShopMoneyNotice(alert.type) && !staff
+              ? () => router.push("/(tabs)/money" as Href)
               : alert.type === PLAY_OPTIN_PUSH_TYPE && !staff
               ? () => router.push(`${PLAY_OPTIN_ROUTE}?from=alert`)
               : isPerformanceAlert(alert.type)
