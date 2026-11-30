@@ -41,11 +41,76 @@ export type TeamInvite = {
   expiresAt: string;
   claimedBy?: string | null;
   status: InviteStatus;
+  /** A role QR's fixed role (report 628471C9). Absent on a legacy invite. */
+  role?: "manager" | "staff" | null;
+  /** A role QR's life in seconds, snapshotted when it was issued. */
+  refreshSeconds?: number | null;
   /** Present on a discovered email/phone invite. */
   shop?: { id: string; name: string };
 };
 
 export type CreatedInvite = { invite: TeamInvite; token: string };
+
+/** What a role QR grants, read back before the person joins. */
+export type InvitePreview = { role: "manager" | "staff"; shopName: string | null };
+
+/* --------------------------------------------------------------------------
+   Role QR (report 628471C9, gridgo-api `docs/SHOP_TEAM_API.md#role-qr-joins-report-628471c9`)
+   -------------------------------------------------------------------------- */
+
+export type JoinRole = "manager" | "staff";
+
+/** The access list on "Add to your team", in the report's order and words. */
+export const ROLE_ACCESS: readonly { label: string; manager: boolean; staff: boolean }[] = [
+  { label: "Accept and print jobs", manager: true, staff: true },
+  { label: "Chat with students", manager: true, staff: true },
+  { label: "Change prices and hours", manager: true, staff: false },
+  { label: "Add or remove staff", manager: true, staff: false },
+  { label: "See Money and pay GRIDGO", manager: false, staff: false },
+];
+
+/** Only an Owner makes Managers; a Manager adds Staff only. */
+export function canIssueRole(viewer: ShopRole | null | undefined, role: JoinRole): boolean {
+  if (viewer === "owner") return true;
+  return viewer === "manager" && role === "staff";
+}
+
+/**
+ * How long an issued role QR lives, in milliseconds. Counted from when this
+ * phone received it, so a phone clock that is off by minutes still shows the
+ * right countdown. GRIDGO's own duration first; else the window it stamped.
+ */
+export function inviteLifeMs(invite: Pick<TeamInvite, "createdAt" | "expiresAt" | "refreshSeconds">): number {
+  if (typeof invite.refreshSeconds === "number" && invite.refreshSeconds > 0) return invite.refreshSeconds * 1000;
+  const span = Date.parse(invite.expiresAt) - Date.parse(invite.createdAt);
+  return Number.isFinite(span) && span > 0 ? span : 60_000;
+}
+
+/** "0:42", "1:05". Never negative. */
+export function countdownLabel(ms: number): string {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const minutes = Math.floor(total / 60);
+  const seconds = total % 60;
+  return `${minutes}:${String(seconds).padStart(2, "0")}`;
+}
+
+/** A role QR's preview: its role, and the shop's name. Null when it is not a role QR. */
+export function readInvitePreview(value: unknown): InvitePreview | null {
+  if (!value || typeof value !== "object") return null;
+  const row = value as { invite?: { role?: unknown }; shop?: { name?: unknown } };
+  const role = row.invite?.role;
+  if (role !== "manager" && role !== "staff") return null;
+  const name = typeof row.shop?.name === "string" && row.shop.name.trim() ? row.shop.name.trim() : null;
+  return { role, shopName: name };
+}
+
+/** A code that changed under the person (used, cancelled or expired): scan the new one. */
+export const STALE_CODE_ERRORS: readonly string[] = [
+  "shop_invite_used",
+  "shop_invite_revoked",
+  "shop_invite_expired",
+  "shop_invite_not_found",
+];
 
 export type ActionActor = {
   userId?: string | null;

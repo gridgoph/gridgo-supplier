@@ -11,6 +11,8 @@ type Props = {
   size?: number;
   /** Ring the face: the person picked on the shared phone. */
   selected?: boolean;
+  /** A yellow ring only, on the same face: "You" on the team (report 628471C9). */
+  ring?: boolean;
 };
 
 /**
@@ -20,7 +22,7 @@ type Props = {
  * (`hooks/useSignedLink`), never a link held in state. The letter is the
  * design, not a fallback that looks broken: most shops will never add a photo.
  */
-export function TeamFace({ name, photoFileId, size = 56, selected = false }: Props) {
+export function TeamFace({ name, photoFileId, size = 56, selected = false, ring = false }: Props) {
   const picture = useSignedLink(photoFileId ?? null);
   const letterSize = Math.round(size * 0.4);
   return (
@@ -29,7 +31,9 @@ export function TeamFace({ name, photoFileId, size = 56, selected = false }: Pro
       className={
         selected
           ? "items-center justify-center overflow-hidden rounded-pill border-2 border-action-yellow bg-accent"
-          : "items-center justify-center overflow-hidden rounded-pill border border-outline bg-surface-variant"
+          : ring
+            ? "items-center justify-center overflow-hidden rounded-pill border-2 border-action-yellow bg-surface-variant"
+            : "items-center justify-center overflow-hidden rounded-pill border border-outline bg-surface-variant"
       }
       style={{ width: size, height: size }}
     >

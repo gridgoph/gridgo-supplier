@@ -8,18 +8,16 @@ import { ErrorNotice } from "@/components/ErrorNotice";
 import { FormScrollView } from "@/components/FormScrollView";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { FieldShell } from "@/components/controls/FieldShell";
-import { SegmentedControl } from "@/components/controls/SegmentedControl";
+import { SecondaryButton } from "@/components/SecondaryButton";
 import { TextField } from "@/components/controls/TextField";
 import { TeamPhotoPicker } from "@/components/team/TeamPhotoPicker";
-import { useTeamViewer } from "@/hooks/useShopTeam";
+import { useShopTeam } from "@/hooks/useShopTeam";
 import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { isPin, pinFormProblem, pinNameProblem } from "@/lib/teamRoster";
-
-const ROLE_OPTIONS = [
-  { value: "staff", label: "Staff" },
-  { value: "manager", label: "Manager" },
-] as const;
+import { useSession } from "@/store/session";
+import { askConfirm } from "@/store/sheets";
+import { useShopWorker } from "@/store/shopWorker";
 
 /**
  * Add someone with no phone or GRIDGO account (report F315793B): a name, an
@@ -30,15 +28,22 @@ const ROLE_OPTIONS = [
  *
  * The PIN is typed twice nowhere and shown nowhere after this: GRIDGO keeps
  * only a hash, so the owner says it to the person now.
+ *
+ * Phone-free people are Staff only (report 628471C9: anyone with a phone joins
+ * with their own login and a role QR). This is also the one place left that
+ * turns this phone into the shared shop phone, once there is someone to pick.
  */
 export default function TeamPinScreen() {
   const colors = useThemeColors();
   const params = useLocalSearchParams<{ reset?: string; name?: string }>();
   const resetId = typeof params.reset === "string" && params.reset ? params.reset : null;
-  const { role: viewer } = useTeamViewer();
+  const { team } = useShopTeam();
+  const fallbackShopName = useSession((s) => s.user?.supplierName ?? null);
+  const enterShared = useShopWorker((s) => s.enter);
+  const [phoneError, setPhoneError] = useState<string | null>(null);
+  const [sharing, setSharing] = useState(false);
   const [name, setName] = useState("");
   const [pin, setPin] = useState("");
-  const [role, setRole] = useState<"staff" | "manager">("staff");
   const [photoFileId, setPhotoFileId] = useState<string | null>(null);
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -60,7 +65,6 @@ export default function TeamPinScreen() {
         await api.createPinStaff({
           name: name.trim(),
           pin,
-          ...(viewer === "owner" && role === "manager" ? { role } : {}),
           ...(photoFileId ? { photoFileId } : {}),
         });
       }
@@ -69,6 +73,24 @@ export default function TeamPinScreen() {
       setProblem(pinFormProblem(error));
       setBusy(false);
     }
+  }
+
+  const pinPeople = team?.people.filter((person) => person.kind === "pin" && person.status === "active") ?? [];
+
+  async function shareThisPhone() {
+    const ok = await askConfirm({
+      question: "Use this phone for PIN staff?",
+      consequence:
+        "Your alerts stop on this phone and your own screens close. Staff pick themselves with their PIN. To get your screens back, sign out and sign in again, or use your own phone.",
+      confirmLabel: "Start",
+      cancelLabel: "Not now",
+    });
+    if (!ok) return;
+    setPhoneError(null);
+    setSharing(true);
+    const refused = await enterShared(team?.shopName ?? fallbackShopName);
+    setSharing(false);
+    if (refused) setPhoneError(refused);
   }
 
   return (
@@ -106,15 +128,6 @@ export default function TeamPinScreen() {
         </View>
       </FieldShell>
 
-      {!resetId && viewer === "owner" ? (
-        <View className="gap-2">
-          <SegmentedControl options={ROLE_OPTIONS} value={role} onChange={setRole} accessibilityLabel="Their role" />
-          <Text className="text-body text-text-secondary">
-            A manager can also change hours, products and staff. Only you see Money.
-          </Text>
-        </View>
-      ) : null}
-
       <View className="flex-row items-start gap-3 rounded-card bg-surface-variant p-4">
         <Lock size={18} color={colors.textSecondary} aria-hidden />
         <Text className="min-w-0 flex-1 text-body text-text-secondary">
@@ -129,6 +142,17 @@ export default function TeamPinScreen() {
         disabled={busy}
         onPress={() => void save()}
       />
+
+      {!resetId && pinPeople.length ? (
+        <View className="gap-2">
+          <SecondaryButton
+            label={sharing ? "Starting…" : "Use this phone for PIN staff"}
+            disabled={sharing}
+            onPress={() => void shareThisPhone()}
+          />
+          {phoneError ? <ErrorNotice message={phoneError} onRetry={() => void shareThisPhone()} /> : null}
+        </View>
+      ) : null}
     </FormScrollView>
   );
 }

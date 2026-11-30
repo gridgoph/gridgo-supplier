@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = join(__dirname, "../..");
@@ -34,14 +34,24 @@ describe("public apply and Clerk sign-in routes", () => {
     expect(login).not.toContain("PushEnableCard");
   });
 
-  it("offers public apply first and keeps invitation as a secondary path", () => {
+  /**
+   * Report 628471C9 (S0): Sign up, Already have an account and Join a shop's
+   * team, each with its Bisaya line. An invitation link still opens its own
+   * route (`accept-invitation`); the door no longer names it.
+   */
+  it("offers public apply first, then sign-in and joining a team", () => {
     const welcome = source("app/(auth)/welcome.tsx");
     expect(welcome).toContain('label="Sign up"');
+    expect(welcome).toContain('hint="Mag-sign up"');
     expect(welcome).toContain('router.push("/(auth)/signup/start")');
     expect(welcome).toContain("Already have an account");
-    expect(welcome).toContain("Have an invitation? Open it");
+    expect(welcome).toContain('hint="Naa na koy account"');
+    expect(welcome).toContain("Join a shop's team");
+    expect(welcome).toContain("Moapil sa team sa tindahan");
     expect(welcome).toContain("welcome.webp");
-    expect(welcome).toContain("Take the job. Run production. Get paid from one floor.");
+    expect(welcome).toContain("Take the job. Run production. Get paid.");
+    expect(welcome).not.toContain("Have an invitation? Open it");
+    expect(existsSync(join(ROOT, "app/(auth)/accept-invitation.tsx"))).toBe(true);
     expect(welcome).not.toContain("Operations reviews");
     expect(welcome).not.toContain("Client accounts");
     expect(welcome).not.toContain('label="Accept an invitation"');

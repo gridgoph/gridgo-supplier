@@ -34,6 +34,9 @@ import { useShopStatus } from "@/store/shopStatus";
 import { useShopWorker } from "@/store/shopWorker";
 import { useTour } from "@/store/tour";
 
+/** My shop is a page inside the Team place (report 628471C9). */
+const TEAM_BACK = { label: "Team", onPress: () => router.navigate("/(tabs)/team" as Href) };
+
 /**
  * The shop's own account.
  *
@@ -87,7 +90,7 @@ function StaffAccount() {
   return (
     <View className="gg-screen">
       <ScrollView className="flex-1" contentContainerClassName="gg-page pb-10" showsVerticalScrollIndicator={false}>
-        <ScreenHeader title="My shop" right={<AlertsBell />} />
+        <ScreenHeader title="My shop" back={TEAM_BACK} right={<AlertsBell />} />
         <ShopSignCard
           shopName={user?.supplierName || "Your shop"}
           subtitle={personName}
@@ -354,6 +357,7 @@ function OwnerAccount() {
       >
         <ScreenHeader
           title="My shop"
+          back={TEAM_BACK}
           right={
             <View className="flex-row items-center">
               <ChatButton />

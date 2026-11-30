@@ -278,10 +278,8 @@ function RootStack({ introDone }: { introDone: boolean }) {
         GRIDGO account yet, a different app's account, or have just been
         removed from another shop — the screen reads which and says so.
       */}
-      <Stack.Screen
-        name="join-team"
-        options={{ title: "Join a team", headerBackButtonDisplayMode: "minimal" }}
-      />
+      <Stack.Screen name="join-team" options={{ title: "Join a team", headerShown: false }} />
+      <Stack.Screen name="join-profile" options={{ title: "Your profile", headerShown: false }} />
       <Stack.Screen
         name="scan-team"
         options={{ title: "Scan", headerShown: false, presentation: "fullScreenModal" }}
@@ -428,14 +426,9 @@ function RootStack({ introDone }: { introDone: boolean }) {
         */}
         <Stack.Screen name="shop-status" options={sheetScreenOptions(scheme)} />
         {/*
-          The team: everyone reads it — Staff see the positive view only, and
-          GRIDGO decides what each role receives. One person's card is pushed,
+          The team is a tab (report 628471C9); one person's card is pushed,
           because removing them asks a confirmation sheet of its own.
         */}
-        <Stack.Screen
-          name="team"
-          options={{ title: "Team", headerBackButtonDisplayMode: "minimal" }}
-        />
         <Stack.Screen
           name="team-person"
           options={{ title: "Team member", headerBackButtonDisplayMode: "minimal" }}
@@ -459,7 +452,7 @@ function RootStack({ introDone }: { introDone: boolean }) {
         <Stack.Screen name="setup-ready" options={{ headerShown: false, title: "Ready", gestureEnabled: false }} />
         <Stack.Screen
           name="team-invite"
-          options={{ title: "Add staff", headerBackButtonDisplayMode: "minimal" }}
+          options={{ title: "Add to your team", headerBackButtonDisplayMode: "minimal" }}
         />
         <Stack.Screen
           name="team-pin"
