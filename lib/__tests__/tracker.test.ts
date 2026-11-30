@@ -10,7 +10,8 @@ import {
   trackerOf,
 } from "@/lib/tracker";
 
-const at = (time: string) => new Date(`2026-11-27T${time}:00+08:00`).toISOString();
+// Local wall-clock times: the screen reads the phone's own zone, and CI runs in UTC.
+const at = (time: string) => new Date(`2026-11-27T${time}:00`).toISOString();
 
 const tracker = {
   version: 1,
