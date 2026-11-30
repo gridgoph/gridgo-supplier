@@ -20,7 +20,6 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { LinkPill } from "@/components/LinkPill";
 import { LegalNoticeCard } from "@/components/legal/LegalNoticeCard";
 import { PushEnableCard } from "@/components/PushEnableCard";
-import { SetupResumeCard } from "@/components/signup/SetupResumeCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { ShopNotReadyCard, ShopReadyLine, ShopSetupGaps } from "@/components/ShopReadiness";
@@ -40,7 +39,9 @@ import { loadBoard } from "@/lib/listingsApi";
 import { isTightBeforeAccepting } from "@/lib/scheduling";
 import { statusPillLabel } from "@/lib/shopStatus";
 import { useAlertsStore } from "@/store/alerts";
-import { canRunShop, isMatchable, isShopStaff, useSession } from "@/store/session";
+import { canRunShop, isMatchable, isShopOwner, isShopStaff, useSession } from "@/store/session";
+import { useSetupNudgeCheck } from "@/hooks/useSetupNudgeCheck";
+import { useSetupResume } from "@/hooks/useSetupResume";
 import { useGuidedSignup } from "@/store/guidedSignup";
 import { setupComplete } from "@/lib/guidedSignup";
 import { VerifyNoticeCard } from "@/components/verify/VerifyNoticeCard";
@@ -283,6 +284,10 @@ export default function HomeScreen() {
   // it cannot use yet.
   const setupPending =
     (canRunShop(user) && !shopRead) || Boolean(guided?.supplierId && !setupComplete(guided));
+  // The onboarding line left after the shop opened goes back to its step;
+  // an older shop gets one missing item at a time (report 2EBCAAF0).
+  useSetupResume(canRunShop(user));
+  useSetupNudgeCheck(readiness, user?.id ?? null, isShopOwner(user) && !setupPending);
   useTourAutoStart(!setupPending && (waitingOnOps || (loaded && !error && jobs.length === 0)));
 
   const board = boardOpen ? boardPrompt(listings, services, !waitingOnOps) : null;
@@ -377,9 +382,6 @@ export default function HomeScreen() {
           with one tap; it draws nothing once seen on this phone.
         */}
         <LegalNoticeCard className="mb-4" />
-
-        {/* Guided sign-up left mid-way (gridgo-supplier#265). Owner or Manager only. */}
-        <SetupResumeCard enabled={canRunShop(user)} />
 
         {/* Printing from home: the switch is the floor's first question (gridgo-api#412),
             unless an Express job is on the clock — then the job comes first. */}

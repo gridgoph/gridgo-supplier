@@ -6,6 +6,7 @@ import {
   saveSignupStep,
   type GuidedSignup,
   type PayoutStatus,
+  type SignupStepName,
   type SignupTerms,
   type StepSave,
 } from "@/lib/guidedSignup";
@@ -44,7 +45,7 @@ type GuidedSignupState = {
    * with the same answer — steps replace, so the retry cannot double anything.
    */
   save: (
-    step: "eligibility" | "shop" | "location" | "prints",
+    step: SignupStepName,
     value: Record<string, unknown>,
   ) => Promise<StepSave>;
   reset: () => void;

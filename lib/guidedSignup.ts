@@ -1,6 +1,5 @@
 import * as api from "@/lib/api";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
-import { formatPhp, parseMoney } from "@/lib/money";
 import { isPhoneish } from "@/lib/onboardingSteps";
 import { isPlaced, pinProblem, type ShopPin } from "@/lib/shopLocation";
 
@@ -39,6 +38,7 @@ export type SignupNextStep =
   | "eligibility"
   | "shop"
   | "location"
+  | "pickup"
   | "prints"
   | "enroll"
   | "hours"
@@ -46,6 +46,7 @@ export type SignupNextStep =
   | "owner_claim"
   | "payout"
   | "listing_photos"
+  | "finish"
   | "complete";
 
 export type DocumentChoices = {
@@ -54,6 +55,8 @@ export type DocumentChoices = {
   duplex: boolean;
   a3PricesMinor?: Partial<Record<Colour, number>>;
   finishing?: Partial<Record<Finishing, number>>;
+  /** The shop's own whole-peso prices per paper and tier (`lib/shopOnboarding.ts`). */
+  pricesMinor?: Record<string, Partial<Record<"bw" | "light" | "full", number>>>;
 };
 
 export type SignupSteps = {
@@ -67,7 +70,13 @@ export type SignupSteps = {
     propertyType?: "house" | "boarding_house";
     landmark?: string | null;
   };
+  /** A home printer's pickup point (report 2EBCAAF0). */
+  pickup?: { mode: string; point?: { lat: number; lng: number } | null };
   prints?: { groups: string[]; documents?: DocumentChoices };
+  /** Hours saved before the shop opens, `{schedule}`. */
+  hours?: { schedule: unknown };
+  /** Set by `POST /me/supplier-signup/finish`. */
+  finish?: { at: string; autoApproved: boolean };
   ownerClaim?: { status: string };
 };
 
@@ -84,6 +93,13 @@ export type SignupTerms = {
   locationConsentWording: string;
   payoutConsentWording: string;
   documentRates: { bwMinor: number; colourMinor: number };
+  /** Home printers' pickup consent and file-privacy agreement, word for word. */
+  homePickupPointConsentWording: string;
+  homeFilePrivacyWording: string;
+  /** Area price guides near the saved pin, nearest first. Raw: read with `readAreaGuides`. */
+  areaPriceGuides: unknown;
+  /** The release switches. Both off in production until the release decision. */
+  onboardingSettings: { autoApproveDocuments: boolean; unverifiedShopsEnabled: boolean };
 };
 
 export type PayoutStatus = {
@@ -97,6 +113,7 @@ const NEXT_STEPS: readonly SignupNextStep[] = [
   "eligibility",
   "shop",
   "location",
+  "pickup",
   "prints",
   "enroll",
   "hours",
@@ -104,6 +121,7 @@ const NEXT_STEPS: readonly SignupNextStep[] = [
   "owner_claim",
   "payout",
   "listing_photos",
+  "finish",
   "complete",
 ];
 
@@ -151,6 +169,13 @@ export function readTerms(value: unknown): SignupTerms | null {
     locationConsentWording: text(row.locationConsentWording),
     payoutConsentWording: text(row.payoutConsentWording),
     documentRates: { bwMinor, colourMinor },
+    homePickupPointConsentWording: text(row.homePickupPointConsentWording),
+    homeFilePrivacyWording: text(row.homeFilePrivacyWording),
+    areaPriceGuides: row.areaPriceGuides ?? [],
+    onboardingSettings: {
+      autoApproveDocuments: record(row.onboardingSettings)?.autoApproveDocuments === true,
+      unverifiedShopsEnabled: record(row.onboardingSettings)?.unverifiedShopsEnabled === true,
+    },
   };
 }
 
@@ -208,6 +233,8 @@ export async function loadGuidedSignup(): Promise<SignupRead> {
   }
 }
 
+export type SignupStepName = "eligibility" | "shop" | "location" | "pickup" | "prints" | "hours";
+
 export type StepSave =
   | { status: "ok"; signup: GuidedSignup; terms: SignupTerms }
   | { status: "stale" }
@@ -230,11 +257,17 @@ const STEP_REFUSALS: Record<string, string> = {
   consent: "Tick the location consent to continue.",
   groups: "Choose at least one thing your shop prints.",
   eligibility: "Answer all three questions to continue.",
+  pricesMinor: "Set a whole-peso price for every paper and colour.",
+  schedule: "Check your days and hours, then try again.",
+  mode: "Choose where students pick up.",
+  home_file_privacy_required: "GRIDGO could not record your file privacy promise. Try again.",
+  home_pickup_point_consent_required: "GRIDGO could not record your pickup point consent. Try again.",
+  invalid_home_pickup_point: "Move the pickup point onto the map and try again.",
 };
 
 export async function saveSignupStep(
   version: number,
-  step: "eligibility" | "shop" | "location" | "prints",
+  step: SignupStepName,
   value: Record<string, unknown>,
 ): Promise<StepSave> {
   try {
@@ -273,6 +306,30 @@ export async function loadShopSignup(): Promise<ShopSignupRead> {
   } catch (error) {
     if (routeAbsent(error)) return { status: "not_open_yet" };
     return { status: "failed", message: humanizeApiError(error, offlineMessage("load your setup")) };
+  }
+}
+
+export type FinishOutcome =
+  | { status: "ok"; live: boolean; signup: GuidedSignup | null }
+  /** GRIDGO still misses a fact: the screen says which step to go back to. */
+  | { status: "incomplete" }
+  | { status: "stale" }
+  | { status: "failed"; message: string };
+
+/**
+ * The Owner's last step (gridgo-api `docs/SHOP_ONBOARDING_API.md`). A replay
+ * at the returned version is idempotent, so a retry after a lost answer is
+ * safe. `live` is GRIDGO's word: false means saved, waiting for Operations.
+ */
+export async function finishShopSignup(version: number): Promise<FinishOutcome> {
+  try {
+    const body = record(await api.finishSupplierSignup(version));
+    return { status: "ok", live: body?.live === true, signup: readSignup(body?.signup) };
+  } catch (error) {
+    const code = errorCode(error);
+    if (code === "supplier_signup_stale") return { status: "stale" };
+    if (code === "supplier_signup_incomplete") return { status: "incomplete" };
+    return { status: "failed", message: humanizeApiError(error, offlineMessage("finish your setup")) };
   }
 }
 
@@ -446,351 +503,11 @@ export const PAPERS: readonly { value: Paper; label: string }[] = [
   { value: "a3", label: "A3" },
 ];
 
-export const COLOURS: readonly { value: Colour; label: string }[] = [
-  { value: "bw", label: "Black & white" },
-  { value: "colour", label: "Colour" },
-];
-
-export const FINISHING: readonly { value: Finishing; label: string; unit: string }[] = [
-  { value: "stapling", label: "Stapling", unit: "per set" },
-  { value: "binding", label: "Binding", unit: "per book" },
-  { value: "photo_paper", label: "Photo paper", unit: "per page" },
-];
-
-/** What the shop ticked, with prices still as typed. */
-export type PrintsDraft = {
-  groups: string[];
-  papers: Paper[];
-  colours: Colour[];
-  duplex: boolean;
-  a3Prices: Record<Colour, string>;
-  finishing: Record<Finishing, string>;
-};
-
-/** The defaults are the common document shop: every standard paper, both colours, back-to-back. */
-export const DEFAULT_PRINTS: PrintsDraft = {
-  groups: ["documents"],
-  papers: ["short", "a4", "long"],
-  colours: ["bw", "colour"],
-  duplex: true,
-  a3Prices: { bw: "", colour: "" },
-  finishing: { stapling: "", binding: "", photo_paper: "" },
-};
-
-function moneyText(value: number | undefined): string {
-  return value ? String(value / 100) : "";
-}
-
-/** A saved prints step back into the screen's draft, for resume. */
-export function printsDraftFrom(saved: SignupSteps["prints"] | undefined): PrintsDraft {
-  if (!saved) return DEFAULT_PRINTS;
-  const docs = saved.documents;
-  return {
-    groups: saved.groups.length ? saved.groups : DEFAULT_PRINTS.groups,
-    papers: docs?.papers?.length ? docs.papers : DEFAULT_PRINTS.papers,
-    colours: docs?.colours?.length ? docs.colours : DEFAULT_PRINTS.colours,
-    duplex: docs ? Boolean(docs.duplex) : true,
-    a3Prices: { bw: moneyText(docs?.a3PricesMinor?.bw), colour: moneyText(docs?.a3PricesMinor?.colour) },
-    finishing: {
-      stapling: moneyText(docs?.finishing?.stapling),
-      binding: moneyText(docs?.finishing?.binding),
-      photo_paper: moneyText(docs?.finishing?.photo_paper),
-    },
-  };
-}
-
-export type PrintsProblems = Partial<{
-  groups: string;
-  papers: string;
-  colours: string;
-  a3: Partial<Record<Colour, string>>;
-  finishing: Partial<Record<Finishing, string>>;
-}>;
-
-function positiveMinor(value: string): number | null {
-  const parsed = parseMoney(value);
-  return parsed.ok && parsed.minor !== null && parsed.minor > 0 ? parsed.minor : null;
-}
-
-export function printsProblems(draft: PrintsDraft): PrintsProblems {
-  const problems: PrintsProblems = {};
-  if (!draft.groups.length) problems.groups = "Choose at least one thing your shop prints.";
-  if (!draft.groups.includes("documents")) return problems;
-  if (!draft.papers.length) problems.papers = "Tick at least one paper size.";
-  if (!draft.colours.length) problems.colours = "Tick black & white, colour, or both.";
-  if (draft.papers.includes("a3")) {
-    const a3: Partial<Record<Colour, string>> = {};
-    for (const colour of draft.colours) {
-      if (!positiveMinor(draft.a3Prices[colour])) a3[colour] = "Set your A3 price per side.";
-    }
-    if (Object.keys(a3).length) problems.a3 = a3;
-  }
-  const finishing: Partial<Record<Finishing, string>> = {};
-  for (const item of FINISHING) {
-    const typed = draft.finishing[item.value].trim();
-    if (typed && !positiveMinor(typed)) finishing[item.value] = "Enter a price above ₱0, or leave it empty.";
-  }
-  if (Object.keys(finishing).length) problems.finishing = finishing;
-  return problems;
-}
-
-export function hasPrintsProblems(problems: PrintsProblems): boolean {
-  return Object.keys(problems).length > 0;
-}
-
-export function printsValue(draft: PrintsDraft): Record<string, unknown> {
-  const groups = orderedGroups([...new Set(draft.groups)]);
-  if (!groups.includes("documents")) return { groups };
-  const papers = PAPERS.map((p) => p.value).filter((paper) => draft.papers.includes(paper));
-  const colours = COLOURS.map((c) => c.value).filter((colour) => draft.colours.includes(colour));
-  const documents: Record<string, unknown> = { papers, colours, duplex: draft.duplex };
-  if (papers.includes("a3")) {
-    const prices: Partial<Record<Colour, number>> = {};
-    for (const colour of colours) {
-      const price = positiveMinor(draft.a3Prices[colour]);
-      if (price) prices[colour] = price;
-    }
-    documents.a3PricesMinor = prices;
-  }
-  const finishing: Partial<Record<Finishing, number>> = {};
-  for (const item of FINISHING) {
-    const price = positiveMinor(draft.finishing[item.value]);
-    if (price) finishing[item.value] = price;
-  }
-  if (Object.keys(finishing).length) documents.finishing = finishing;
-  return { groups, documents };
-}
-
-/**
- * A home printer's prints: documents only, on Short, A4 and Long, with no A3
- * or finishing (`home_documents_only` otherwise).
- */
-export function homePrintsValue(draft: PrintsDraft): Record<string, unknown> {
-  const papers = PAPERS.map((p) => p.value).filter((paper) => paper !== "a3" && draft.papers.includes(paper));
-  const colours = COLOURS.map((c) => c.value).filter((colour) => draft.colours.includes(colour));
-  return { groups: ["documents"], documents: { papers, colours, duplex: draft.duplex } };
-}
-
-export function homePrintsProblems(draft: PrintsDraft): PrintsProblems {
-  const problems: PrintsProblems = {};
-  if (!draft.papers.some((paper) => paper !== "a3")) problems.papers = "Tick at least one paper size.";
-  if (!draft.colours.length) problems.colours = "Tick black & white, colour, or both.";
-  return problems;
-}
-
-/** "₱3.00 a side" — GRIDGO's fixed page price, read-only in this flow. */
-export function pagePriceLine(terms: SignupTerms, colour: Colour): string {
-  const value = colour === "bw" ? terms.documentRates.bwMinor : terms.documentRates.colourMinor;
-  return `${formatPhp(value)} a side`;
-}
-
 /* --------------------------------------------------------------------------
-   Missions
+   Progress
    -------------------------------------------------------------------------- */
 
-export type MissionId = "shop" | "pin" | "prints" | "staff" | "hours" | "paid" | "verify";
-export type MissionState = "done" | "current" | "later" | "waiting";
-
-export type Mission = {
-  id: MissionId;
-  title: string;
-  /** Bisaya, under the title. */
-  local: string;
-  minutes: number;
-  optional?: boolean;
-};
-
-export const MISSIONS: readonly Mission[] = [
-  { id: "shop", title: "Your shop", local: "Imong tindahan", minutes: 1 },
-  { id: "pin", title: "Pin your shop", local: "Asa ka", minutes: 1 },
-  { id: "prints", title: "What you print", local: "Unsa imong i-print", minutes: 1 },
-  { id: "staff", title: "Who takes jobs", local: "Kinsa modawat", minutes: 0.5 },
-  { id: "hours", title: "Your hours", local: "Oras sa tindahan", minutes: 1 },
-  { id: "paid", title: "Get paid and alerts", local: "Bayad ug pahibalo", minutes: 0.5 },
-  { id: "verify", title: "Verify your shop", local: "I-verify ang tindahan", minutes: 2, optional: true },
-];
-
-export const REQUIRED_MISSIONS = MISSIONS.filter((mission) => !mission.optional);
-
-/**
- * The same map for someone printing from home: no shop hours (GRIDGO skips
- * them; the To do switch replaces them), and the last stop is Starter, which
- * comes before the first job rather than being optional.
- */
-export const HOME_MISSIONS: readonly Mission[] = [
-  { id: "shop", title: "About you", local: "Bahin nimo", minutes: 1 },
-  { id: "pin", title: "Your home pin", local: "Asa ka nagpuyo", minutes: 1 },
-  { id: "prints", title: "What you print", local: "Unsa imong i-print", minutes: 0.5 },
-  { id: "staff", title: "Open your account", local: "Ablihi imong account", minutes: 0.5 },
-  { id: "paid", title: "Get paid and alerts", local: "Bayad ug pahibalo", minutes: 0.5 },
-  { id: "verify", title: "Get to Starter", local: "Sugod isip Starter", minutes: 2, optional: true },
-];
-
-export const HOME_REQUIRED_MISSIONS = HOME_MISSIONS.filter((mission) => !mission.optional);
-
-export function missionsFor(signup: GuidedSignup | null): readonly Mission[] {
-  return isHomeSignup(signup) ? HOME_MISSIONS : MISSIONS;
-}
-
-export function requiredMissionsFor(signup: GuidedSignup | null): readonly Mission[] {
-  return isHomeSignup(signup) ? HOME_REQUIRED_MISSIONS : REQUIRED_MISSIONS;
-}
-
-const AFTER_ENROLL: readonly SignupNextStep[] = [
-  "hours",
-  "team",
-  "owner_claim",
-  "payout",
-  "listing_photos",
-  "complete",
-];
-
-function past(next: SignupNextStep, step: SignupNextStep): boolean {
-  return NEXT_STEPS.indexOf(next) > NEXT_STEPS.indexOf(step);
-}
-
-/**
- * Whether each required mission is done, from GRIDGO's own record.
- *
- * Before enrollment the draft's saved steps decide; after it, `nextStep`
- * does. `owner_claim` is a manager's shop waiting for its owner: payouts are
- * the owner's to set, so the last mission reads "waiting", not "current".
- */
-export function missionDone(signup: GuidedSignup | null, id: MissionId): boolean {
-  if (!signup) return false;
-  const enrolled = Boolean(signup.supplierId) || AFTER_ENROLL.includes(signup.nextStep);
-  switch (id) {
-    case "shop":
-      return Boolean(signup.steps.shop) || enrolled;
-    case "pin":
-      return Boolean(signup.steps.location) || enrolled;
-    case "prints":
-      return Boolean(signup.steps.prints) || enrolled;
-    case "staff":
-      return enrolled && signup.nextStep !== "team";
-    case "hours":
-      return enrolled && signup.nextStep !== "hours";
-    case "paid":
-      return enrolled && (signup.nextStep === "listing_photos" || signup.nextStep === "complete");
-    case "verify":
-      return false;
-  }
-}
-
-export function missionStates(
-  signup: GuidedSignup | null,
-): Record<Exclude<MissionId, "verify">, MissionState> {
-  const states = {} as Record<Exclude<MissionId, "verify">, MissionState>;
-  let currentTaken = false;
-  for (const mission of requiredMissionsFor(signup)) {
-    const id = mission.id as Exclude<MissionId, "verify">;
-    if (missionDone(signup, id)) {
-      states[id] = "done";
-    } else if (id === "paid" && signup?.nextStep === "owner_claim") {
-      states[id] = "waiting";
-    } else if (!currentTaken) {
-      states[id] = "current";
-      currentTaken = true;
-    } else {
-      states[id] = "later";
-    }
-  }
-  return states;
-}
-
-/** The first mission still to do, or null when every required one is done (or waiting). */
-export function currentMission(signup: GuidedSignup | null): Mission | null {
-  const states = missionStates(signup);
-  return requiredMissionsFor(signup).find((mission) => states[mission.id as keyof typeof states] === "current") ?? null;
-}
-
-export function doneCount(signup: GuidedSignup | null): number {
-  const states = missionStates(signup);
-  return requiredMissionsFor(signup).filter((mission) => states[mission.id as keyof typeof states] === "done").length;
-}
-
-/** "About 3 min left" — the minutes of every required mission not yet done. */
-export function minutesLeft(signup: GuidedSignup | null): number {
-  const states = missionStates(signup);
-  const left = requiredMissionsFor(signup).filter(
-    (mission) => states[mission.id as keyof typeof states] !== "done",
-  ).reduce((sum, mission) => sum + mission.minutes, 0);
-  return Math.ceil(left);
-}
-
-export function minutesLabel(minutes: number): string {
-  if (minutes < 1) return "30 sec";
-  return `${minutes} min`;
-}
-
-/** Every required mission done: the shop has nothing left to set up. */
+/** GRIDGO has nothing left for the shop to set up. */
 export function setupComplete(signup: GuidedSignup | null): boolean {
   return Boolean(signup && (signup.nextStep === "listing_photos" || signup.nextStep === "complete"));
-}
-
-/** Enrolled: the remaining missions are the shop's own screens, not the draft. */
-export function isEnrolled(signup: GuidedSignup | null): boolean {
-  return Boolean(signup?.supplierId) || Boolean(signup && AFTER_ENROLL.includes(signup.nextStep));
-}
-
-/** Whether the draft's role is manager — fixed once contact details are saved. */
-export function isManagerSignup(signup: GuidedSignup | null): boolean {
-  return signup?.steps.eligibility?.registrantRole === "manager";
-}
-
-/** Past the draft's own steps and ready to open the shop. */
-export function readyToEnroll(signup: GuidedSignup | null): boolean {
-  return Boolean(signup && !signup.supplierId && past(signup.nextStep, "prints"));
-}
-
-/** The bar and line above a mission's screen: "Step 2 of 6 · 1 min". */
-export function missionProgress(
-  id: MissionId,
-  home = false,
-): { label: string; now: number; max: number } {
-  const required = home ? HOME_REQUIRED_MISSIONS : REQUIRED_MISSIONS;
-  const all = home ? HOME_MISSIONS : MISSIONS;
-  const index = required.findIndex((mission) => mission.id === id);
-  const mission = all.find((item) => item.id === id) ?? all[0];
-  const max = required.length;
-  if (index < 0) return { label: `Optional · ${minutesLabel(mission.minutes)}`, now: max, max };
-  return { label: `Step ${index + 1} of ${max} · ${minutesLabel(mission.minutes)}`, now: index + 1, max };
-}
-
-/* --------------------------------------------------------------------------
-   A manager's owner claims the shop
-   -------------------------------------------------------------------------- */
-
-export type OwnerLink = { status: "ok"; token: string } | { status: "failed"; message: string };
-
-/**
- * A 24-hour claim link tied to the owner's saved mobile. One open link at a
- * time: when one is already out, it is replaced, so the newest share is the
- * one that works.
- */
-export async function ownerClaimLink(): Promise<OwnerLink> {
-  try {
-    const created = await api.createShopInvite("owner");
-    return { status: "ok", token: created.token };
-  } catch (error) {
-    if (errorCode(error) === "shop_owner_invite_exists") {
-      try {
-        const team = await api.getShopTeam();
-        const open = team.invites.find(
-          (invite) => (invite.kind as string) === "owner" && invite.status === "open",
-        );
-        if (open) {
-          const replaced = await api.replaceShopInvite(open.id);
-          return { status: "ok", token: replaced.token };
-        }
-      } catch (inner) {
-        return { status: "failed", message: humanizeApiError(inner, offlineMessage("make the owner's link")) };
-      }
-    }
-    return { status: "failed", message: humanizeApiError(error, offlineMessage("make the owner's link")) };
-  }
-}
-
-export function ownerClaimMessage(url: string): string {
-  return `I set up our shop on GRIDGO. Open this to claim it as the owner (works for 24 hours): ${url}`;
 }
