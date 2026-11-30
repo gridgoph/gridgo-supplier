@@ -174,7 +174,7 @@ async function ensureChannel(): Promise<ChannelAudibility> {
   }), api.API_REQUEST_MS);
   await withDeadline(Notifications.setNotificationChannelAsync(PUSH_EXPRESS_CHANNEL_ID, {
     name: "New Express jobs",
-    description: "A new Express job to accept within five minutes.",
+    description: "A new Express job to accept or decline, with its countdown.",
     importance: Notifications.AndroidImportance.MAX,
     enableVibrate: true,
     vibrationPattern: [...EXPRESS_VIBRATION],

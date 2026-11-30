@@ -17,6 +17,15 @@ export function formatPhp(minor: number): string {
   return `₱${minor < 0 ? "-" : ""}${whole}.${fraction}`;
 }
 
+/**
+ * "₱108" for whole pesos, "₱43.50" otherwise — the way the Express screens
+ * write money (reports DCF1099B, 2F969819). Ledgers keep `formatPhp`.
+ */
+export function formatPhpShort(minor: number): string {
+  const full = formatPhp(minor);
+  return full.endsWith(".00") ? full.slice(0, -3) : full;
+}
+
 /** Remove presentation characters, keeping the amount intact for validation. */
 export function sanitizeMoneyInput(text: string): string {
   return text.replace(/[^0-9.]/g, "");

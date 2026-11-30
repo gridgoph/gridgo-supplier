@@ -52,6 +52,7 @@
 import { Platform } from "react-native";
 
 import { CHAT_LIST_ROUTE, isChatThreadId } from "@/lib/chatThreads";
+import { EXPRESS_OFFER_TYPE, expressAlertPath } from "@/lib/expressAlert";
 import { PERFORMANCE_ALERT, PERFORMANCE_ROUTE } from "@/lib/performance";
 import { SHOP_HOURS_NOTICE, SHOP_HOURS_ROUTE } from "@/lib/shopHours";
 import { PLAY_OPTIN_PUSH_TYPE, PLAY_OPTIN_ROUTE } from "@/lib/playOptIn";
@@ -288,6 +289,9 @@ export function pushTargetRoute(data: PushData, threadId: string | null = null):
   // A rider's call opens the call screen, which rings only if the call still is;
   // a missed one opens the job, where "Missed call from …" offers to call back.
   if (data.type === "order_call_incoming") return `/call?orderId=${encodeURIComponent(data.orderId)}&mode=incoming`;
+  // A new Express offer opens its alert: the clock, the job, Accept and
+  // Decline (gridgo-supplier#304). An offer already answered or gone says so there.
+  if (data.type === EXPRESS_OFFER_TYPE) return expressAlertPath(data.orderId);
   return `/job/${data.orderId}`;
 }
 

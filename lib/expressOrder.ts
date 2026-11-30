@@ -222,6 +222,17 @@ export function rangeLine(print: ExpressPrint): string | null {
   return print.totalPages ? `Pages ${print.range} of ${print.totalPages}` : `Pages ${print.range}`;
 }
 
+/**
+ * Accept-first Express (gridgo-api `docs/EXPRESS_API.md`, "Accept-first
+ * Express"): the shop has 60 seconds, the client pays only after it accepts,
+ * and a decline or a missed minute carries no warning — it only lowers the
+ * shop's accept rate. GRIDGO marks it `acceptFlow: 2`.
+ */
+export function isAcceptFirstExpress(order: Partial<Pick<Order, "orderType" | "expressOrder">> | null | undefined): boolean {
+  if (!isExpressDocumentOrder(order)) return false;
+  return obj(order?.expressOrder)?.acceptFlow === 2;
+}
+
 /** Reasons a shop gives in one tap. GRIDGO takes free text; these are only words. */
 export const EXPRESS_DECLINE_REASONS = [
   "Printer is down",
