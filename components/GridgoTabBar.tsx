@@ -1,5 +1,5 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
-import { ListChecks, MessageCircle, Store, Wallet, type LucideIcon } from "lucide-react-native";
+import { ListChecks, MessageCircle, Store, Trophy, Wallet, type LucideIcon } from "lucide-react-native";
 import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -109,13 +109,14 @@ export function tabBarPaddingBottom(insetBottom: number): number {
 
 /**
  * One closed outline each, so the row reads as one set: a checklist for the
- * day's work, a speech bubble for conversations, a wallet for the shop's money
- * and a shop front for the shop itself.
+ * day's work, a speech bubble for conversations, a wallet for the shop's money,
+ * a trophy for where the shop stands and a shop front for the shop itself.
  */
 const ICONS: Record<BarTabName, LucideIcon> = {
   home: ListChecks,
   messages: MessageCircle,
   money: Wallet,
+  leaderboards: Trophy,
   account: Store,
 };
 

@@ -29,6 +29,7 @@ import {
   type ShopMoneyRead,
   type ShopMoneySchedule,
 } from "@/lib/shopMoney";
+import { readShopLeaderboard, type LeaderboardPeriod, type ShopLeaderboard } from "@/lib/leaderboard";
 import type {
   ActionActor,
   CreatedInvite,
@@ -2158,6 +2159,21 @@ export async function getShopMoney(period: MoneyPeriod): Promise<ShopMoneyRead |
   try {
     const body = await request<unknown>(`/me/shop-money?period=${period}`);
     return readShopMoney(body);
+  } catch (error) {
+    if (error instanceof ApiError && [403, 404, 405].includes(error.status)) return null;
+    throw error;
+  }
+}
+
+/**
+ * The Owner's local leaderboard (`lib/leaderboard.ts`, gridgo-api
+ * `docs/SHOP_LEADERBOARDS_API.md`). Null when GRIDGO refuses (Staff, a
+ * Manager) or does not have the route yet.
+ */
+export async function getShopLeaderboard(period: LeaderboardPeriod): Promise<ShopLeaderboard | null> {
+  try {
+    const body = await request<unknown>(`/me/shop-leaderboard?period=${period}`);
+    return readShopLeaderboard(body);
   } catch (error) {
     if (error instanceof ApiError && [403, 404, 405].includes(error.status)) return null;
     throw error;

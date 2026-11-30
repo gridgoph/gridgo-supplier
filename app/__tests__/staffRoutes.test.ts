@@ -197,7 +197,7 @@ describe("Staff reach only the work", () => {
     expect(reachable(STAFF)).not.toContain("team-waiting");
   });
 
-  it("guards the Owner's tabs: Staff see To do, Messages, All jobs and My shop, never Money", () => {
+  it("guards the Owner's tabs: Staff see To do, Messages, All jobs and My shop, never Money or Leaderboards", () => {
     const source = read("app/(tabs)/_layout.tsx");
     expect(source).toMatch(/<Tabs\.Protected guard=\{owner\}>[\s\S]*!MANAGER_TABS\.includes[\s\S]*<\/Tabs\.Protected>/);
     expect(source).toMatch(/<Tabs\.Protected guard=\{runsShop\}>[\s\S]*MANAGER_TABS\.includes[\s\S]*<\/Tabs\.Protected>/);
@@ -208,7 +208,11 @@ describe("Staff reach only the work", () => {
     expect(STAFF_TABS).not.toContain("money");
     expect(STAFF_TABS).not.toContain("schedule");
     expect(STAFF_TABS).not.toContain("catalogues");
-    expect(TABS.map((t) => t.name)).toEqual(["home", "messages", "money", "account"]);
+    // Leaderboards is the Owner's (report 862A3564): GRIDGO refuses the board
+    // to Staff and Managers, and "Your score" sits inside it.
+    expect(MANAGER_TABS).not.toContain("leaderboards");
+    expect(MANAGER_TABS).not.toContain("score");
+    expect(TABS.map((t) => t.name)).toEqual(["home", "messages", "money", "leaderboards", "account"]);
   });
 
   it("guards the Owner's steps on a job: cancel, renegotiate and payout evidence", () => {

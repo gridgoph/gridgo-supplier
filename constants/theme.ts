@@ -65,6 +65,9 @@ export const colors = {
     warning: "#F57F17",
     /** Informational, support */
     info: "#1565C0",
+    /** Second and third place on the leaderboard; first is actionYellow. Dark ink on both. */
+    medalSilver: "#D9D9D9",
+    medalBronze: "#CD8A4E",
 
     overlayHover: "rgba(0, 0, 0, 0.04)",
     overlayPressed: "rgba(0, 0, 0, 0.08)",
@@ -105,6 +108,8 @@ export const colors = {
     errorOn: "#FFFFFF",
     warning: "#FFCA28",
     info: "#42A5F5",
+    medalSilver: "#D9D9D9",
+    medalBronze: "#CD8A4E",
 
     overlayHover: "rgba(255, 255, 255, 0.04)",
     overlayPressed: "rgba(255, 255, 255, 0.08)",

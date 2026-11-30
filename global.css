@@ -68,6 +68,11 @@
   --color-warning: #f57f17;
   --color-info: #1565c0;
 
+  /* Leaderboard medals — 2nd and 3rd (1st is action yellow). The same in
+     both themes, always with action-yellow-on ink. */
+  --color-medal-silver: #d9d9d9;
+  --color-medal-bronze: #cd8a4e;
+
   /* Interaction overlays: hover 4%, pressed 8% */
   --color-overlay-hover: rgb(0 0 0 / 0.04);
   --color-overlay-pressed: rgb(0 0 0 / 0.08);

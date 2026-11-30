@@ -1,5 +1,6 @@
 import type { Notification, Order } from "@/lib/api";
 import { presentPickupIssueNotice } from "@/lib/pickupCheck";
+import { presentTopShopAlert } from "@/lib/leaderboard";
 import { presentListingAlert } from "@/lib/listingReview";
 import { presentChangeAlert } from "@/lib/orderChanges";
 import { presentCallAlert } from "@/lib/orderCall";
@@ -24,7 +25,8 @@ export const PICKUP_ISSUE_ALERT = "shop_pickup_issue_changed";
  * `lib/reschedule.ts`), and so does a change request (`lib/orderChanges.ts`). A listing review or take-down notice is said in the
  * board's words (`lib/listingReview.ts`). A client's decision on a sample
  * arrives as a generic "Open GRIDGO" (`lib/sampleFirst.ts`). A call from the rider arrives in
- * GRIDGO's generic "order" words (`lib/orderCall.ts`).
+ * GRIDGO's generic "order" words (`lib/orderCall.ts`). A monthly Top Shop award
+ * arrives in the words GRIDGO writes for its own staff (`lib/leaderboard.ts`).
  */
 export function presentAlertBody(alert: Pick<Notification, "type" | "body">): string {
   const rewritten = rewrite(alert);
@@ -47,7 +49,8 @@ function rewrite(alert: Pick<Notification, "type" | "body">): { title: string; b
     presentRescheduleAlert(alert) ??
     presentChangeAlert(alert) ??
     presentSampleAlert(alert) ??
-    presentListingAlert(alert)
+    presentListingAlert(alert) ??
+    presentTopShopAlert(alert)
   );
 }
 
