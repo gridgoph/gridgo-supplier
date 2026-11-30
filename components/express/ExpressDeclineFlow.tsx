@@ -11,7 +11,7 @@ import { NoteField } from "@/components/controls/NoteField";
 import { OptionList } from "@/components/controls/OptionList";
 import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
-import { EXPRESS_DECLINE_REASONS } from "@/lib/expressOrder";
+import { EXPRESS_DECLINE_REASONS, isAcceptFirstExpress } from "@/lib/expressOrder";
 import { askConfirm } from "@/store/sheets";
 import { isShopStaff, useSession } from "@/store/session";
 
@@ -38,13 +38,16 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
   const [outcome, setOutcome] = useState<"declined" | "timed_out" | null>(null);
 
   const text = reason === OTHER ? other.trim() : reason;
+  // Accept-first Express (gridgo-supplier#304): a minute to answer, nothing
+  // paid yet, and a decline carries no warning — it only lowers the accept rate.
+  const acceptFirst = isAcceptFirstExpress(job);
 
   async function decline() {
     if (!text) {
       setShowErrors(true);
       return;
     }
-    const ok = await askConfirm({
+    const ok = acceptFirst || await askConfirm({
       question: "Send this job to another shop?",
       consequence: "It goes to the next nearest shop now. The client pays the same.",
       confirmLabel: "Send it",
@@ -76,7 +79,13 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
         onRetry={() => void reload()}
         title={outcome === "declined" ? "Sent to another shop" : "Time's up"}
         subject={job.title}
-        lede={outcome === "declined" ? "Nothing goes on your record." : "GRIDGO sent it to the next shop."}
+        lede={
+          outcome === "declined"
+            ? acceptFirst
+              ? "No warning. It only lowers your accept rate."
+              : "Nothing goes on your record."
+            : "GRIDGO sent it to the next shop."
+        }
         footer={<PrimaryButton label="Back to To do" onPress={() => router.navigate("/(tabs)/home")} />}
       >
         <View />
@@ -90,7 +99,11 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
       error={null}
       onRetry={() => void reload()}
       title="Why can't you take it?"
-      lede="We'll send it to the next nearest shop. The client pays the same."
+      lede={
+        acceptFirst
+          ? "We'll send it to the next shop. The client hasn't paid yet."
+          : "We'll send it to the next nearest shop. The client pays the same."
+      }
       subject={job.title}
       actionError={error}
       footer={
@@ -98,7 +111,9 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
           <DangerButton label={busy ? "Sending…" : "Send to another shop"} disabled={busy} onPress={() => void decline()} />
           <SecondaryButton label="Keep it" disabled={busy} onPress={() => router.back()} />
           <Text className="text-center text-caption text-text-muted" testID="express-decline-no-penalty">
-            {staff
+            {acceptFirst
+              ? "Saying no is OK. No warning; it only lowers your accept rate."
+              : staff
               ? "Saying no is OK. It doesn't count against your shop. Busy all day? Ask the owner to turn Express off."
               : "Saying no is OK. It doesn't count against you. Busy all day? Turn Express off on your products."}
           </Text>

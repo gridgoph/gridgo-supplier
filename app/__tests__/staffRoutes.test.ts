@@ -107,6 +107,7 @@ describe("Staff reach only the work", () => {
         "(tabs)",
         "alerts",
         "confirm",
+        "express-offer",
         "job/[id]",
         "pick",
         "pick-date",

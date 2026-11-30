@@ -36,6 +36,7 @@ import { useAppUpdateCheck } from "@/hooks/useAppUpdateCheck";
 import { usePlayUpdateCheck } from "@/hooks/usePlayUpdateCheck";
 import { useSupportChatUnread } from "@/hooks/useSupportChatUnread";
 import { useAppFonts } from "@/hooks/useAppFonts";
+import { useExpressAlertScreen } from "@/hooks/useExpressAlertScreen";
 import { useIncomingCallScreen } from "@/hooks/useIncomingCallScreen";
 import { useLegalGate } from "@/hooks/useLegalGate";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
@@ -229,6 +230,8 @@ function RootStack({ introDone }: { introDone: boolean }) {
   usePushNotifications();
   // A rider's call opens the call screen over whatever is on screen.
   useIncomingCallScreen(matchable && !legalBlocked && owner);
+  // A new Express offer opens its alert over whatever is on screen (gridgo-supplier#304).
+  useExpressAlertScreen(matchable && !legalBlocked);
   // Both sheets wait for the opening and for the session to settle, because
   // the stack below is re-keyed when a restored session arrives and would take
   // a sheet pushed earlier with it. And one sheet at a time: the notifications
@@ -504,6 +507,16 @@ function RootStack({ introDone }: { introDone: boolean }) {
       </Stack.Protected>
 
       <Stack.Protected guard={matchable && !legalBlocked}>
+        {/*
+          The new Express job alert (gridgo-supplier#304): full screen, no
+          header, because it carries its own — the person, the shop and the
+          clock. It is a screen rather than a sheet: Accept and Decline are
+          commitments. The back key leaves it; the job stays on To do.
+        */}
+        <Stack.Screen
+          name="express-offer"
+          options={{ title: "New Express order", headerShown: false, presentation: "fullScreenModal", animation: "fade" }}
+        />
         {/*
           Pushed screens sit above the tab shell and must share the same guard —
           a tabs-only guard would leave job/payout/design-system reachable after

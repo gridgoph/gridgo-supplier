@@ -604,6 +604,11 @@ export type ShopAcceptance = {
   assignedAt: string;
   deadlineAt: string;
   workingMinutes: number;
+  /**
+   * Accept-first Express (gridgo-api `docs/EXPRESS_API.md`): the window in
+   * plain seconds, 60, with no working minutes. Absent everywhere else.
+   */
+  windowSeconds?: number;
   status: "pending" | "accepted" | ShopFailureKind;
   acceptedAt?: string | null;
 };
