@@ -419,6 +419,12 @@ export type Order = {
   orderType?: string;
   expressOrder?: unknown;
   /**
+   * GRIDGO's live tracker (gridgo-api `docs/ORDER_TRACKING_API.md`): steps,
+   * who on the team took them, and the printing count. Read only through
+   * `lib/tracker.ts`.
+   */
+  tracker?: unknown;
+  /**
    * A group Express order (gridgo-api `docs/GROUP_EXPRESS_API.md`):
    * `{ id, memberCount, hostName }`. Read only through `lib/expressOrder.ts`.
    */
@@ -2006,6 +2012,35 @@ export async function enterCounterCode(orderId: string, code: string): Promise<v
   await request(`/orders/${orderId}/express/pickup`, {
     method: "POST",
     body: JSON.stringify({ code }),
+  });
+}
+
+/**
+ * Hand over an on-my-way pickup with the client's 6-digit PIN (gridgo-api
+ * `docs/EXPRESS_API.md`, "On my way and pickup PIN"). Same route as the
+ * counter code; `cashReceived` says the cash to collect was taken, and is sent
+ * only when GRIDGO named an amount. A wrong PIN hands nothing over; every
+ * refusal is read through `pinOutcome` in `lib/expressOrder.ts`.
+ */
+export async function handOverWithPin(orderId: string, code: string, cashReceived: boolean): Promise<void> {
+  await request(`/orders/${orderId}/express/pickup`, {
+    method: "POST",
+    body: JSON.stringify(cashReceived ? { code, cashReceived: true } : { code }),
+  });
+}
+
+/**
+ * "60 of 100" while a job is on the press (gridgo-api
+ * `docs/ORDER_TRACKING_API.md`, "Printing progress"). The client sees it on
+ * their tracker; it never pushes.
+ */
+export async function reportProductionProgress(
+  orderId: string,
+  progress: { done: number; total: number; unit?: "pages" | "copies" | "pieces" },
+): Promise<void> {
+  await request(`/orders/${orderId}/production-progress`, {
+    method: "POST",
+    body: JSON.stringify(progress),
   });
 }
 

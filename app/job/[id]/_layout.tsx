@@ -57,9 +57,21 @@ export default function JobLayout() {
           headerBackButtonDisplayMode: "minimal",
         }}
       />
+      <Stack.Screen
+        name="progress"
+        options={{
+          title: "Printing progress",
+          presentation: "formSheet",
+          sheetAllowedDetents: [0.6, 1],
+          sheetGrabberVisible: true,
+          sheetCornerRadius: radius.card,
+          sheetElevation: 24,
+          headerBackButtonDisplayMode: "minimal",
+        }}
+      />
       <Stack.Screen name="self-qc" options={{ title: "Packaging" }} />
       <Stack.Screen name="handoff" options={{ title: "Packaging ready" }} />
-      <Stack.Screen name="counter-code" options={{ title: "Pickup code" }} />
+      <Stack.Screen name="counter-code" options={{ title: "Hand over" }} />
       <Stack.Screen name="print" options={{ title: "Print" }} />
       <Stack.Screen name="messages" options={{ title: "Rider messages" }} />
       <Stack.Screen name="client-messages" options={{ title: "Client messages" }} />

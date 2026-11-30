@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { Printer, Zap } from "lucide-react-native";
 
 import { GroupOrderChip } from "@/components/GroupOrderChip";
+import { OnTheWayCard } from "@/components/express/OnTheWayCard";
 import { OrderReference } from "@/components/OrderReference";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { StatusChip } from "@/components/StatusChip";
@@ -14,8 +15,8 @@ import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
 import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
-import { expressGroup } from "@/lib/expressOrder";
-import { expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
+import { expressGroup, pinHandover } from "@/lib/expressOrder";
+import { counterWorkLine, expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
 import { useHomePrinter } from "@/store/homePrinter";
 
 type Props = {
@@ -57,6 +58,22 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   const group = expressGroup(job);
 
   const details = () => router.push({ pathname: "/job/[id]", params: { id: job.id } });
+
+  // The client tapped I'm on my way (report 83C6494A): who, how far, what to collect, and the hand-over.
+  const coming = stage === "counter" ? pinHandover(job) : null;
+  if (coming?.onTheWay) {
+    return (
+      <View className="gap-4 rounded-card border-2 border-accent bg-surface-high p-4" testID="express-coming-card">
+        <OnTheWayCard handover={coming} work={counterWorkLine(job)} />
+        <PrimaryButton
+          label="Hand over"
+          onPress={() => router.push({ pathname: "/job/[id]/counter-code", params: { id: job.id } })}
+          testID="express-card-hand-over"
+        />
+        <TextLink label="Details" onPress={details} />
+      </View>
+    );
+  }
 
   return (
     <View

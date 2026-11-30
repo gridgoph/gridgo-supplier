@@ -147,3 +147,32 @@ it("tags a group order on the card, and only a group order", async () => {
   expect(screen.queryByTestId("group-order-chip")).toBeNull();
   await plain.unmount();
 });
+
+/** Report 83C6494A: the client tapped I'm on my way, so their order comes up as a card. */
+it("cards a client on the way with the walk, the cash to collect and Hand over", async () => {
+  signIn(staff);
+  const coming = express({
+    state: "ready_for_dispatch",
+    shopAcceptance: null,
+    paymentMethod: null,
+    payments: {},
+    expressOrder: {
+      status: "ready",
+      printSettings: [print],
+      events: [],
+      pickupHandover: "on_my_way_pin",
+      onMyWay: { at: new Date().toISOString(), walkMinutes: 6, clientLabel: "Mara L." },
+      pickupPinIssued: true,
+      counterCollection: { amountMinor: 4350 },
+    },
+  });
+  (listJobs as jest.Mock).mockResolvedValue([coming]);
+  const view = await render(<HomeScreen />);
+  expect(await screen.findByTestId("express-coming-card")).toBeTruthy();
+  expect(screen.getByText("Mara L. is on the way")).toBeTruthy();
+  // Counter Staff see the cash to take: the client's price, never the shop's earnings.
+  expect(screen.getByText("~6 min · 24 pages · A4 · B&W · collect ₱43.50 cash")).toBeTruthy();
+  await fireEvent.press(screen.getByTestId("express-card-hand-over"));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/counter-code", params: { id: coming.id } });
+  await view.unmount();
+});
