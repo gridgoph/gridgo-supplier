@@ -127,7 +127,7 @@ describe("GridgoTabBar", () => {
   it("lights the place a page belongs to, and returns to it", async () => {
     const props = {
       state: {
-        index: 4,
+        index: TABS.length,
         routes: [...TABS.map((tab) => ({ key: `${tab.name}-key`, name: tab.name })), { key: "jobs-key", name: "jobs" }],
       },
       navigation: { emit, navigate },

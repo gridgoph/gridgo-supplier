@@ -88,4 +88,5 @@ const PAGE_TITLES: Partial<Record<TabName, string>> = {
   jobs: "All jobs",
   schedule: "Schedule",
   catalogues: "Products",
+  score: "Your score",
 };

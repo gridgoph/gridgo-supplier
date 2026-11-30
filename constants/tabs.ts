@@ -13,11 +13,24 @@
  * opens them still works, but they are not drawn in the bar: each belongs to
  * one of the four places (`TAB_SECTION`), and the bar lights that place while
  * one of them is open.
+ *
+ * Leaderboards is the Owner's fifth place (report 862A3564): where the shop
+ * stands among shops near it, and "Your score" inside it. GRIDGO refuses the
+ * board to Staff and Managers, so the place is guarded out for them.
  */
 
-export type TabName = "home" | "messages" | "money" | "account" | "jobs" | "schedule" | "catalogues";
+export type TabName =
+  | "home"
+  | "messages"
+  | "money"
+  | "leaderboards"
+  | "account"
+  | "jobs"
+  | "schedule"
+  | "catalogues"
+  | "score";
 
-export type BarTabName = "home" | "messages" | "money" | "account";
+export type BarTabName = "home" | "messages" | "money" | "leaderboards" | "account";
 
 export type TabDefinition = {
   name: BarTabName;
@@ -29,21 +42,24 @@ export const TABS: readonly TabDefinition[] = [
   { name: "home", label: "To do" },
   { name: "messages", label: "Messages" },
   { name: "money", label: "Money" },
+  { name: "leaderboards", label: "Leaderboards" },
   { name: "account", label: "My shop" },
 ];
 
 /** Tab routes that are pages inside one of the four places, not places of their own. */
-export const SECTION_TABS: readonly TabName[] = ["jobs", "schedule", "catalogues"];
+export const SECTION_TABS: readonly TabName[] = ["jobs", "schedule", "catalogues", "score"];
 
 /** Which place in the bar a page belongs to. */
 export const TAB_SECTION: Record<TabName, BarTabName> = {
   home: "home",
   messages: "messages",
   money: "money",
+  leaderboards: "leaderboards",
   account: "account",
   jobs: "home",
   schedule: "home",
   catalogues: "account",
+  score: "leaderboards",
 };
 
 /**
