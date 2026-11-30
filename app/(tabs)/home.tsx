@@ -50,6 +50,8 @@ import { useShopVerification } from "@/hooks/useShopVerification";
 import { missingPapers, todoVerifyNotice } from "@/lib/shopVerification";
 import { useVerifyOffer } from "@/store/verifyOffer";
 import { HomeSwitchCard } from "@/components/home/HomeSwitchCard";
+import { MoreOrdersCard } from "@/components/home/MoreOrdersCard";
+import { expressDocumentsStanding, onlyExpressDocuments } from "@/lib/productNudge";
 import { useHomeLocationFixes } from "@/hooks/useHomeLocationFixes";
 import { useHomePrinter } from "@/store/homePrinter";
 import { usePlayOptIn } from "@/store/playOptIn";
@@ -305,6 +307,12 @@ export default function HomeScreen() {
   */
   const notReady = readiness != null && !readiness.ready;
   const listingNames = Object.fromEntries(listings.map((l) => [l.id, l.name]));
+  // Express documents and nothing else: "More orders waiting" (report 32D616D3).
+  const expressOnly =
+    !staff && boardOpen && onlyExpressDocuments(listings, boardTotal)
+      ? expressDocumentsStanding(listings, services, !waitingOnOps, readiness)
+      : null;
+  const nudgeTakesYellow = !todo.express.length && !first && !notReady;
 
   function openJob(orderId: string) {
     router.push({ pathname: "/job/[id]", params: { id: orderId } });
@@ -590,6 +598,8 @@ export default function HomeScreen() {
                   );
                 })}
               </View>
+            ) : !todo.express.length && expressOnly ? (
+              <MoreOrdersCard documents={expressOnly} takesYellow={nudgeTakesYellow} />
             ) : !todo.express.length ? (
               <EmptyState
                 title="Nothing to do right now"
@@ -640,6 +650,13 @@ export default function HomeScreen() {
               A Google Play tester's check-in sits under the day's work, never
               above it: one compact row that moves no job down the screen.
             */}
+            {/* With work on the floor, the nudge waits under it and leaves the yellow alone. */}
+            {expressOnly && (todo.express.length || first || rest.length) ? (
+              <View className="mt-8">
+                <MoreOrdersCard documents={expressOnly} takesYellow={false} />
+              </View>
+            ) : null}
+
             <HomeTesterSlot className="mt-6" />
 
             {/*
@@ -656,7 +673,8 @@ export default function HomeScreen() {
               thing again below it from the phone's own checklist, so it is
               left out until the shop can be matched.
             */}
-            {board && !(notReady && board.kind !== "ready") ? (
+            {/* The nudge already says what students see of the board. */}
+            {board && !expressOnly && !(notReady && board.kind !== "ready") ? (
               <View className="mt-8 gap-2" accessibilityState={{ busy: boardRead.loading }}>
                 <Text className="text-overline text-text-muted">YOUR BOARD</Text>
                 {readiness?.ready ? <ShopReadyLine readiness={readiness} /> : null}
