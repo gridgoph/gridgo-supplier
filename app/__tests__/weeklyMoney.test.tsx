@@ -140,6 +140,8 @@ describe("Money with weekly settlement on (M1, M2)", () => {
     expect(screen.getByText("Bayri karon · Powered by XYZ Pay")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("money-pay-gridgo"));
     expect(mockPush).toHaveBeenCalledWith("/pay-gridgo");
+    await fireEvent.press(screen.getByTestId("money-history-link"));
+    expect(mockPush).toHaveBeenCalledWith("/money-history");
   });
 
   it("pauses an unpaid week: PAUSED, the red banner, Overdue, and how to get back on the map", async () => {
@@ -154,6 +156,19 @@ describe("Money with weekly settlement on (M1, M2)", () => {
     expect(screen.getByText(/Your ₱130 was due Mon, Nov 23/)).toBeTruthy();
     expect(screen.getByTestId("weekly-settlement-due").props.children).toMatch(/^Overdue \d+ days?$/);
     expect(screen.getByText(/GRIDGO checks within 3 min \(8 AM–5 PM\)/)).toBeTruthy();
+    // The banner says what the week means, so the breakdown drops its sentence to fit one screen.
+    expect(screen.queryByText(/^Students paid you cash/)).toBeNull();
+  });
+
+  it("says Paid once GRIDGO confirms the week, with no Pay button", async () => {
+    (getShopMoney as jest.Mock).mockResolvedValue(
+      readShopMoney({ balances: { owedMinor: 0, owingMinor: 0 }, weeklySettlement: RUN, payGridgo: null }),
+    );
+    await render(<MoneyScreen />);
+    await waitFor(() => expect(screen.getByTestId("weekly-settlement-paid")).toBeTruthy());
+    expect(screen.getByText("Paid")).toBeTruthy();
+    expect(screen.queryByTestId("weekly-settlement-due")).toBeNull();
+    expect(screen.queryByTestId("money-pay-gridgo")).toBeNull();
   });
 
   it("stays the daily statement while weekly settlement is off", async () => {

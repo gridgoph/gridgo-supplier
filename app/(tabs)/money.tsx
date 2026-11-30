@@ -2,9 +2,10 @@ import { useCallback, type ReactNode } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useFocusEffect, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { History } from "lucide-react-native";
 
 import { AlertsBell } from "@/components/AlertsBell";
-import { LinkPill } from "@/components/LinkPill";
+import { Pressable } from "@/components/Pressable";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import {
@@ -17,6 +18,7 @@ import {
 import { spacing } from "@/constants/theme";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useShopMoney } from "@/hooks/useShopMoney";
+import { useThemeColors } from "@/hooks/useTheme";
 import { formatPhpShort as formatPhp } from "@/lib/money";
 import { statusPillLabel } from "@/lib/shopStatus";
 import {
@@ -90,6 +92,7 @@ function WeeklyMoney({
   pill: ReactNode;
 }) {
   const insets = useSafeAreaInsets();
+  const colors = useThemeColors();
   const shopName = useSession((s) => s.user?.supplierName) || "Your shop";
   const rules = money.rules!;
   const read = money.read;
@@ -109,6 +112,17 @@ function WeeklyMoney({
       : pay || view?.direction === "shop_pays"
         ? overdueRuleLine(rules)
         : null;
+  const history = (
+    <Pressable
+      onPress={() => router.push("/money-history" as Href)}
+      accessibilityRole="button"
+      accessibilityLabel="Past weeks and payouts"
+      className="h-11 w-11 items-center justify-center"
+      testID="money-history-link"
+    >
+      <History size={20} color={colors.textSecondary} aria-hidden />
+    </Pressable>
+  );
 
   return (
     <View className="gg-screen">
@@ -120,7 +134,7 @@ function WeeklyMoney({
         bounces={false}
       >
         <ScreenHeader title="Money" subtitle={subtitle} right={pill} />
-        <View className="gap-4">
+        <View className="gap-3">
           {banner ? <PausedBanner title={banner.title} body={banner.body} /> : null}
           {view ? (
             <>
@@ -128,8 +142,10 @@ function WeeklyMoney({
                 view={view}
                 due={pay && due ? dueLine(due) : null}
                 overdue={moneyPaused || overdue}
+                paid={!pay && view.direction === "shop_pays"}
+                corner={history}
               />
-              <SettlementBreakdown view={view} />
+              <SettlementBreakdown view={view} explain={!banner} />
             </>
           ) : pay ? (
             <SettlementCard
@@ -144,9 +160,11 @@ function WeeklyMoney({
               }}
               due={due ? dueLine(due) : null}
               overdue={moneyPaused || overdue}
+              corner={history}
             />
           ) : (
             <View className="gg-card gap-1" testID="weekly-settlement-empty">
+              <View className="absolute right-1 top-1">{history}</View>
               <Text className="text-overline text-text-muted">WEEKLY SETTLEMENT</Text>
               <Text className="text-body-lg text-text-primary">Nothing to settle yet</Text>
               <Text className="text-body text-text-secondary">
@@ -156,13 +174,6 @@ function WeeklyMoney({
             </View>
           )}
           {note ? <SettlementNote text={note} testID="weekly-settlement-note" /> : null}
-          <View className="flex-row">
-            <LinkPill
-              label="Past weeks and payouts"
-              onPress={() => router.push("/money-history" as Href)}
-              testID="money-history-link"
-            />
-          </View>
         </View>
         <View className="flex-1" />
         {button ? (

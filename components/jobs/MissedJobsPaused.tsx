@@ -39,6 +39,9 @@ export function MissedJobsPaused({ shopName, performance }: { shopName: string; 
   }, []);
 
   const card = pausedCard(performance.consecutiveMisses || rules.limit);
+  // One screen: the latest few misses, the rest counted.
+  const shown = performance.missedToday.slice(-MISSED_SHOWN);
+  const earlier = performance.missedToday.length - shown.length;
   const score = performanceLabel(performance);
 
   async function answer(missedJobs: "resume" | "closed_today") {
@@ -58,23 +61,23 @@ export function MissedJobsPaused({ shopName, performance }: { shopName: string; 
       >
         <ScreenHeader title="Jobs" subtitle={shopName} right={<OrdersPill paused testID="jobs-orders-pill" />} />
 
-        <View className="gap-1 rounded-card px-4 py-4" style={tint} testID="missed-jobs-card" accessibilityRole="alert">
+        <View className="gap-1 rounded-card px-4 py-3" style={tint} testID="missed-jobs-card" accessibilityRole="alert">
           <Text className="text-h3 text-error">{card.title}</Text>
-          <Text className="text-body-lg text-error">{card.body}</Text>
+          <Text className="text-body text-error">{card.body}</Text>
         </View>
 
         {performance.missedToday.length ? (
-          <View className="mt-4">
-            <Text className="mb-1 text-overline text-text-muted">MISSED TODAY</Text>
-            {performance.missedToday.map((job) => {
+          <View className="mt-3">
+            <Text className="text-overline text-text-muted">MISSED TODAY</Text>
+            {shown.map((job) => {
               const lines = missedJobLines(job, rules.seconds);
               return (
-                <View key={job.orderId} className="flex-row items-center gap-3 border-b border-outline-subtle py-3">
-                  <View className="h-9 w-9 items-center justify-center rounded-pill" style={tint}>
+                <View key={job.orderId} className="flex-row items-center gap-3 border-b border-outline-subtle py-2">
+                  <View className="h-8 w-8 items-center justify-center rounded-pill" style={tint}>
                     <X size={16} color={colors.error} strokeWidth={2.75} aria-hidden />
                   </View>
                   <View className="min-w-0 flex-1">
-                    <Text className="text-body-lg font-bold text-text-primary" numberOfLines={1}>
+                    <Text className="text-body font-bold text-text-primary" numberOfLines={1}>
                       {lines.title}
                     </Text>
                     <Text className="text-caption text-text-secondary" numberOfLines={1}>
@@ -84,19 +87,24 @@ export function MissedJobsPaused({ shopName, performance }: { shopName: string; 
                 </View>
               );
             })}
+            {earlier > 0 ? (
+              <Text className="pt-1 text-caption text-text-muted">
+                {`+${earlier} more earlier today`}
+              </Text>
+            ) : null}
           </View>
         ) : null}
 
         {score ? (
-          <View className="gg-panel mt-4 gap-2" testID="missed-jobs-performance">
+          <View className="mt-3 gap-2 rounded-card bg-surface-variant px-4 py-3" testID="missed-jobs-performance">
             <View className="flex-row items-baseline justify-between gap-3">
-              <Text className="text-body-lg text-text-secondary">Performance this week</Text>
-              <Text className={`text-body-lg font-bold ${BAND_TEXT[score.band]}`}>{score.label}</Text>
+              <Text className="text-body text-text-secondary">Performance this week</Text>
+              <Text className={`text-body font-bold ${BAND_TEXT[score.band]}`}>{score.label}</Text>
             </View>
-            <View className="h-2 overflow-hidden rounded-pill bg-outline-subtle">
+            <View className="h-2 overflow-hidden rounded-pill bg-outline">
               <View className={`h-2 rounded-pill ${BAND_FILL[score.band]}`} style={{ width: `${score.percent}%` }} />
             </View>
-            <Text className="text-body text-text-secondary">{PERFORMANCE_NOTE}</Text>
+            <Text className="text-caption text-text-secondary">{PERFORMANCE_NOTE}</Text>
           </View>
         ) : null}
 
@@ -106,7 +114,7 @@ export function MissedJobsPaused({ shopName, performance }: { shopName: string; 
             <ErrorNotice message={error} />
           </View>
         ) : null}
-        <View className="mt-4 gap-3">
+        <View className="mt-3 gap-2">
           <PrimaryButton
             label="I'm back · resume orders"
             hint="Andam na mi"
@@ -124,6 +132,8 @@ export function MissedJobsPaused({ shopName, performance }: { shopName: string; 
     </View>
   );
 }
+
+const MISSED_SHOWN = 3;
 
 const BAND_TEXT: Record<PerformanceBand, string> = {
   good: "text-success",

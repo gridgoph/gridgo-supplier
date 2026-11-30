@@ -1,5 +1,6 @@
+import type { ReactNode } from "react";
 import { Text, View } from "react-native";
-import { CircleAlert } from "lucide-react-native";
+import { CircleAlert, CircleCheck } from "lucide-react-native";
 
 import { useThemeColors, useThemeName } from "@/hooks/useTheme";
 import type { BreakdownRow, SettlementView } from "@/lib/weeklySettlement";
@@ -35,29 +36,42 @@ export function SettlementCard({
   view,
   due,
   overdue,
+  paid = false,
+  corner,
 }: {
   view: SettlementView;
   /** "Due Mon, Dec 1 · 3 days left", "Overdue 2 days", or nothing. */
   due: string | null;
   overdue: boolean;
+  /** The week's payment to GRIDGO is confirmed: the card stops asking. */
+  paid?: boolean;
+  /** A small control in the top corner (the way to past weeks). */
+  corner?: ReactNode;
 }) {
+  const colors = useThemeColors();
   return (
     <View
       className={
         overdue
-          ? "rounded-card border-2 border-error bg-surface px-5 py-4"
-          : view.direction === "shop_pays"
-            ? "rounded-card border-2 border-action-yellow bg-surface px-5 py-4"
-            : "rounded-card border border-outline bg-surface px-5 py-4"
+          ? "rounded-card border-2 border-error bg-surface px-5 py-3"
+          : view.direction === "shop_pays" && !paid
+            ? "rounded-card border-2 border-action-yellow bg-surface px-5 py-3"
+            : "rounded-card border border-outline bg-surface px-5 py-3"
       }
       testID="weekly-settlement-card"
     >
+      {corner ? <View className="absolute right-1 top-1">{corner}</View> : null}
       <Text className="text-overline text-text-muted">WEEKLY SETTLEMENT</Text>
       <Text className="mt-1 text-body-lg text-text-primary">{view.heading}</Text>
       <Text className="text-display text-text-primary" style={{ fontVariant: ["tabular-nums"] }} testID="weekly-settlement-amount">
         {view.amount}
       </Text>
-      {due ? (
+      {paid ? (
+        <View className="mt-1 flex-row items-center gap-1" testID="weekly-settlement-paid">
+          <CircleCheck size={16} color={colors.success} aria-hidden />
+          <Text className="text-body font-bold text-success">Paid</Text>
+        </View>
+      ) : due ? (
         <Text className={overdue ? "mt-1 text-body font-bold text-error" : "mt-1 text-body font-bold text-brand"} testID="weekly-settlement-due">
           {due}
         </Text>
@@ -66,20 +80,21 @@ export function SettlementCard({
   );
 }
 
-export function SettlementBreakdown({ view }: { view: SettlementView }) {
+/** `explain: false` while the paused banner already says what the week means, so the screen still fits. */
+export function SettlementBreakdown({ view, explain = true }: { view: SettlementView; explain?: boolean }) {
   return (
     <View className="gg-panel gap-2" testID="weekly-settlement-breakdown">
       {view.rows.map((row) => (
         <BreakdownLine key={row.label} row={row} />
       ))}
-      <View className="gg-divider my-1" />
+      <View className="my-1 h-px w-full bg-outline" />
       <View className="flex-row items-baseline justify-between gap-3">
         <Text className="text-body-lg font-bold text-text-primary">{view.totalLabel}</Text>
         <Text className="text-body-lg font-bold text-text-primary" style={{ fontVariant: ["tabular-nums"] }}>
           {view.total}
         </Text>
       </View>
-      <Text className="text-caption text-text-secondary">{view.explanation}</Text>
+      {explain ? <Text className="text-caption text-text-secondary">{view.explanation}</Text> : null}
     </View>
   );
 }
