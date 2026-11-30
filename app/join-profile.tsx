@@ -120,7 +120,7 @@ export default function JoinProfileScreen() {
   }
 
   return (
-    <FormScrollView contentClassName="gg-page gap-5" fillHeight>
+    <FormScrollView contentClassName="gg-page flex-1" fillHeight>
       <View className="flex-1 gap-5" style={{ paddingTop: insets.top + 12, paddingBottom: insets.bottom + 16 }}>
         <JoinStepHeader step={3} onBack={() => router.replace("/join-team")} />
 
