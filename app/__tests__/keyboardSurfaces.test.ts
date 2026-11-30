@@ -25,7 +25,7 @@ const OPENS_A_KEYBOARD = /<(TextInput|TextField|PasswordField|NoteField|MoneyFie
  * Somewhere in this file's own tree, the keyboard is accounted for: either the
  * app's keyboard-aware scroll surface or an avoiding view.
  */
-const HANDLES_A_KEYBOARD = /<(FormScrollView|KeyboardAvoidingView|OnboardingStep|FlowScreen|ListingWizardShell|TemplateFlowShell)\b/;
+const HANDLES_A_KEYBOARD = /<(FormScrollView|KeyboardAvoidingView|OnboardingStep|FlowScreen|LineStep|ListingWizardShell|TemplateFlowShell)\b/;
 
 /**
  * The controls themselves — a text field is not a screen, and cannot know what

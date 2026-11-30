@@ -1,260 +1,232 @@
 import { router } from "expo-router";
-import { ChevronDown, ChevronUp, Zap } from "lucide-react-native";
+import { CircleAlert, Minus, Plus, Zap } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 
 import { BusyOverlay } from "@/components/BusyOverlay";
-import { ChipMultiSelect } from "@/components/ChipMultiSelect";
 import { ErrorNotice } from "@/components/ErrorNotice";
-import { OnboardingStep } from "@/components/OnboardingStep";
+import { Pressable } from "@/components/Pressable";
 import { PrimaryButton } from "@/components/PrimaryButton";
-import { FieldShell } from "@/components/controls/FieldShell";
-import { MoneyField } from "@/components/controls/MoneyField";
 import { SwitchRow } from "@/components/controls/SwitchRow";
+import { LineStep } from "@/components/onboarding/LineStep";
+import { useGuidedStepDraft } from "@/hooks/useApplyEntry";
 import { useThemeColors } from "@/hooks/useTheme";
+import { isHomeSignup } from "@/lib/guidedSignup";
 import {
-  COLOURS,
-  DEFAULT_PRINTS,
-  FINISHING,
-  groupLabel,
-  hasPrintsProblems,
-  homePrintsProblems,
-  homePrintsValue,
-  isHomeSignup,
-  missionProgress,
-  orderedGroups,
-  pagePriceLine,
-  PAPERS,
-  printsDraftFrom,
-  printsProblems,
-  printsValue,
-  type Colour,
-  type Finishing,
-  type Paper,
-  type PrintsDraft,
-} from "@/lib/guidedSignup";
-import { returnToMissions, useGuidedStepDraft } from "@/hooks/useApplyEntry";
+  areaHint,
+  COLOUR_LINE,
+  lineStepLabel,
+  priceGridFrom,
+  PRICE_ROWS,
+  printsStepValue,
+  readAreaGuides,
+  readyLine,
+  resumeRoute,
+  STARTING_A3,
+  stepPrice,
+  TIERS,
+  type PriceGrid,
+  type PriceRow,
+  type Tier,
+} from "@/lib/shopOnboarding";
 import { useGuidedSignup } from "@/store/guidedSignup";
 
-function toggle<T>(list: T[], item: T): T[] {
-  return list.includes(item) ? list.filter((value) => value !== item) : [...list, item];
-}
+type Cell = { row: PriceRow; tier: Tier };
 
 /**
- * Mission 3: what the shop prints (gridgo-supplier#265).
+ * Step 5 of the line: what the shop prints, at its own prices (report
+ * 2EBCAAF0, gridgo-api `docs/SHOP_ONBOARDING_API.md`).
  *
- * Ticks, not typing. Documents come first and are already ticked, because
- * that is the shop this sign-up is for; the other groups are interests that
- * can wait. The per-page price is GRIDGO's own schedule, shown and never
- * edited here; only A3 and the optional finishing carry the shop's own price.
+ * Document printing with Express on, three colour tiers for A4 · Short and
+ * Long, whole pesos on − / + steppers. The shop keeps the full price. A3 is
+ * optional and gets its own row; a home printer never sees it. The hint is
+ * GRIDGO's nearest area price guide, or nothing — no market figure is
+ * made up on the phone.
  */
 export default function SignupPrintsStep() {
   useGuidedStepDraft();
-  const colors = useThemeColors();
   const signup = useGuidedSignup((s) => s.signup);
   const terms = useGuidedSignup((s) => s.terms);
   const save = useGuidedSignup((s) => s.save);
-  const [draft, setDraft] = useState<PrintsDraft>(() => printsDraftFrom(signup?.steps.prints));
-  const [showProblems, setShowProblems] = useState(false);
-  const [finishingOpen, setFinishingOpen] = useState(false);
+  const home = isHomeSignup(signup);
+  // Below 800 dp tall (a 360 × 740 phone) the same card is drawn tighter, so the
+  // whole step still fits without scrolling.
+  const compact = useWindowDimensions().height < 800;
+  const [grid, setGrid] = useState<PriceGrid>(() => priceGridFrom(signup));
+  const [focus, setFocus] = useState<Cell>({ row: "a4", tier: "bw" });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const resumed = useRef(Boolean(signup?.steps.prints));
 
+  // A draft read after the screen opened (a cold start) fills the steppers once.
   useEffect(() => {
     if (resumed.current || !signup?.steps.prints) return;
     resumed.current = true;
-    setDraft(printsDraftFrom(signup.steps.prints));
+    setGrid(priceGridFrom(signup));
   }, [signup]);
 
-  // A home printer prints documents only, on Short, A4 and Long (gridgo-api#412).
-  const home = isHomeSignup(signup);
-  const problems = home ? homePrintsProblems(draft) : printsProblems(draft);
-  const shown = showProblems ? problems : {};
-  const documents = home || draft.groups.includes("documents");
-  const papers = home ? PAPERS.filter((paper) => paper.value !== "a3") : PAPERS;
-  const groups = orderedGroups(terms?.printGroups ?? DEFAULT_PRINTS.groups);
-  const hasFinishing = FINISHING.some((item) => draft.finishing[item.value].trim());
+  const hint = areaHint(readAreaGuides(terms?.areaPriceGuides));
+  const autoApprove = terms?.onboardingSettings.autoApproveDocuments === true;
+  const rows = PRICE_ROWS.filter((row) => row.value !== "a3" || (!home && grid.a3));
 
-  function edit(next: Partial<PrintsDraft>) {
-    setDraft((current) => ({ ...current, ...next }));
+  function nudge(cell: Cell, delta: 1 | -1) {
+    setFocus(cell);
+    setGrid((current) => {
+      const prices = current[cell.row];
+      if (!prices) return current;
+      return { ...current, [cell.row]: { ...prices, [cell.tier]: stepPrice(prices[cell.tier], delta) } };
+    });
   }
 
   async function next() {
     setError(null);
-    if (hasPrintsProblems(problems)) {
-      setShowProblems(true);
-      if (problems.finishing) setFinishingOpen(true);
-      return;
-    }
     setBusy(true);
-    const result = await save("prints", home ? homePrintsValue(draft) : printsValue(draft));
+    const result = await save("prints", printsStepValue(grid, home));
     setBusy(false);
-    if (result.status === "ok") returnToMissions();
-    else if (result.status === "enrolled") router.replace("/(auth)/signup/missions");
+    if (result.status === "ok") router.push(resumeRoute(result.signup, { home, haveContact: true }));
+    else if (result.status === "enrolled") router.replace("/setup");
     else setError(result.status === "failed" ? result.message : "Try again in a moment.");
   }
 
   return (
-    <OnboardingStep
-      progress={missionProgress("prints", home)}
+    <LineStep
+      label={lineStepLabel(5)}
+      filled={5}
       title="What you print"
-      lede={
-        home
-          ? "Documents on Short, A4 and Long. Tick what your printer does."
-          : "Tick what you can do. No typing."
-      }
-      contentClassName="gap-8 pb-4 pt-4"
+      lede="Most students need documents. Set your prices once. Change them any time."
+      contentClassName={compact ? "gap-2 pb-2 pt-3" : "gap-3 pb-4 pt-5"}
       overlay={<BusyOverlay visible={busy} label="Saving…" />}
       footer={
         <>
           {error ? <ErrorNotice message={error} /> : null}
-          <PrimaryButton label="Save" hint="I-save" disabled={busy} onPress={() => void next()} />
+          <PrimaryButton label="Continue" hint="Padayon" disabled={busy} onPress={() => void next()} testID="prints-continue" />
         </>
       }
     >
-      {home ? null : (
-        <View className="gap-3">
-          <FieldShell label="Your shop prints" error={shown.groups ?? null}>
-            <ChipMultiSelect
-              options={groups.map((code) => ({ value: code, label: groupLabel(code).label }))}
-              selected={draft.groups}
-              onToggle={(code) => edit({ groups: toggle(draft.groups, code) })}
-              accessibilityLabel="Your shop prints"
-            />
-          </FieldShell>
-          <Text className="text-caption text-text-muted">
-            Documents start today. Other kinds can wait; add them later from Products.
+      <View className={compact ? "gap-2 rounded-card border-2 border-action-yellow bg-surface p-3" : "gap-3 rounded-card border-2 border-action-yellow bg-surface p-4"}>
+        <View className="flex-row items-center justify-between gap-2">
+          <Text className={compact ? "min-w-0 flex-1 text-body-lg font-bold text-text-primary" : "min-w-0 flex-1 text-h3 text-text-primary"} numberOfLines={1}>
+            Document printing
           </Text>
+          <ExpressBadge />
+        </View>
+        <Text className="text-body text-text-secondary">
+          Set your own price per page. Whole pesos only. You keep the full price.
+        </Text>
+
+        <View className={compact ? "gap-1.5" : "gap-2"}>
+          <View className="flex-row items-end gap-1.5">
+            <Text className="w-16 text-caption font-bold text-text-muted">PAPER</Text>
+            {TIERS.map((tier) => (
+              <Text key={tier.value} className="flex-1 text-caption font-bold text-text-muted">
+                {tier.label.toUpperCase()}
+              </Text>
+            ))}
+          </View>
+          {rows.map((row) => (
+            <View key={row.value} className="flex-row items-center gap-1.5">
+              <Text className="w-16 text-body text-text-primary">{row.label}</Text>
+              {TIERS.map((tier) => (
+                <PriceStepper
+                  key={tier.value}
+                  value={grid[row.value]?.[tier.value] ?? 0}
+                  focused={focus.row === row.value && focus.tier === tier.value}
+                  label={`${row.label} ${tier.label}`}
+                  compact={compact}
+                  onStep={(delta) => nudge({ row: row.value, tier: tier.value }, delta)}
+                />
+              ))}
+            </View>
+          ))}
+        </View>
+
+        <HintPanel lines={[hint, COLOUR_LINE].filter((line): line is string => Boolean(line))} />
+        <Text className="text-caption text-text-muted" testID="ready-line">
+          {readyLine(autoApprove)}
+        </Text>
+      </View>
+
+      {home ? null : (
+        <View className={compact ? "rounded-card border border-outline bg-surface px-3" : "rounded-card border border-outline bg-surface px-4 py-1"}>
+          <SwitchRow
+            value={Boolean(grid.a3)}
+            onChange={(on) => setGrid((current) => ({ ...current, a3: on ? (current.a3 ?? STARTING_A3) : null }))}
+            label="I also print A3"
+            hint="Optional. You set your own A3 price."
+          />
         </View>
       )}
 
-      {documents ? (
-        <View className="gap-6">
-          {home ? null : <Text className="text-h3 text-text-primary">Documents</Text>}
+      <Text className="text-body text-text-secondary">More products (tarps, shirts, plans) later from Home.</Text>
+    </LineStep>
+  );
+}
 
-          <FieldShell label="Paper" error={shown.papers ?? null}>
-            <ChipMultiSelect
-              options={papers.map((paper) => ({ value: paper.value, label: paper.label }))}
-              selected={draft.papers}
-              onToggle={(paper) => edit({ papers: toggle(draft.papers, paper as Paper) })}
-              accessibilityLabel="Paper"
-            />
-          </FieldShell>
+function ExpressBadge() {
+  const colors = useThemeColors();
+  return (
+    <View className="flex-row items-center gap-1 rounded-pill bg-action-yellow px-3 py-1" testID="express-on">
+      <Zap size={12} color={colors.actionYellowOn} fill={colors.actionYellowOn} aria-hidden />
+      <Text className="text-caption font-bold text-action-yellow-on">EXPRESS ON</Text>
+    </View>
+  );
+}
 
-          <FieldShell label="Colour" error={shown.colours ?? null}>
-            <ChipMultiSelect
-              options={COLOURS.map((colour) => ({ value: colour.value, label: colour.label }))}
-              selected={draft.colours}
-              onToggle={(colour) => edit({ colours: toggle(draft.colours, colour as Colour) })}
-              accessibilityLabel="Colour"
-            />
-          </FieldShell>
+function HintPanel({ lines }: { lines: string[] }) {
+  const colors = useThemeColors();
+  return (
+    <View className="flex-row gap-2 rounded-card bg-surface-variant px-3 py-2">
+      <CircleAlert size={16} color={colors.brand} aria-hidden />
+      <Text className="min-w-0 flex-1 text-caption text-text-secondary" testID="price-hint">
+        {lines.join(" ")}
+      </Text>
+    </View>
+  );
+}
 
-          <SwitchRow
-            value={draft.duplex}
-            onChange={(duplex) => edit({ duplex })}
-            label="Back-to-back"
-            hint="Print on both sides of the page."
-          />
-
-          {terms && draft.colours.length ? (
-            <View className="gg-panel gap-2" testID="gridgo-page-price">
-              <Text className="text-body font-medium text-text-primary">GRIDGO&apos;s price</Text>
-              {COLOURS.filter((colour) => draft.colours.includes(colour.value)).map((colour) => (
-                <View key={colour.value} className="flex-row items-center justify-between gap-3">
-                  <Text className="text-body text-text-secondary">{colour.label}</Text>
-                  <Text className="text-body font-medium text-text-primary">
-                    {pagePriceLine(terms, colour.value)}
-                  </Text>
-                </View>
-              ))}
-              <Text className="text-caption text-text-muted">
-                Same for every shop, for Short, A4 and Long. Back-to-back counts each side once.
-              </Text>
-            </View>
-          ) : null}
-
-          {!home && draft.papers.includes("a3") ? (
-            <View className="gap-4" testID="a3-prices">
-              <View className="gap-1">
-                <Text className="text-body font-medium text-text-primary">Your A3 price</Text>
-                <Text className="text-caption text-text-muted">
-                  You set A3. For an A3 Express job, the client pays after you accept.
-                </Text>
-              </View>
-              {COLOURS.filter((colour) => draft.colours.includes(colour.value)).map((colour) => (
-                <FieldShell
-                  key={colour.value}
-                  label={`A3 ${colour.label.toLowerCase()}, per side`}
-                  error={shown.a3?.[colour.value] ?? null}
-                >
-                  <MoneyField
-                    value={draft.a3Prices[colour.value]}
-                    onChange={(value) => edit({ a3Prices: { ...draft.a3Prices, [colour.value]: value } })}
-                    accessibilityLabel={`A3 ${colour.label} price per side`}
-                  />
-                </FieldShell>
-              ))}
-            </View>
-          ) : null}
-
-          <View className="flex-row items-start gap-3 rounded-card border border-outline bg-surface p-4">
-            <Zap size={20} color={colors.textPrimary} aria-hidden />
-            <View className="min-w-0 flex-1">
-              <Text className="text-body font-medium text-text-primary">Express is on</Text>
-              <Text className="text-caption text-text-muted">
-                {home
-                  ? "Rush document jobs reach you while you're online. You switch online on To do."
-                  : "Rush document jobs reach you first. You can turn it off later."}
-              </Text>
-            </View>
-          </View>
-
-          {home ? null : (
-            <View className="gap-4">
-              <Pressable
-                onPress={() => setFinishingOpen((open) => !open)}
-                accessibilityRole="button"
-                accessibilityState={{ expanded: finishingOpen }}
-                className="gg-touch flex-row items-center justify-between gap-3"
-              >
-                <View className="min-w-0 flex-1">
-                  <Text className="text-body font-medium text-text-primary">
-                    Stapling, binding, photo paper
-                  </Text>
-                  <Text className="text-caption text-text-muted">
-                    {hasFinishing ? "Your prices are set." : "Optional, at your own price."}
-                  </Text>
-                </View>
-                {finishingOpen ? (
-                  <ChevronUp size={20} color={colors.textMuted} aria-hidden />
-                ) : (
-                  <ChevronDown size={20} color={colors.textMuted} aria-hidden />
-                )}
-              </Pressable>
-              {finishingOpen
-                ? FINISHING.map((item) => (
-                    <FieldShell
-                      key={item.value}
-                      label={`${item.label}, ${item.unit}`}
-                      hint="Leave empty if you do not offer it."
-                      error={shown.finishing?.[item.value] ?? null}
-                    >
-                      <MoneyField
-                        value={draft.finishing[item.value]}
-                        onChange={(value) =>
-                          edit({ finishing: { ...draft.finishing, [item.value as Finishing]: value } })
-                        }
-                        accessibilityLabel={`${item.label} price`}
-                      />
-                    </FieldShell>
-                  ))
-                : null}
-            </View>
-          )}
-        </View>
-      ) : null}
-    </OnboardingStep>
+function PriceStepper({
+  value,
+  focused,
+  label,
+  compact,
+  onStep,
+}: {
+  value: number;
+  focused: boolean;
+  label: string;
+  compact: boolean;
+  onStep: (delta: 1 | -1) => void;
+}) {
+  const colors = useThemeColors();
+  return (
+    <View
+      accessibilityLabel={`${label}: ₱${value} a page`}
+      className={
+        (compact ? "h-10 " : "h-12 ") +
+        (focused
+          ? "flex-1 flex-row items-center justify-between rounded-field border-2 border-action-yellow bg-surface"
+          : "flex-1 flex-row items-center justify-between rounded-field border border-outline bg-surface")
+      }
+    >
+      <Pressable
+        onPress={() => onStep(-1)}
+        accessibilityRole="button"
+        accessibilityLabel={`Lower ${label}`}
+        hitSlop={8}
+        className="h-full w-6 items-center justify-center"
+      >
+        <Minus size={14} color={colors.textPrimary} strokeWidth={3} aria-hidden />
+      </Pressable>
+      <Text className="text-body-lg font-bold text-text-primary">{`₱${value}`}</Text>
+      <Pressable
+        onPress={() => onStep(1)}
+        accessibilityRole="button"
+        accessibilityLabel={`Raise ${label}`}
+        hitSlop={8}
+        className="h-full w-6 items-center justify-center"
+      >
+        <Plus size={14} color={colors.textPrimary} strokeWidth={3} aria-hidden />
+      </Pressable>
+    </View>
   );
 }

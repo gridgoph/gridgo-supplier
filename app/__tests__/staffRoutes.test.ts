@@ -110,7 +110,7 @@ describe("Staff reach only the work", () => {
         "express-extra",
         "express-offer",
         "job/[id]",
-        "pick",
+        // "pick" is public: the onboarding line asks opening times before the shop exists.
         "pick-date",
         "push-prompt",
         "settings",

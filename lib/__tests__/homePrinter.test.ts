@@ -15,7 +15,7 @@ import {
   weeklyJobsShare,
   type HomeStatus,
 } from "@/lib/homePrinter";
-import { homePrintsValue, DEFAULT_PRINTS, missionStates, requiredMissionsFor, shopKindOptions } from "@/lib/guidedSignup";
+import { shopKindOptions } from "@/lib/guidedSignup";
 
 const STATUS: HomeStatus = {
   level: "starter",
@@ -238,22 +238,5 @@ describe("sign-up for a home printer", () => {
   it("offers the home choice only when GRIDGO does", () => {
     expect(shopKindOptions(false).map((o) => o.value)).toEqual(["print_shop"]);
     expect(shopKindOptions(true).map((o) => o.value)).toEqual(["print_shop", "home_printer"]);
-  });
-
-  it("prints documents only, never A3 or finishing", () => {
-    expect(
-      homePrintsValue({ ...DEFAULT_PRINTS, papers: ["short", "a3"], finishing: { stapling: "5", binding: "", photo_paper: "" } }),
-    ).toEqual({ groups: ["documents"], documents: { papers: ["short"], colours: ["bw", "colour"], duplex: true } });
-  });
-
-  it("has no hours mission, and the rest are done by GRIDGO's record", () => {
-    const signup = {
-      version: 1,
-      supplierId: "sup_1",
-      steps: { eligibility: { shopKind: "home_printer" as const, registrantRole: "owner" as const, adult: true } },
-      nextStep: "payout" as const,
-    };
-    expect(requiredMissionsFor(signup).map((m) => m.id)).toEqual(["shop", "pin", "prints", "staff", "paid"]);
-    expect(missionStates(signup)).toMatchObject({ shop: "done", pin: "done", prints: "done", staff: "done", paid: "current" });
   });
 });
