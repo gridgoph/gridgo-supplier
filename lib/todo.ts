@@ -1,5 +1,5 @@
 import type { Order } from "@/lib/api";
-import { awaitsCounterCode, expressView, isExpressDocumentOrder } from "@/lib/expressOrder";
+import { awaitsCounterCode, expressView, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
 import { clientPaymentLine, readClientPayment } from "@/lib/shopMoney";
 import { actionsForJob, primaryAction, type SupplierActionKind, type SupplierActionRoute } from "@/lib/jobState";
 
@@ -58,6 +58,25 @@ export function alreadyPaidAtCounter(order: Pick<Order, "paymentMethod" | "payme
   return kind === "in_app" || kind === "voucher";
 }
 
+/**
+ * "12 pages · A4 · B&W": the work as the counter checks it against the
+ * client's bundle (report 83C6494A). The paper is named only when every file
+ * uses the same one.
+ */
+export function counterWorkLine(
+  order: Pick<Order, "title"> & Partial<Pick<Order, "orderType" | "expressOrder" | "fulfillmentMode">>,
+): string {
+  const view = expressView(order);
+  if (!view) return order.title;
+  const pages = view.totalPages == null ? null : view.totalPages === 1 ? "1 page" : `${view.totalPages} pages`;
+  const papers = new Set(view.prints.map((print) => print.paper).filter(Boolean));
+  const paper = papers.size === 1 ? ({ a4: "A4", short: "Short", long: "Long" }[[...papers][0]] ?? null) : null;
+  const colours = new Set(view.prints.map((print) => print.colour).filter(Boolean));
+  const colour =
+    colours.size === 1 ? (colours.has("bw") ? "B&W" : "Colour") : colours.size > 1 ? "B&W and colour" : null;
+  return [pages, paper, colour].filter(Boolean).join(" · ") || order.title;
+}
+
 /* -------------------------------------------------------------------------- */
 /* Who collects it, and what it is                                             */
 
@@ -106,7 +125,7 @@ export function settingsLine(order: Partial<Pick<Order, "orderType" | "expressOr
 /* The one button a To do row may carry                                        */
 
 export type QuickAction = {
-  label: "Ready" | "Code" | "Photos";
+  label: "Ready" | "Code" | "PIN" | "Photos";
   route: SupplierActionRoute;
   kind: SupplierActionKind;
 };
@@ -127,10 +146,12 @@ const PHOTO_STEPS: SupplierActionKind[] = [
  */
 export function quickAction(order: Order, now: Date = new Date()): QuickAction | null {
   // The client is at the counter: the code comes before any photo owed, which waits for no one.
-  if (awaitsCounterCode(order)) return { label: "Code", route: "/job/[id]/counter-code", kind: "enter_counter_code" };
+  // An on-my-way order is handed over with the client's PIN; older ones with the counter code.
+  const code = usesPickupPin(order) ? "PIN" : "Code";
+  if (awaitsCounterCode(order)) return { label: code, route: "/job/[id]/counter-code", kind: "enter_counter_code" };
   const action = primaryAction(order, now);
   if (!action) return null;
-  if (action.kind === "enter_counter_code") return { label: "Code", route: "/job/[id]/counter-code", kind: action.kind };
+  if (action.kind === "enter_counter_code") return { label: code, route: "/job/[id]/counter-code", kind: action.kind };
   if (action.kind === "ready_for_pickup") return { label: "Ready", route: "/job/[id]/handoff", kind: action.kind };
   if (PHOTO_STEPS.includes(action.kind)) {
     const route: SupplierActionRoute =

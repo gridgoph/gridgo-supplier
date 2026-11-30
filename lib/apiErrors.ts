@@ -255,6 +255,8 @@ const MESSAGES: Record<string, string> = {
   express_not_ready: "Mark the order ready before the client collects it.",
   express_pickup_required: "This order goes out with a rider, so there is no counter code.",
   express_pickup_code_required: "Enter the client's counter code to hand this order over.",
+  production_progress_unavailable: "The count can only be saved while the job is printing. Refresh to see where it is.",
+  invalid_production_progress: "Check the numbers: printed so far cannot be more than the total.",
 
   // Letting a job go, and asking for more time.
   shop_acceptance_expired:

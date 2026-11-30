@@ -5,6 +5,7 @@ import { Check, CircleCheck, Lock, Trash2 } from "lucide-react-native";
 
 import { DigitBoxes } from "@/components/DigitBoxes";
 import { NumberPad } from "@/components/NumberPad";
+import { PinHandOver } from "@/components/express/PinHandOver";
 import { FlowScreen } from "@/components/FlowScreen";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
@@ -17,6 +18,7 @@ import {
   counterCodeDigits,
   counterCodeOutcome,
   expressView,
+  usesPickupPin,
 } from "@/lib/expressOrder";
 import { useJob } from "@/hooks/useJob";
 import { useNow } from "@/hooks/useNow";
@@ -29,7 +31,9 @@ import { isShopStaff, useSession } from "@/store/session";
 
 /**
  * Handing over an Express pickup: the client reads out the six-digit code
- * from their phone, the shop types it, and the order is closed.
+ * from their phone, the shop types it, and the order is closed. An order the
+ * client placed for "I'm on my way" is handed over with their pickup PIN
+ * instead, on `PinHandOver`.
  *
  * The code goes the moment the sixth digit is in — a busy counter should not
  * need a second tap. The screen draws its own number pad, so the boxes are
@@ -48,6 +52,8 @@ export default function CounterCodeScreen() {
   const [lockedUntil, setLockedUntil] = useState<Date | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [done, setDone] = useState(false);
+  // Cash confirmed with an on-my-way PIN hand-over, said on the done screen.
+  const [cashTaken, setCashTaken] = useState(false);
   const sending = useRef(false);
 
   const now = useNow(lockedUntil ? 1000 : null);
@@ -89,6 +95,11 @@ export default function CounterCodeScreen() {
     if (digits.length === COUNTER_CODE_LENGTH) void submit(digits);
   }
 
+  const finishPin = useCallback((cash: boolean) => {
+    setCashTaken(cash);
+    setDone(true);
+  }, []);
+
   if (done) {
     return (
       <FlowScreen
@@ -113,6 +124,11 @@ export default function CounterCodeScreen() {
           ) : (
             <Text className="text-center text-body-lg text-text-secondary">The client has their order.</Text>
           )}
+          {cashTaken ? (
+            <Text className="text-center text-body text-text-secondary" testID="counter-code-cash">
+              Cash received.
+            </Text>
+          ) : null}
         </View>
         {job ? <DeleteFilesCard fileIds={job.artworkFileIds ?? []} /> : null}
       </FlowScreen>
@@ -121,6 +137,11 @@ export default function CounterCodeScreen() {
 
   const view = expressView(job);
   const waiting = awaitsCounterCode(job);
+
+  // An order the client opted into "I'm on my way" for is handed over with their PIN (report 83C6494A).
+  if (job && waiting && usesPickupPin(job)) {
+    return <PinHandOver job={job} reload={reload} onDone={finishPin} />;
+  }
 
   return (
     <FlowScreen

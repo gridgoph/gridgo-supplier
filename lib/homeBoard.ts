@@ -14,6 +14,7 @@ import { deadlineUrgency, type UrgencyLevel } from "@/lib/urgency";
 import { acceptWindow, acceptWindowLine } from "@/lib/acceptWindow";
 import { shopRelease } from "@/lib/shopRecovery";
 import { expressStage } from "@/lib/todo";
+import { clientOnTheWay, pinHandover } from "@/lib/expressOrder";
 
 /**
  * What a shop opens this app to find out.
@@ -250,7 +251,8 @@ export function buildObligations(jobs: Order[], now: Date = new Date()): Obligat
  * An Express job the shop has not finished printing is the sharpest thing on
  * the floor — a five-minute offer, or a client on the way — so it leaves the
  * list and gets a card above it: offers first, soonest to run out first, then
- * accepted jobs by the time they were promised. Everything after that is the
+ * clients on their way to collect, soonest to arrive first, then accepted jobs
+ * by the time they were promised. Everything after that is the
  * obligation list, in its own order. Still one ranking.
  */
 export type TodoBoard = { express: Order[]; after: Obligation[] };
@@ -261,7 +263,9 @@ export function buildTodo(jobs: Order[], now: Date = new Date()): TodoBoard {
     .filter((job) => expressStage(job) === "offer" && acceptWindow(job, now).kind !== "expired")
     .sort((a, b) => clock(a) - clock(b));
   const working = live.filter((job) => expressStage(job) === "working").sort((a, b) => when(a) - when(b));
-  const express = [...offers, ...working];
+  // A client walking over (report 83C6494A) is the next thing at the counter: soonest to arrive first.
+  const coming = live.filter(clientOnTheWay).sort((a, b) => arrival(a) - arrival(b));
+  const express = [...offers, ...coming, ...working];
   const carded = new Set(express.map((job) => job.id));
   return {
     express,
@@ -270,6 +274,13 @@ export function buildTodo(jobs: Order[], now: Date = new Date()): TodoBoard {
       now,
     ),
   };
+}
+
+function arrival(job: Order): number {
+  const way = pinHandover(job)?.onTheWay;
+  const at = Date.parse(way?.at ?? "");
+  if (!Number.isFinite(at)) return Number.POSITIVE_INFINITY;
+  return at + (way?.walkMinutes ?? 0) * 60_000;
 }
 
 function clock(job: Order): number {

@@ -19,7 +19,7 @@ type Props = {
   onQuick: () => void;
 };
 
-const QUICK_ICON = { Ready: PackageCheck, Code: KeyRound, Photos: Camera } as const;
+const QUICK_ICON = { Ready: PackageCheck, Code: KeyRound, PIN: KeyRound, Photos: Camera } as const;
 
 /**
  * One job after the Express cards: what it is, where it stands, how the client
@@ -41,7 +41,7 @@ export function TodoRow({ obligation, job, quick, hideMoney = false, onOpen, onQ
     obligation.kind === "proof" && obligation.amountMinor != null && !hideMoney
       ? `${formatPhp(obligation.amountMinor)} waits on this photo`
       : obligation.detail;
-  const Lead = quick?.label === "Code" ? User : Printer;
+  const Lead = quick?.label === "Code" || quick?.label === "PIN" ? User : Printer;
 
   return (
     <View className="flex-row items-center gap-3 rounded-card border border-outline bg-surface py-3 pl-3 pr-3">
