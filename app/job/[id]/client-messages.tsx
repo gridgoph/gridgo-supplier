@@ -1,21 +1,36 @@
 import { ChevronLeft } from "lucide-react-native";
-import { Pressable, Text } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import { useCallback } from "react";
 import { Stack, useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 
 import { ClientChatConversation } from "@/components/ClientChatConversation";
+import { ExpressChatConversation } from "@/components/ExpressChatConversation";
+import { PersonCircle } from "@/components/PersonCircle";
+import { useJob } from "@/hooks/useJob";
 import { useThemeColors } from "@/hooks/useTheme";
+import { expressAlertSummary } from "@/lib/expressAlert";
+import { isExpressDocumentOrder } from "@/lib/expressOrder";
+import { orderReference } from "@/lib/orderReference";
+import { chatStatusLabel } from "@/lib/shopInbox";
+import { useSession } from "@/store/session";
 import { useViewing } from "@/store/toasts";
 
 /**
  * Messages with the client about one job, through GRIDGO (gridgo-client#246).
- * Opened from the job or a `client_shop_chat_message` notice;
- * `lib/clientChat.ts` holds the rules and the words.
+ * Opened from the job, the shared inbox or a `client_shop_chat_message`
+ * notice; `lib/clientChat.ts` holds the rules and the words.
+ *
+ * An Express job's chat is the shop's shared thread (report 2F969819 screen
+ * S6): the client and the order in the header, the status beside them, and
+ * every teammate's name on their replies. A regular job keeps its own
+ * conversation screen.
  */
 export default function ClientChatScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, client } = useLocalSearchParams<{ id: string; client?: string }>();
   const router = useRouter();
   const colors = useThemeColors();
+  const { job, loading } = useJob(id);
+  const shopName = useSession((s) => s.user?.supplierName?.trim() || "your shop");
 
   // A message about this job is already on screen; it must not toast over it.
   useFocusEffect(
@@ -31,9 +46,8 @@ export default function ClientChatScreen() {
   };
 
   // Reached from a notification with nothing behind it to go back to.
-  const headerEscape = !router.canGoBack() ? (
-    <Stack.Screen
-      options={{
+  const escape = !router.canGoBack()
+    ? {
         headerLeft: () => (
           <Pressable
             onPress={openJob}
@@ -46,13 +60,57 @@ export default function ClientChatScreen() {
             <Text className="text-body-lg text-text-primary">Job</Text>
           </Pressable>
         ),
-      }}
-    />
-  ) : null;
+      }
+    : {};
+
+  if (!job && loading) return <Stack.Screen options={escape} />;
+
+  if (job && isExpressDocumentOrder(job)) {
+    const name = typeof client === "string" && client.trim() ? client.trim() : "Client";
+    const number = job.orderNumber?.trim() || orderReference(job.id);
+    const specs = expressAlertSummary(job).specs;
+    const status = chatStatusLabel(job.state);
+    const ready = status === "Ready";
+    return (
+      <>
+        <Stack.Screen
+          options={{
+            ...escape,
+            headerTitle: () => (
+              <View className="flex-row items-center gap-3" style={{ maxWidth: 240 }} testID="express-chat-header">
+                <PersonCircle name={name} tone="plain" size={40} />
+                <View className="min-w-0 shrink">
+                  <Text className="text-body-lg font-bold text-text-primary" numberOfLines={1}>
+                    {name === "Client" ? "Client" : `${name} · Client`}
+                  </Text>
+                  <Text className="text-caption text-text-muted" numberOfLines={2}>
+                    {[number ? `Order ${number}` : null, specs].filter(Boolean).join(" · ")}
+                  </Text>
+                </View>
+              </View>
+            ),
+            headerRight: () => (
+              <View
+                className="rounded-pill px-3 py-1"
+                style={{ backgroundColor: ready ? colors.success : colors.surfaceVariant }}
+                accessibilityLabel={`Status: ${status}`}
+                testID="express-chat-status"
+              >
+                <Text className="text-caption font-bold" style={{ color: ready ? colors.accentOn : colors.textPrimary }}>
+                  {status.toUpperCase()}
+                </Text>
+              </View>
+            ),
+          }}
+        />
+        <ExpressChatConversation orderId={id} shopName={shopName} onOpenJob={openJob} />
+      </>
+    );
+  }
 
   return (
     <>
-      {headerEscape}
+      <Stack.Screen options={escape} />
       <ClientChatConversation orderId={id} onOpenJob={openJob} />
     </>
   );

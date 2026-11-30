@@ -19,6 +19,9 @@ import {
 const message = (id: string, mine = false, body = "Hello"): ClientChatMessage => ({
   id,
   senderLabel: mine ? "Print shop" : "Client",
+  senderFirstName: null,
+  systemEvent: null,
+  hiddenAttachments: 0,
   body,
   mine,
   createdAt: "2026-10-17T04:00:00.000Z",
@@ -41,12 +44,14 @@ describe("the job's conversation with the client", () => {
   it("reads the thread's unread count and GRIDGO's warning", () => {
     expect(
       parseClientChatThread({ status: "open", unread: 3, warning: "Contact details are hidden.", contactAttempts: 3 }),
-    ).toEqual({ status: "open", closesAt: null, unread: 3, warned: true });
+    ).toEqual({ status: "open", closesAt: null, unread: 3, warned: true, quickReplies: [], typing: [] });
     expect(parseClientChatThread({ status: "read_only", unread: -1 })).toEqual({
       status: "read_only",
       closesAt: null,
       unread: 0,
       warned: false,
+      quickReplies: [],
+      typing: [],
     });
   });
 

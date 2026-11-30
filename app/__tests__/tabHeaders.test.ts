@@ -118,10 +118,15 @@ describe("the four places and the one inbox", () => {
     expect(source("app/alerts.tsx")).not.toContain("AlertsBell");
   });
 
-  /** The unread mark belongs to the bell now, and to nothing else. */
-  it("counts unread on the bell alone", () => {
+  /**
+   * The alerts' unread mark belongs to the bell, and to nothing else. The bar's
+   * one number is the shared inbox's unread client messages on Messages
+   * (report 2F969819, screen S4), never an alert count.
+   */
+  it("counts unread alerts on the bell alone", () => {
     expect(source("components/AlertsBell.tsx")).toContain("unreadCount");
-    expect(source("components/GridgoTabBar.tsx")).not.toContain("unreadCount");
+    expect(source("components/GridgoTabBar.tsx")).not.toContain("useAlertsStore");
+    expect(source("components/GridgoTabBar.tsx")).toContain("useShopInboxStore");
     // Messages marks its own unread conversations; that is its job, not an alert count.
     for (const file of TAB_SCREENS.filter((file) => !file.endsWith("messages.tsx"))) {
       expect({ file, counts: source(file).includes("unreadCount") }).toEqual({

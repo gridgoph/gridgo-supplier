@@ -517,6 +517,8 @@ function RootStack({ introDone }: { introDone: boolean }) {
           name="express-offer"
           options={{ title: "New Express order", headerShown: false, presentation: "fullScreenModal", animation: "fade" }}
         />
+        {/* "+ Add extra" over the new-job alert: a bottom panel, so the clock stays in view. */}
+        <Stack.Screen name="express-extra" options={sheetScreenOptions(scheme)} />
         {/*
           Pushed screens sit above the tab shell and must share the same guard —
           a tabs-only guard would leave job/payout/design-system reachable after

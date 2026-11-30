@@ -809,3 +809,27 @@ export function approvalProofError(error: unknown): string {
   }
   return "Could not load the client's approval. Check your connection and try again.";
 }
+
+/** A refusal of the shop's chat extras (`lib/expressExtras.ts`), as a sentence. */
+export function expressExtrasError(error: unknown): string {
+  switch (apiErrorCode(error)) {
+    case "express_extras_stale":
+      return "Someone on your team changed the extras just now. Check the list and try again.";
+    case "express_extra_agreement_required":
+      return "Pick the client's message in chat that agreed to this extra.";
+    case "express_extras_not_pending":
+    case "shop_acceptance_expired":
+      return "This job is no longer waiting for your answer, so its extras cannot change.";
+    case "home_printer_order_limit":
+      return "That would take the order over the home printing limit.";
+    case "express_extra_discount_requote_required":
+      return "The client's discount would not cover this. Ask them to send the order again.";
+    case "invalid_express_extra_label":
+      return "Name the extra without a number or a link.";
+    case "invalid_express_extra":
+    case "invalid_express_extras":
+      return "Check the extra's name, how many and the price.";
+    default:
+      return "The extra could not be saved. Check your connection and try again.";
+  }
+}

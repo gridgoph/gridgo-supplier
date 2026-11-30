@@ -13,6 +13,7 @@ import {
 } from "@/components/GridgoTabBar";
 import { TABS } from "@/constants/tabs";
 import { useAlertsStore } from "@/store/alerts";
+import { useShopInboxStore } from "@/store/shopInbox";
 
 const navigate = jest.fn();
 const emit = jest.fn(() => ({ defaultPrevented: false }));
@@ -154,8 +155,9 @@ describe("GridgoTabBar", () => {
    * with them. A bar that carries a number on one column is a bar a shop reads
    * for numbers; these five are places.
    */
-  it("counts nothing, whatever is unread", async () => {
+  it("counts no alerts, whatever is unread", async () => {
     useAlertsStore.setState({ unreadCount: 12 });
+    useShopInboxStore.setState({ unreadCount: 0 });
 
     await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
 
@@ -164,6 +166,19 @@ describe("GridgoTabBar", () => {
     for (const tab of TABS) {
       expect(screen.getByRole("tab", { name: tab.label })).toBeTruthy();
     }
+  });
+
+  /** Report 2F969819 screen S4: clients waiting on a reply, on Messages alone. */
+  it("badges Messages with the shared inbox's unread client messages", async () => {
+    useAlertsStore.setState({ unreadCount: 0 });
+    useShopInboxStore.setState({ unreadCount: 3 });
+
+    await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
+
+    expect(screen.getByTestId("tab-badge-messages", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByText("3", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Messages, 3 unread" })).toBeTruthy();
+    useShopInboxStore.setState({ unreadCount: 0 });
   });
 
   it("lets a column grow rather than clipping a label under dynamic type", async () => {
