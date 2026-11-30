@@ -106,14 +106,16 @@ describe("joining a team (report 628471C9)", () => {
     expect(router.replace).toHaveBeenCalledWith("/join-profile");
   });
 
-  it("still claims an older invite at once, and waits for the Owner", async () => {
+  it("joins with an older invite link only when the person taps Join, then waits for the Owner", async () => {
     (api.previewShopInvite as jest.Mock).mockResolvedValue(null);
     (api.claimShopInvite as jest.Mock).mockResolvedValue(null);
     (api.me as jest.Mock).mockResolvedValue(pendingBootstrap);
     useTeamJoin.getState().holdToken(TOKEN);
     await render(<JoinTeamScreen />);
+    const join = await screen.findByLabelText("Join with this invite");
+    expect(api.claimShopInvite).not.toHaveBeenCalled();
     await act(async () => {
-      await Promise.resolve();
+      fireEvent.press(join);
     });
     expect(api.claimShopInvite).toHaveBeenCalledWith({ token: TOKEN }, undefined);
     expect(router.replace).toHaveBeenCalledWith("/team-waiting");

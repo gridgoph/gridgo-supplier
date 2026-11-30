@@ -50,6 +50,7 @@ export default function JoinTeamScreen() {
   const [invites, setInvites] = useState<TeamInvite[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [legacyReady, setLegacyReady] = useState(false);
   const opened = useRef<string | null>(null);
 
   // A join link that opened the app carries its token in the fragment.
@@ -68,9 +69,10 @@ export default function JoinTeamScreen() {
     if (!settled || !token || opened.current === token) return;
     opened.current = token;
     setBusy(true);
-    void openTeamCode(token).then((refused) => {
+    void openTeamCode(token).then((found) => {
       setBusy(false);
-      if (refused) setProblem(refused);
+      if (found.kind === "refused") setProblem(found.problem);
+      setLegacyReady(found.kind === "legacy");
     });
   }, [settled, token]);
 
@@ -89,11 +91,11 @@ export default function JoinTeamScreen() {
     }, [loadInvites]),
   );
 
-  async function claimInvite(invite: TeamInvite) {
+  async function claimInvite(claimWith: { inviteId: string } | { token: string }) {
     setBusy(true);
     setProblem(null);
     try {
-      await api.claimShopInvite({ inviteId: invite.id }, useTeamJoin.getState().name ?? undefined);
+      await api.claimShopInvite(claimWith, useTeamJoin.getState().name ?? undefined);
       await enterJoinedShop();
     } catch (error) {
       setProblem(joinProblem(error));
@@ -168,6 +170,23 @@ export default function JoinTeamScreen() {
 
       {problem ? <ErrorNotice message={problem} /> : null}
 
+      {/* An older invite link: it joins only when the person says so. */}
+      {legacyReady && token ? (
+        <View className="gg-card flex-row items-center gap-3">
+          <Store size={20} color={colors.textPrimary} aria-hidden />
+          <Text className="min-w-0 flex-1 text-body-lg font-medium text-text-primary">Invite ready</Text>
+          <Pressable
+            onPress={() => void claimInvite({ token })}
+            disabled={busy}
+            accessibilityRole="button"
+            accessibilityLabel="Join with this invite"
+            className="gg-touch rounded-pill border border-outline px-4 py-2"
+          >
+            <Text className="text-button text-text-primary">Join</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {live.map((invite) => (
         <View key={invite.id} className="gg-card flex-row items-center gap-3">
           <Store size={20} color={colors.textPrimary} aria-hidden />
@@ -175,7 +194,7 @@ export default function JoinTeamScreen() {
             {invite.shop?.name || "A print shop"}
           </Text>
           <Pressable
-            onPress={() => void claimInvite(invite)}
+            onPress={() => void claimInvite({ inviteId: invite.id })}
             disabled={busy}
             accessibilityRole="button"
             accessibilityLabel={`Join ${invite.shop?.name || "this shop"}`}

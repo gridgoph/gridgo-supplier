@@ -31,14 +31,18 @@ export async function enterJoinedShop(): Promise<void> {
   useTeamJoin.getState().clear();
 }
 
+/** What reading a code found: a role QR (profile step opened), an older invite to confirm, or a refusal. */
+export type TeamCodeResult = { kind: "role" } | { kind: "legacy" } | { kind: "refused"; problem: string };
+
 /**
  * A code read off the owner's phone or a join link (report 628471C9).
  *
- * A role QR is previewed without being used, and the profile step claims it.
- * An older invite has no role to show, so it is claimed here as before and the
- * person waits for the owner. Returns what to say when it is refused, else null.
+ * Nothing here joins anyone: a role QR is previewed without being used and the
+ * profile step opens, where "Join the team" claims it. An older invite has no
+ * role to show, so it is held for the person to confirm with Join on step 1 —
+ * a link opened from a chat never joins a shop by itself.
  */
-export async function openTeamCode(token: string): Promise<string | null> {
+export async function openTeamCode(token: string): Promise<TeamCodeResult> {
   try {
     const preview = await api.previewShopInvite(token);
     const join = useTeamJoin.getState();
@@ -46,13 +50,11 @@ export async function openTeamCode(token: string): Promise<string | null> {
     if (preview) {
       join.holdPreview(preview);
       router.replace("/join-profile" as Href);
-      return null;
+      return { kind: "role" };
     }
-    await api.claimShopInvite({ token }, join.name ?? undefined);
-    await enterJoinedShop();
-    return null;
+    return { kind: "legacy" };
   } catch (error) {
     useTeamJoin.getState().dropToken();
-    return joinProblem(error);
+    return { kind: "refused", problem: joinProblem(error) };
   }
 }

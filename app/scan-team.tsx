@@ -49,12 +49,15 @@ export default function ScanTeamScreen() {
       return;
     }
     setLine("Checking the code…");
-    const problem = await openTeamCode(token);
-    if (problem) {
+    const found = await openTeamCode(token);
+    if (found.kind === "refused") {
       refused.current = token;
-      setLine(problem);
+      setLine(found.problem);
+      working.current = false;
+    } else if (found.kind === "legacy") {
+      // An older invite: step 1 asks the person to confirm it with Join.
+      router.back();
     }
-    working.current = false;
   }
 
   const back = (
