@@ -74,6 +74,8 @@ describe("PIN hand-over (report 83C6494A)", () => {
     expect(await screen.findByText("~6 min · 12 pages · A4 · B&W")).toBeTruthy();
     expect(screen.getByText("Hand over")).toBeTruthy();
     expect(screen.queryByText("Hand over · cash received")).toBeNull();
+    // The report's Bisaya line belongs to the cash hand-over only.
+    expect(screen.queryByText("Itugyan na")).toBeNull();
     await typePin("000123");
     await fireEvent.press(screen.getByTestId("pin-hand-over-button"));
     expect(api.handOverWithPin).toHaveBeenCalledWith("ord_pin", "000123", false);

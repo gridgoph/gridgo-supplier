@@ -154,7 +154,7 @@ export function PinHandOver({ job, reload, onDone }: Props) {
       {stopped ? null : (
         <PrimaryButton
           label={busy ? "Checking…" : handOverLabel(handover.collectMinor)}
-          hint="Itugyan na"
+          hint={confirmsCash(handover) ? "Itugyan na" : undefined}
           disabled={busy}
           onPress={() => void submit()}
           testID="pin-hand-over-button"

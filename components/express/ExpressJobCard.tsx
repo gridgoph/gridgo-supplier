@@ -67,7 +67,6 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
         <OnTheWayCard handover={coming} work={counterWorkLine(job)} />
         <PrimaryButton
           label="Hand over"
-          hint="Itugyan na"
           onPress={() => router.push({ pathname: "/job/[id]/counter-code", params: { id: job.id } })}
           testID="express-card-hand-over"
         />
