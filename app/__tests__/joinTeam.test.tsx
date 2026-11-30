@@ -6,6 +6,12 @@ jest.mock("@clerk/expo", () => ({
   useUser: () => ({ user: { firstName: "Sam", lastName: "Santos", primaryEmailAddress: { emailAddress: "sam@example.com" } } }),
 }));
 jest.mock("expo-linking", () => ({ useLinkingURL: () => null }));
+const mockRequestCamera = jest.fn(async () => ({ granted: true, canAskAgain: true }));
+let mockCamera: { granted: boolean; canAskAgain: boolean } | null = { granted: false, canAskAgain: true };
+jest.mock("expo-camera", () => ({
+  useCameraPermissions: () => [mockCamera, mockRequestCamera],
+  CameraView: () => null,
+}));
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn() },
   useFocusEffect: (callback: () => void) => {
@@ -21,11 +27,14 @@ jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   discoverShopInvites: jest.fn(),
   claimShopInvite: jest.fn(),
+  previewShopInvite: jest.fn(),
+  updateTeamSelf: jest.fn(async () => undefined),
   me: jest.fn(),
 }));
 
 import { router } from "expo-router";
 import AccountScreen from "@/app/(tabs)/account";
+import JoinProfileScreen from "@/app/join-profile";
 import JoinTeamScreen from "@/app/join-team";
 import TeamWaitingScreen from "@/app/team-waiting";
 import { JobTimeline } from "@/components/JobTimeline";
@@ -49,27 +58,78 @@ const pendingBootstrap = {
 beforeEach(() => {
   jest.clearAllMocks();
   mockSignedIn = true;
+  mockCamera = { granted: false, canAskAgain: true };
   useTeamJoin.getState().clear();
   (api.discoverShopInvites as jest.Mock).mockResolvedValue([]);
   useSession.setState({ user: null, identity: { kind: "unassigned" }, authSource: "clerk", sessionWait: null });
 });
 
-describe("joining a team", () => {
-  it("asks a signed-out person to sign in or make a login first", async () => {
+describe("joining a team (report 628471C9)", () => {
+  it("asks a signed-out person for their own mobile login first", async () => {
     mockSignedIn = false;
     await render(<JoinTeamScreen />);
     await act(async () => {
-      fireEvent.press(screen.getByText("Create a login"));
+      fireEvent.press(screen.getByText("Continue with my mobile"));
     });
     expect(router.push).toHaveBeenCalledWith("/(auth)/join-account");
     await act(async () => {
-      fireEvent.press(screen.getByText("Sign in"));
+      fireEvent.press(screen.getByText("Sign in with email"));
     });
     expect(router.push).toHaveBeenCalledWith("/(auth)/login");
     expect(useTeamJoin.getState().joining).toBe(true);
   });
 
-  it("claims an invite sent to the person's email, then waits for the Owner", async () => {
+  it("step 1: scan your shop's QR, then the camera on the tap that asks", async () => {
+    await render(<JoinTeamScreen />);
+    expect(screen.getByText("Step 1 of 3")).toBeTruthy();
+    expect(screen.getByText("Scan your shop's QR")).toBeTruthy();
+    expect(screen.getByText("No email, no password. The QR connects you to the shop.")).toBeTruthy();
+    expect(screen.getByText("Ang camera gamiton ra para i-scan ang code.")).toBeTruthy();
+    expect(mockRequestCamera).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.press(screen.getByText("Allow camera"));
+    });
+    expect(mockRequestCamera).toHaveBeenCalled();
+    expect(router.push).toHaveBeenCalledWith("/scan-team");
+  });
+
+  it("reads a role QR back without using it, and opens the profile step", async () => {
+    (api.previewShopInvite as jest.Mock).mockResolvedValue({ role: "staff", shopName: "Print Shop" });
+    useTeamJoin.getState().holdToken(TOKEN);
+    await render(<JoinTeamScreen />);
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(api.previewShopInvite).toHaveBeenCalledWith(TOKEN);
+    expect(api.claimShopInvite).not.toHaveBeenCalled();
+    expect(useTeamJoin.getState().preview).toEqual({ role: "staff", shopName: "Print Shop" });
+    expect(router.replace).toHaveBeenCalledWith("/join-profile");
+  });
+
+  it("joins with an older invite link only when the person taps Join, then waits for the Owner", async () => {
+    (api.previewShopInvite as jest.Mock).mockResolvedValue(null);
+    (api.claimShopInvite as jest.Mock).mockResolvedValue(null);
+    (api.me as jest.Mock).mockResolvedValue(pendingBootstrap);
+    useTeamJoin.getState().holdToken(TOKEN);
+    await render(<JoinTeamScreen />);
+    const join = await screen.findByLabelText("Join with this invite");
+    expect(api.claimShopInvite).not.toHaveBeenCalled();
+    await act(async () => {
+      fireEvent.press(join);
+    });
+    expect(api.claimShopInvite).toHaveBeenCalledWith({ token: TOKEN }, undefined);
+    expect(router.replace).toHaveBeenCalledWith("/team-waiting");
+  });
+
+  it("says a used code changed, in words", async () => {
+    (api.previewShopInvite as jest.Mock).mockRejectedValue(new api.ApiError(409, { error: "shop_invite_used" }));
+    useTeamJoin.getState().holdToken(TOKEN);
+    await render(<JoinTeamScreen />);
+    expect(await screen.findByText("This code changed. Scan the new one on the owner's phone.")).toBeTruthy();
+    expect(useTeamJoin.getState().token).toBeNull();
+  });
+
+  it("still finds an invite an older owner app sent to the person's email", async () => {
     (api.discoverShopInvites as jest.Mock).mockResolvedValue([
       {
         id: "shi_1",
@@ -85,51 +145,73 @@ describe("joining a team", () => {
     (api.claimShopInvite as jest.Mock).mockResolvedValue({ id: "supplier_123", name: "Print Shop", role: "staff", status: "pending" });
     (api.me as jest.Mock).mockResolvedValue(pendingBootstrap);
     await render(<JoinTeamScreen />);
-    expect(await screen.findByText("Print Shop")).toBeTruthy();
     await act(async () => {
-      fireEvent.press(screen.getByText("Join"));
+      fireEvent.press(await screen.findByLabelText("Join Print Shop"));
     });
     expect(api.claimShopInvite).toHaveBeenCalledWith({ inviteId: "shi_1" }, undefined);
     expect(useSession.getState().identity).toEqual({ kind: "team_pending", shopName: "Print Shop" });
     expect(router.replace).toHaveBeenCalledWith("/team-waiting");
   });
+});
 
-  it("claims a scanned or pasted link by its token", async () => {
-    (api.claimShopInvite as jest.Mock).mockResolvedValue(null);
-    (api.me as jest.Mock).mockResolvedValue(pendingBootstrap);
-    await render(<JoinTeamScreen />);
-    await act(async () => {
-      fireEvent.changeText(
-        screen.getByLabelText("Team invite link"),
-        `https://gridgo-dash.talasora.com/join-team#token=${TOKEN}`,
-      );
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByText("Join with link"));
-    });
-    expect(api.claimShopInvite).toHaveBeenCalledWith({ token: TOKEN }, undefined);
+describe("step 3: the staff profile", () => {
+  beforeEach(() => {
+    useTeamJoin.getState().holdToken(TOKEN);
+    useTeamJoin.getState().holdPreview({ role: "staff", shopName: "Print Shop" });
   });
 
-  it("says why a used link failed, in words", async () => {
-    (api.claimShopInvite as jest.Mock).mockRejectedValue(new api.ApiError(409, { error: "shop_invite_used" }));
-    useTeamJoin.getState().holdToken(TOKEN);
-    await render(<JoinTeamScreen />);
+  it("says which shop and role before joining, and joins with the name typed", async () => {
+    (api.claimShopInvite as jest.Mock).mockResolvedValue({ id: "supplier_123", name: "Print Shop", role: "staff", status: "active" });
+    (api.me as jest.Mock).mockResolvedValue({ ...pendingBootstrap, shopStatus: "active", verificationStatus: "approved" });
+    await render(<JoinProfileScreen />);
+    expect(screen.getByText("Step 3 of 3")).toBeTruthy();
+    expect(screen.getByText("Your staff profile")).toBeTruthy();
+    expect(screen.getByText("Print Shop · as Staff")).toBeTruthy();
+    expect(screen.getByText("Optional · Pwede ra wala")).toBeTruthy();
+    expect(screen.getByLabelText("Your name").props.value).toBe("Sam");
     await act(async () => {
-      fireEvent.press(screen.getByText("Join"));
+      fireEvent.changeText(screen.getByLabelText("Your name"), "Joan");
     });
-    expect(screen.getByText("This invite was already used. Ask the owner for a new one.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByText("Join the team"));
+    });
+    expect(api.claimShopInvite).toHaveBeenCalledWith({ token: TOKEN }, "Joan");
+    expect(api.updateTeamSelf).not.toHaveBeenCalled();
+    expect(useSession.getState().identity.kind).toBe("supplier");
+    expect(router.replace).toHaveBeenCalledWith("/");
     expect(useTeamJoin.getState().token).toBeNull();
   });
 
-  it("names what works when a link needs a mobile login this person does not have", async () => {
-    (api.claimShopInvite as jest.Mock).mockRejectedValue(new api.ApiError(403, { error: "shop_mobile_verification_required" }));
-    useTeamJoin.getState().holdToken(TOKEN);
-    await render(<JoinTeamScreen />);
+  it("names a Manager's profile as a Manager's", async () => {
+    useTeamJoin.getState().holdPreview({ role: "manager", shopName: "Print Shop" });
+    await render(<JoinProfileScreen />);
+    expect(screen.getByText("Your manager profile")).toBeTruthy();
+    expect(screen.getByText("Print Shop · as Manager")).toBeTruthy();
+  });
+
+  it("asks for a name before joining", async () => {
+    await render(<JoinProfileScreen />);
     await act(async () => {
-      fireEvent.press(screen.getByText("Join"));
+      fireEvent.changeText(screen.getByLabelText("Your name"), " ");
     });
-    expect(screen.getByText(/Ask the owner to invite your email from Team instead, or to add you with a PIN/)).toBeTruthy();
-    expect(screen.queryByText(/Make your login with your mobile/)).toBeNull();
+    await act(async () => {
+      fireEvent.press(screen.getByText("Join the team"));
+    });
+    expect(api.claimShopInvite).not.toHaveBeenCalled();
+  });
+
+  it("sends the person back to the camera when the code changed while they typed", async () => {
+    (api.claimShopInvite as jest.Mock).mockRejectedValue(new api.ApiError(409, { error: "shop_invite_expired" }));
+    await render(<JoinProfileScreen />);
+    await act(async () => {
+      fireEvent.press(screen.getByText("Join the team"));
+    });
+    expect(screen.getByText("This code changed. Scan the new one on the owner's phone.")).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByText("Scan the new code"));
+    });
+    expect(router.replace).toHaveBeenCalledWith("/scan-team");
+    expect(useTeamJoin.getState().name).toBe("Sam");
   });
 });
 
@@ -177,7 +259,9 @@ describe("a Staff member's account", () => {
     expect(screen.getByText("Sam Santos")).toBeTruthy();
     expect(screen.getByText("Print Shop")).toBeTruthy();
     expect(screen.getByText("Staff")).toBeTruthy();
-    for (const ownerOnly of ["Team", "Earnings", "Your board", "Shop hours & closures", "Where you get paid", "Report a problem"]) {
+    // "Team" is only the way back to the Team tab, never a row to manage it.
+    expect(screen.getAllByText("Team")).toHaveLength(1);
+    for (const ownerOnly of ["Earnings", "Your board", "Shop hours & closures", "Where you get paid", "Report a problem"]) {
       expect(screen.queryByText(ownerOnly)).toBeNull();
     }
   });

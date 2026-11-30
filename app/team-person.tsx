@@ -145,7 +145,7 @@ export default function TeamPersonScreen() {
 
         {problem ? <ErrorNotice message={problem} /> : null}
 
-        {canChangeRole(viewer, person) && person.key !== selfKey ? (
+        {canChangeRole(viewer, person) && person.key !== selfKey && person.kind === "account" ? (
           <View className="gap-2">
             <SegmentedControl
               options={ROLE_OPTIONS}

@@ -1,5 +1,7 @@
 import { create } from "zustand";
 
+import type { InvitePreview } from "@/lib/shopTeam";
+
 /**
  * A person on their way into a shop's team.
  *
@@ -14,6 +16,9 @@ type TeamJoinState = {
   token: string | null;
   /** The name a new person typed when making their login; GRIDGO names them with it. */
   name: string | null;
+  /** What the scanned role QR grants (report 628471C9); null for a legacy invite. */
+  preview: InvitePreview | null;
+  holdPreview: (preview: InvitePreview | null) => void;
   holdName: (name: string) => void;
   startJoining: () => void;
   holdToken: (token: string) => void;
@@ -26,11 +31,13 @@ export const useTeamJoin = create<TeamJoinState>((set) => ({
   joining: false,
   token: null,
   name: null,
+  preview: null,
+  holdPreview: (preview) => set({ preview }),
   holdName: (name) => set({ name: name.trim() || null }),
   startJoining: () => set({ joining: true }),
-  holdToken: (token) => set({ joining: true, token }),
-  dropToken: () => set({ token: null }),
-  clear: () => set({ joining: false, token: null, name: null }),
+  holdToken: (token) => set({ joining: true, token, preview: null }),
+  dropToken: () => set({ token: null, preview: null }),
+  clear: () => set({ joining: false, token: null, name: null, preview: null }),
 }));
 
 export function isJoiningTeam(): boolean {

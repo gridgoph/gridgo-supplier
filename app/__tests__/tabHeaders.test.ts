@@ -48,28 +48,30 @@ function masthead(file: string): string {
  */
 describe("the four places and the one inbox", () => {
   /** gridgo-supplier#269: the same four on phone and web, in plain words. */
-  it("gives the bar to To do, Messages, Money, Leaderboards and My shop", () => {
+  /** Report 628471C9: the Owner's bar is Jobs · Messages · Money · Leaderboards · Team. */
+  it("gives the bar to Jobs, Messages, Money, Leaderboards and Team", () => {
     expect(TABS.map((tab) => [tab.name, tab.label])).toEqual([
-      ["home", "To do"],
+      ["home", "Jobs"],
       ["messages", "Messages"],
       ["money", "Money"],
-      // The Owner's fifth place (report 862A3564); guarded out for Staff.
+      // The Owner's (report 862A3564); guarded out for Staff.
       ["leaderboards", "Leaderboards"],
-      ["account", "My shop"],
+      ["team", "Team"],
     ]);
   });
 
   /** Moved, not deleted: every older page is still a tab route inside a place. */
-  it("keeps All jobs, Schedule and Products as pages inside a place", () => {
-    expect([...SECTION_TABS]).toEqual(["jobs", "schedule", "catalogues", "score"]);
+  it("keeps All jobs, Schedule, Products and My shop as pages inside a place", () => {
+    expect([...SECTION_TABS]).toEqual(["account", "jobs", "schedule", "catalogues", "score"]);
     expect(TAB_SECTION.jobs).toBe("home");
     expect(TAB_SECTION.schedule).toBe("home");
-    expect(TAB_SECTION.catalogues).toBe("account");
+    expect(TAB_SECTION.account).toBe("team");
+    expect(TAB_SECTION.catalogues).toBe("team");
     expect(TAB_SECTION.score).toBe("leaderboards");
     // "Your score" draws the report's arrow beside its title (862A3564, 6.1).
     expect(source("app/(tabs)/score.tsx")).toContain('accessibilityLabel="Back to Leaderboard"');
     for (const page of SECTION_TABS.filter((name) => name !== "score")) {
-      expect(masthead(`app/(tabs)/${page}.tsx`)).toContain("back={{");
+      expect(masthead(`app/(tabs)/${page}.tsx`)).toMatch(/back=\{(\{|TEAM_BACK\})/);
     }
   });
 
@@ -145,7 +147,8 @@ describe("the four places and the one inbox", () => {
   it("draws one glyph per place and no bell in the bar", () => {
     const bar = source("components/GridgoTabBar.tsx");
 
-    expect(bar).toContain("home: ListChecks");
+    expect(bar).toContain("home: FileText");
+    expect(bar).toContain("team: Users");
     expect(bar).toContain("money: Wallet");
     expect(bar).not.toContain("Bell");
   });

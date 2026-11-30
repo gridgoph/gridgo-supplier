@@ -7,21 +7,20 @@ jest.mock("expo-router", () => ({
     useEffect(() => callback(), [callback]);
   },
 }));
-jest.mock("expo-clipboard", () => ({ setStringAsync: jest.fn(async () => true) }));
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+}));
+jest.mock("@/components/AlertsBell", () => ({ AlertsBell: () => null }));
 jest.mock("@/store/sheets", () => ({ askConfirm: jest.fn(async () => true) }));
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   getShopTeam: jest.fn(),
-  createShopInvite: jest.fn(),
-  revokeShopInvite: jest.fn(async () => undefined),
+  createRoleQr: jest.fn(),
   updateShopMember: jest.fn(async () => ({})),
   removeShopMember: jest.fn(async () => undefined),
-  replaceShopInvite: jest.fn(),
-  updateTeamSettings: jest.fn(),
 }));
 
-import { Linking, Share } from "react-native";
-import TeamScreen from "@/app/team";
+import TeamScreen from "@/app/(tabs)/team";
 import TeamInviteScreen from "@/app/team-invite";
 import * as api from "@/lib/api";
 import { joinTeamLink } from "@/lib/shopTeam";
@@ -86,63 +85,83 @@ beforeEach(() => {
   signInAs();
 });
 
-describe("the Owner's team", () => {
-  it("shows the shop card, who waits, the staff and open invites with their time left", async () => {
+const { router } = jest.requireMock("expo-router") as { router: { push: jest.Mock } };
+
+describe("the Team tab (report 628471C9)", () => {
+  it("shows the shop with everyone on it, the Owner first and named You", async () => {
+    (api.getShopTeam as jest.Mock).mockResolvedValue(asTeam(teamV2()));
     await render(<TeamScreen />);
-    expect(await screen.findByText("Sam Santos")).toBeTruthy();
-    expect(screen.getByTestId("team-shop-card")).toBeTruthy();
-    expect(screen.getByLabelText("Ana Cruz (you), Owner")).toBeTruthy();
-    expect(screen.getByText("Ben Reyes")).toBeTruthy();
+    expect(await screen.findByText("Print Hub")).toBeTruthy();
+    expect(screen.getByLabelText("You, Owner")).toBeTruthy();
+    expect(screen.getByLabelText("Rey Lim, Manager")).toBeTruthy();
+    expect(screen.getByLabelText("Ben Reyes, Staff")).toBeTruthy();
+    expect(screen.getByLabelText("Lito, Staff")).toBeTruthy();
     expect(screen.queryByText("Old Hand")).toBeNull();
-    expect(screen.getByText("joy@example.com")).toBeTruthy();
-    expect(screen.getByText("47h left")).toBeTruthy();
-    // A claimed invite is no longer open.
-    expect(screen.queryByText("QR code")).toBeNull();
   });
 
-  it("hides the PIN, the shop phone and the weekly view from an older GRIDGO", async () => {
+  it("offers the Owner the three ways to add someone, Send link held as coming soon", async () => {
+    (api.getShopTeam as jest.Mock).mockResolvedValue(asTeam(teamV2()));
+    await render(<TeamScreen />);
+    await screen.findByText("Print Hub");
+    expect(screen.getByText("ADD TO YOUR TEAM")).toBeTruthy();
+    expect(screen.getByText("EASIEST")).toBeTruthy();
+    expect(screen.getByText("SOON")).toBeTruthy();
+    expect(
+      screen.getByText(
+        "Managers can change prices, hours and staff. Staff accept and print jobs. Only you see Money. Remove anyone any time.",
+      ),
+    ).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Add a manager or staff"));
+    });
+    expect(router.push).toHaveBeenLastCalledWith("/team-invite");
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText("Send link, coming soon"));
+    });
+    expect(router.push).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Staff without a phone"));
+    });
+    expect(router.push).toHaveBeenLastCalledWith("/team-pin");
+  });
+
+  it("no longer offers this phone to PIN staff from the Team tab", async () => {
+    (api.getShopTeam as jest.Mock).mockResolvedValue(asTeam(teamV2()));
+    await render(<TeamScreen />);
+    await screen.findByText("Print Hub");
+    expect(screen.queryByText("Use this phone for PIN staff")).toBeNull();
+    expect(screen.queryByText("Show QR")).toBeNull();
+  });
+
+  it("hides Staff without a phone from an older GRIDGO", async () => {
     await render(<TeamScreen />);
     await screen.findByText("Ben Reyes");
-    expect(screen.getByText("Send link")).toBeTruthy();
-    expect(screen.getByText("Show QR")).toBeTruthy();
-    expect(screen.queryByText("Staff without a phone or account")).toBeNull();
-    expect(screen.queryByText("Use this phone for PIN staff")).toBeNull();
-    expect(screen.queryByTestId("team-week-card")).toBeNull();
-    expect(screen.queryByText("Show the fastest badge to staff")).toBeNull();
+    expect(screen.queryByText("Staff without a phone")).toBeNull();
   });
 
-  it("approves a waiting person", async () => {
+  it("opens a person's card, where they are removed", async () => {
+    await render(<TeamScreen />);
+    await act(async () => {
+      fireEvent.press(await screen.findByLabelText("Ben Reyes, Staff"));
+    });
+    expect(router.push).toHaveBeenLastCalledWith({ pathname: "/team-person", params: { key: "user_staff" } });
+  });
+
+  it("still answers someone an older app version sent to wait", async () => {
     await render(<TeamScreen />);
     await screen.findByText("Sam Santos");
     await act(async () => {
-      fireEvent.press(screen.getByText("Approve"));
+      fireEvent.press(screen.getByLabelText("Approve Sam Santos"));
     });
     expect(api.updateShopMember).toHaveBeenCalledWith("user_new", { status: "active" });
-    await waitFor(() => expect(api.getShopTeam).toHaveBeenCalledTimes(2));
-  });
-
-  it("declines only after asking, naming the person", async () => {
     (askConfirm as jest.Mock).mockResolvedValueOnce(false);
-    await render(<TeamScreen />);
-    await screen.findByText("Sam Santos");
     await act(async () => {
       fireEvent.press(screen.getByLabelText("Decline Sam Santos"));
     });
-    expect(askConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ question: "Decline Sam Santos?" }));
     expect(api.removeShopMember).not.toHaveBeenCalled();
-    await act(async () => {
-      fireEvent.press(screen.getByLabelText("Decline Sam Santos"));
-    });
-    expect(api.removeShopMember).toHaveBeenCalledWith("user_new");
-  });
-
-  it("cancels an open invite", async () => {
-    await render(<TeamScreen />);
-    await screen.findByText("joy@example.com");
-    await act(async () => {
-      fireEvent.press(screen.getByLabelText("Cancel the invite for joy@example.com"));
-    });
-    expect(api.revokeShopInvite).toHaveBeenCalledWith("shi_open");
   });
 
   it("says a refusal in words, never a code", async () => {
@@ -150,267 +169,134 @@ describe("the Owner's team", () => {
     await render(<TeamScreen />);
     await screen.findByText("Sam Santos");
     await act(async () => {
-      fireEvent.press(screen.getByText("Approve"));
+      fireEvent.press(screen.getByLabelText("Approve Sam Santos"));
     });
     expect(await screen.findByText(/at least one owner/)).toBeTruthy();
     expect(screen.queryByText(/last_shop_owner/)).toBeNull();
   });
 
-  it("sends a 24-hour link through the phone's own share sheet", async () => {
-    (api.createShopInvite as jest.Mock).mockResolvedValue({
-      invite: { id: "shi_link", shopId: "supplier_123", kind: "link", identity: null, createdAt: "", expiresAt: inTwoDays(), status: "open" },
-      token: "tokenTOKENtoken_tokenTOKENtoken_tokenTOKEN1",
-    });
-    const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction" });
-    await render(<TeamScreen />);
-    await screen.findByText("Ben Reyes");
-    await act(async () => {
-      fireEvent.press(screen.getByText("Send link"));
-    });
-    expect(api.createShopInvite).toHaveBeenCalledWith("link");
-    expect(share).toHaveBeenCalledWith({
-      message: expect.stringContaining(joinTeamLink("tokenTOKENtoken_tokenTOKENtoken_tokenTOKEN1")),
-    });
-  });
-
-  it("offers a QR and a PIN person as the other two ways", async () => {
-    const { router } = jest.requireMock("expo-router") as { router: { push: jest.Mock } };
-    (api.getShopTeam as jest.Mock).mockResolvedValue(asTeam(teamV2()));
-    await render(<TeamScreen />);
-    await screen.findByText("Lito");
-    await act(async () => {
-      fireEvent.press(screen.getByText("Show QR"));
-    });
-    expect(router.push).toHaveBeenLastCalledWith({ pathname: "/team-invite", params: { kind: "qr" } });
-    await act(async () => {
-      fireEvent.press(screen.getByText("Staff without a phone or account"));
-    });
-    expect(router.push).toHaveBeenLastCalledWith("/team-pin");
-  });
-});
-
-describe("the team view, positive only", () => {
-  it("shows the Owner the fastest person with their speed, the mission and who is on shift", async () => {
-    (api.getShopTeam as jest.Mock).mockResolvedValue(asTeam(teamV2()));
-    await render(<TeamScreen />);
-    expect(await screen.findByText("Fastest this week: Lito")).toBeTruthy();
-    expect(screen.getByText("Accepts in 38 sec on average · 23 jobs")).toBeTruthy();
-    expect(screen.getByText("Team mission: accept 10 jobs within 5 minutes this week")).toBeTruthy();
-    expect(screen.getByText("4 of 10 so far")).toBeTruthy();
-    expect(screen.getByText("1 on shift")).toBeTruthy();
-    expect(screen.getByLabelText("Rey Lim, Manager")).toBeTruthy();
-    expect(screen.queryByText(/slowest/i)).toBeNull();
-  });
-
-  it("lets only the Owner hide the ranking from staff", async () => {
-    (api.getShopTeam as jest.Mock).mockResolvedValue(asTeam(teamV2()));
-    (api.updateTeamSettings as jest.Mock).mockResolvedValue({ jobsHandledBy: "me_and_staff", showRankingToStaff: false });
-    await render(<TeamScreen />);
-    await screen.findByText("Lito");
-    await act(async () => {
-      fireEvent.press(screen.getByRole("switch", { name: "Show the fastest badge to staff" }));
-    });
-    expect(api.updateTeamSettings).toHaveBeenCalledWith({ showRankingToStaff: false });
-
+  it("lets a Manager add staff only, and says Money is the owner's", async () => {
     signInAs("manager");
+    (api.getShopTeam as jest.Mock).mockResolvedValue(asTeam(teamV2()));
     await render(<TeamScreen />);
-    await screen.findAllByText("Lito");
-    expect(screen.queryByRole("switch", { name: "Show the fastest badge to staff" })).toBeNull();
+    await screen.findByText("Print Hub");
+    expect(screen.getByText("Add staff")).toBeTruthy();
+    expect(screen.queryByText("Add a manager or staff")).toBeNull();
+    expect(screen.getByText(/Only the owner sees Money\.$/)).toBeTruthy();
   });
 
-  it("shows Staff the badge and the mission, never anyone's speed, and no way to manage", async () => {
+  it("shows Staff the team and no way to add or manage", async () => {
     signInAs("staff");
-    const { members: _speeds, ...staffStats } = teamV2().stats;
     (api.getShopTeam as jest.Mock).mockResolvedValue(
-      asTeam(teamV2({ stats: staffStats, invites: undefined, members: teamV2().members.filter((m) => m.status === "active") })),
+      asTeam(teamV2({ invites: undefined, members: teamV2().members.filter((m) => m.status === "active") })),
     );
     await render(<TeamScreen />);
-    expect(await screen.findByText("Fastest this week: Lito")).toBeTruthy();
-    expect(screen.queryByText(/on average/)).toBeNull();
-    expect(screen.getByText(/Team mission/)).toBeTruthy();
-    expect(screen.queryByText("Send link")).toBeNull();
-    expect(screen.queryByText("Use this phone for PIN staff")).toBeNull();
+    await screen.findByText("Print Hub");
+    expect(screen.queryByText("ADD TO YOUR TEAM")).toBeNull();
     expect(screen.queryByText("Sam Santos")).toBeNull();
   });
 
-  it("drops the badge when the Owner hid the ranking, keeping the mission", async () => {
-    signInAs("staff");
-    (api.getShopTeam as jest.Mock).mockResolvedValue(
-      asTeam(teamV2({ stats: { ...teamV2().stats, fastestThisWeek: null, members: undefined } })),
-    );
+  it("opens My shop from the masthead", async () => {
     await render(<TeamScreen />);
-    expect(await screen.findByText(/Team mission/)).toBeTruthy();
-    expect(screen.queryByText(/Fastest this week/)).toBeNull();
-  });
-
-  it("lets a Manager add staff but never offers Manager-only Owner settings", async () => {
-    signInAs("manager");
-    (api.getShopTeam as jest.Mock).mockResolvedValue(asTeam(teamV2()));
-    await render(<TeamScreen />);
-    await screen.findByText("Fastest this week: Lito");
-    expect(screen.getByText("Send link")).toBeTruthy();
-    expect(screen.getByText("Staff without a phone or account")).toBeTruthy();
-    expect(screen.queryByText("Show the fastest badge to staff")).toBeNull();
+    await screen.findByText("Ben Reyes");
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText("My shop"));
+    });
+    expect(router.push).toHaveBeenLastCalledWith("/(tabs)/account");
   });
 });
 
-describe("adding staff", () => {
-  const made = (kind: string, identity: string | null = null) => ({
-    invite: { id: "shi_new", shopId: "supplier_123", kind, identity, createdAt: "", expiresAt: inTwoDays(), status: "open" },
-    token: "tokenTOKENtoken_tokenTOKENtoken_tokenTOKEN1",
+describe("Add to your team: the role QR", () => {
+  const TOKEN = "tokenTOKENtoken_tokenTOKENtoken_tokenTOKEN1";
+  const NEXT = "freshFRESHfresh_freshFRESHfresh_freshFRESH2";
+  const made = (role: string, token = TOKEN) => ({
+    invite: {
+      id: `shi_${role}`,
+      shopId: "supplier_123",
+      kind: "qr",
+      identity: null,
+      role,
+      refreshSeconds: 60,
+      createdAt: new Date().toISOString(),
+      expiresAt: new Date(Date.now() + 60_000).toISOString(),
+      status: "open",
+    },
+    token,
   });
 
-  it("shows a QR of the join link, with its time left and single use", async () => {
-    (api.createShopInvite as jest.Mock).mockResolvedValue(made("qr"));
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("starts on Staff, with its access ticked and a one-minute code that works once", async () => {
+    (api.createRoleQr as jest.Mock).mockResolvedValue(made("staff"));
     await render(<TeamInviteScreen />);
-    await act(async () => {
-      fireEvent.press(screen.getByText("Show QR code"));
-    });
-    expect(api.createShopInvite).toHaveBeenCalledWith("qr", undefined);
+    expect(await screen.findByText("Scan to join as Staff")).toBeTruthy();
+    expect(api.createRoleQr).toHaveBeenCalledWith("staff");
     expect(screen.getByLabelText("QR code to join your shop's team")).toBeTruthy();
-    expect(screen.getByText("47h left")).toBeTruthy();
-    expect(screen.getByText("Works once")).toBeTruthy();
-    expect(screen.getByText(joinTeamLink("tokenTOKENtoken_tokenTOKENtoken_tokenTOKEN1"))).toBeTruthy();
+    expect(screen.getByText(/works once/)).toBeTruthy();
+    expect(screen.getByText("1:00")).toBeTruthy();
+    expect(screen.getByLabelText("Accept and print jobs: yes")).toBeTruthy();
+    expect(screen.getByLabelText("Chat with students: yes")).toBeTruthy();
+    expect(screen.getByLabelText("Change prices and hours: no")).toBeTruthy();
+    expect(screen.getByLabelText("Add or remove staff: no")).toBeTruthy();
+    expect(screen.getByLabelText("See Money and pay GRIDGO: no")).toBeTruthy();
+    expect(screen.getByText("Send link · Soon")).toBeTruthy();
+    expect(
+      screen.getByText("Only the owner can make managers. Managers can add staff, not other managers. Money stays with the owner."),
+    ).toBeTruthy();
+    expect(joinTeamLink(TOKEN)).toContain(TOKEN);
   });
 
-  it("opens the share sheet with the link", async () => {
-    (api.createShopInvite as jest.Mock).mockResolvedValue(made("link"));
-    const share = jest.spyOn(Share, "share").mockResolvedValue({ action: "sharedAction" });
+  it("gives the Owner a Manager code with Manager access, never Money", async () => {
+    (api.createRoleQr as jest.Mock).mockImplementation(async (role: string) => made(role));
     await render(<TeamInviteScreen />);
+    await screen.findByText("Scan to join as Staff");
     await act(async () => {
-      fireEvent.press(screen.getByRole("radio", { name: "Link" }));
+      fireEvent.press(screen.getByRole("radio", { name: "Manager" }));
     });
-    await act(async () => {
-      fireEvent.press(screen.getByText("Share link"));
-    });
-    expect(api.createShopInvite).toHaveBeenCalledWith("link", undefined);
-    expect(share).toHaveBeenCalledWith({
-      message: expect.stringContaining(joinTeamLink("tokenTOKENtoken_tokenTOKENtoken_tokenTOKEN1")),
-    });
+    expect(await screen.findByText("Scan to join as Manager")).toBeTruthy();
+    expect(api.createRoleQr).toHaveBeenLastCalledWith("manager");
+    expect(screen.getByLabelText("Change prices and hours: yes")).toBeTruthy();
+    expect(screen.getByLabelText("Add or remove staff: yes")).toBeTruthy();
+    expect(screen.getByLabelText("See Money and pay GRIDGO: no")).toBeTruthy();
   });
 
-  it("invites by phone in E.164 and refuses a number it cannot read", async () => {
-    (api.createShopInvite as jest.Mock).mockResolvedValue(made("phone", "+639171234567"));
+  it("never lets a Manager take the Manager code", async () => {
+    signInAs("manager");
+    (api.createRoleQr as jest.Mock).mockResolvedValue(made("staff"));
     await render(<TeamInviteScreen />);
+    await screen.findByText("Scan to join as Staff");
+    const manager = screen.getByRole("radio", { name: "Manager" });
+    expect(manager.props.accessibilityState).toEqual(expect.objectContaining({ disabled: true }));
     await act(async () => {
-      fireEvent.press(screen.getByRole("radio", { name: "Phone" }));
+      fireEvent.press(manager);
     });
-    await act(async () => {
-      fireEvent.changeText(screen.getByLabelText("Their mobile number"), "12");
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByText("Invite"));
-    });
-    expect(api.createShopInvite).not.toHaveBeenCalled();
-    expect(screen.getByText(/Check the number/)).toBeTruthy();
-
-    await act(async () => {
-      fireEvent.changeText(screen.getByLabelText("Their mobile number"), "0917 123 4567");
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByText("Invite"));
-    });
-    expect(api.createShopInvite).toHaveBeenCalledWith("phone", "+639171234567");
-    expect(screen.getByText("+639171234567")).toBeTruthy();
+    expect(api.createRoleQr).not.toHaveBeenCalledWith("manager");
   });
 
-  it("swaps the shown QR for a new code only after GRIDGO replaced it", async () => {
-    const oldLink = joinTeamLink("tokenTOKENtoken_tokenTOKENtoken_tokenTOKEN1");
-    const newToken = "freshFRESHfresh_freshFRESHfresh_freshFRESH2";
-    (api.createShopInvite as jest.Mock).mockResolvedValue(made("qr"));
-    (api.replaceShopInvite as jest.Mock)
-      .mockRejectedValueOnce(new api.ApiError(409, { error: "shop_invite_used" }))
-      .mockResolvedValueOnce({ ...made("qr"), invite: { ...made("qr").invite, id: "shi_next" }, token: newToken });
+  it("asks GRIDGO for the next code by itself when the minute is up", async () => {
+    jest.useFakeTimers();
+    (api.createRoleQr as jest.Mock).mockResolvedValueOnce(made("staff")).mockResolvedValueOnce(made("staff", NEXT));
     await render(<TeamInviteScreen />);
     await act(async () => {
-      fireEvent.press(screen.getByText("Show QR code"));
+      await Promise.resolve();
     });
-
-    // A refusal keeps the code on screen and says why, to the Owner.
+    expect(api.createRoleQr).toHaveBeenCalledTimes(1);
     await act(async () => {
-      fireEvent.press(screen.getByText("New code"));
+      jest.advanceTimersByTime(18_000);
     });
-    expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ question: "Make a new QR code?" }));
-    expect(api.replaceShopInvite).toHaveBeenCalledWith("shi_new");
-    expect(screen.getByText(oldLink)).toBeTruthy();
-    expect(screen.getByText(/Someone already joined with this code/)).toBeTruthy();
-
+    expect(screen.getByText("0:42")).toBeTruthy();
     await act(async () => {
-      fireEvent.press(screen.getByText("New code"));
+      jest.advanceTimersByTime(43_000);
     });
-    expect(screen.queryByText(oldLink)).toBeNull();
-    expect(screen.getByText(joinTeamLink(newToken))).toBeTruthy();
-    expect(screen.queryByText(/Someone already joined/)).toBeNull();
+    expect(api.createRoleQr).toHaveBeenCalledTimes(2);
   });
 
-  it("keeps the code when the Owner backs out of New code", async () => {
-    (api.createShopInvite as jest.Mock).mockResolvedValue(made("link"));
-    (askConfirm as jest.Mock).mockResolvedValueOnce(false);
-    jest.spyOn(Share, "share").mockResolvedValue({ action: "dismissedAction" });
+  it("says why a code could not be made, in words", async () => {
+    (api.createRoleQr as jest.Mock).mockRejectedValue(new api.ApiError(403, { error: "invalid_invite_role" }));
     await render(<TeamInviteScreen />);
-    await act(async () => {
-      fireEvent.press(screen.getByRole("radio", { name: "Link" }));
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByText("Share link"));
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByText("New code"));
-    });
-    expect(askConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ question: "Make a new link?" }));
-    expect(api.replaceShopInvite).not.toHaveBeenCalled();
-  });
-
-  it("sends the link in Messenger, and copies it when Messenger does not open", async () => {
-    const link = joinTeamLink("tokenTOKENtoken_tokenTOKENtoken_tokenTOKEN1");
-    (api.createShopInvite as jest.Mock).mockResolvedValue(made("qr"));
-    const open = jest.spyOn(Linking, "openURL").mockResolvedValueOnce(true).mockRejectedValueOnce(new Error("no app"));
-    const { setStringAsync } = jest.requireMock("expo-clipboard") as { setStringAsync: jest.Mock };
-    await render(<TeamInviteScreen />);
-    await act(async () => {
-      fireEvent.press(screen.getByText("Show QR code"));
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByText("Send in Messenger"));
-    });
-    expect(open).toHaveBeenCalledWith(`fb-messenger://share/?link=${encodeURIComponent(link)}`);
-    expect(screen.queryByText(/Messenger did not open/)).toBeNull();
-
-    await act(async () => {
-      fireEvent.press(screen.getByText("Send in Messenger"));
-    });
-    expect(setStringAsync).toHaveBeenCalledWith(link);
-    expect(screen.getByText(/Messenger did not open. Link copied/)).toBeTruthy();
-  });
-
-  it.each([
-    ["email", "Email", "Their email", "joy@example.com", "joy@example.com"],
-    ["phone", "Phone", "Their mobile number", "0917 123 4567", "+639171234567"],
-  ])("makes a new code for an %s invite, to the same person", async (kind, tab, field, typed, identity) => {
-    (api.createShopInvite as jest.Mock).mockResolvedValue(made(kind, identity));
-    (api.replaceShopInvite as jest.Mock).mockResolvedValue({
-      ...made(kind, identity),
-      invite: { ...made(kind, identity).invite, id: "shi_next" },
-      token: "freshFRESHfresh_freshFRESHfresh_freshFRESH2",
-    });
-    await render(<TeamInviteScreen />);
-    await act(async () => {
-      fireEvent.press(screen.getByRole("radio", { name: tab }));
-    });
-    await act(async () => {
-      fireEvent.changeText(screen.getByLabelText(field), typed);
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByText("Invite"));
-    });
-    await act(async () => {
-      fireEvent.press(screen.getByText("New code"));
-    });
-    expect(askConfirm).toHaveBeenLastCalledWith(
-      expect.objectContaining({ question: `Make a new invite for ${identity}?` }),
-    );
-    expect(api.replaceShopInvite).toHaveBeenCalledWith("shi_new");
-    expect(screen.getByText(joinTeamLink("freshFRESHfresh_freshFRESHfresh_freshFRESH2"))).toBeTruthy();
-    expect(screen.getByText(identity)).toBeTruthy();
+    await waitFor(() => expect(screen.queryByText(/Scan to join as/)).toBeNull());
+    expect(screen.queryByText(/invalid_invite_role/)).toBeNull();
   });
 });

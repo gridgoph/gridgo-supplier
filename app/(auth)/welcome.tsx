@@ -1,14 +1,17 @@
 import { Image } from "expo-image";
 import { Redirect, router } from "expo-router";
-import { Pressable, Text, useWindowDimensions, View } from "react-native";
+import { QrCode } from "lucide-react-native";
+import { Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { GridgoLogo } from "@/components/GridgoLogo";
+import { Pressable } from "@/components/Pressable";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { SessionWait } from "@/components/SessionWait";
 import { useSession } from "@/store/session";
 import { useSignupDraft } from "@/store/signupDraft";
+import { useThemeColors } from "@/hooks/useTheme";
 import { useTeamJoin } from "@/store/teamJoin";
 
 /** Source pixels of `welcome.webp` — width / height. */
@@ -24,6 +27,7 @@ const ART_RATIO = 1100 / 1055;
 export default function WelcomeScreen() {
   const insets = useSafeAreaInsets();
   const { width, height } = useWindowDimensions();
+  const colors = useThemeColors();
   const sessionWait = useSession((state) => state.sessionWait);
   const identity = useSession((state) => state.identity);
   // Mid-way through guided sign-up on this phone (step 0 answered): a
@@ -64,33 +68,36 @@ export default function WelcomeScreen() {
 
       <View className="mb-5 mt-1 gap-2 pr-10">
         <Text className="text-display text-text-primary">Open the shop with GRIDGO</Text>
-        <Text className="text-body-lg text-text-secondary">
-          Take the job. Run production. Get paid from one floor.
-        </Text>
+        <Text className="text-body-lg text-text-secondary">Take the job. Run production. Get paid.</Text>
       </View>
 
       <View className="gap-3">
-        <PrimaryButton label="Sign up" onPress={() => router.push("/(auth)/signup/start")} />
+        <PrimaryButton label="Sign up" hint="Mag-sign up" onPress={() => router.push("/(auth)/signup/start")} />
         <SecondaryButton
           label="Already have an account"
+          hint="Naa na koy account"
           onPress={() => router.push("/(auth)/login")}
         />
-        <Pressable
-          onPress={() => router.push("/(auth)/accept-invitation")}
-          accessibilityRole="link"
-          className="gg-touch items-center justify-center"
-        >
-          <Text className="text-button text-brand">Have an invitation? Open it</Text>
-        </Pressable>
+        {/*
+          Joining someone else's shop (report 628471C9): outlined in yellow, the
+          way the design marks it, and never filled — Sign up keeps the yellow.
+        */}
         <Pressable
           onPress={() => {
             useTeamJoin.getState().startJoining();
             router.push("/join-team");
           }}
-          accessibilityRole="link"
-          className="gg-touch items-center justify-center"
+          accessibilityRole="button"
+          accessibilityLabel="Join a shop's team"
+          className="min-h-14 flex-row items-center justify-center gap-3 rounded-field border-2 border-action-yellow px-4 py-2"
+          style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+          testID="welcome-join-team"
         >
-          <Text className="text-button text-text-secondary">{"Join a shop's team"}</Text>
+          <QrCode size={22} color={colors.textPrimary} aria-hidden />
+          <View className="items-center">
+            <Text className="text-body-lg font-bold text-text-primary">{"Join a shop's team"}</Text>
+            <Text className="text-caption text-text-secondary">Moapil sa team sa tindahan</Text>
+          </View>
         </Pressable>
       </View>
     </View>

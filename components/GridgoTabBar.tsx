@@ -1,5 +1,5 @@
 import type { BottomTabBarProps } from "expo-router/js-tabs";
-import { ListChecks, MessageCircle, Store, Trophy, Wallet, type LucideIcon } from "lucide-react-native";
+import { FileText, MessageSquare, Trophy, Users, Wallet, type LucideIcon } from "lucide-react-native";
 import { Platform, Pressable, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -108,28 +108,28 @@ export function tabBarPaddingBottom(insetBottom: number): number {
 }
 
 /**
- * One closed outline each, so the row reads as one set: a checklist for the
- * day's work, a speech bubble for conversations, a wallet for the shop's money,
- * a trophy for where the shop stands and a shop front for the shop itself.
+ * One closed outline each, so the row reads as one set (report 628471C9): a
+ * job ticket for the work, a speech bubble for conversations, a wallet for the
+ * shop's money, a trophy for where the shop stands and two people for the team.
  */
 const ICONS: Record<BarTabName, LucideIcon> = {
-  home: ListChecks,
-  messages: MessageCircle,
+  home: FileText,
+  messages: MessageSquare,
   money: Wallet,
   leaderboards: Trophy,
-  account: Store,
+  team: Users,
 };
 
 /**
  * The GRIDGO supplier tab bar.
  *
- * Four labelled places (three for Staff). No raised action disc — every tab is
+ * Five labelled places for an Owner, three for Staff and Managers. No raised action disc — every tab is
  * a place. Each destination owns the same share of the bar (`flex-1`), icon and
  * label centred in that share: equal gaps between marks, and the same distance
- * from the left edge to To do as from My shop to the right edge. They
+ * from the left edge to Jobs as from Team to the right edge. They
  * bottom-align so all share a baseline.
  *
- * All jobs, Schedule and Products are pages inside a place (`TAB_SECTION`):
+ * All jobs, Schedule, Products and My shop are pages inside a place (`TAB_SECTION`):
  * while one is open the bar lights its place, and tapping that place goes back
  * to it.
  *
@@ -172,7 +172,7 @@ export function GridgoTabBar({ state, navigation }: BottomTabBarProps) {
         {/*
           Drawn in the bar's own order, not the navigator's: Staff tabs are
           declared first so the Owner's can sit behind a guard, and an Owner
-          must still read To do, Messages, Money, My shop.
+          must still read Jobs, Messages, Money, Leaderboards, Team.
         */}
         {orderedRoutes(state.routes).map(({ route, index }) => {
           const tab = TABS.find((entry) => entry.name === route.name);

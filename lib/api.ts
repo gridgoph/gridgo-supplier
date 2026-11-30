@@ -34,13 +34,14 @@ import type {
   ActionActor,
   CreatedInvite,
   InviteKind,
+  InvitePreview,
   ShopMemberStatus,
   ShopRole,
   ShopSummary,
   TeamInvite,
   TeamMember,
 } from "@/lib/shopTeam";
-import { readShopRole } from "@/lib/shopTeam";
+import { readInvitePreview, readShopRole } from "@/lib/shopTeam";
 import {
   readPinPerson,
   readShopTeam,
@@ -1870,6 +1871,34 @@ export async function createShopInvite(
     body: JSON.stringify(identity ? { kind, identity } : { kind }),
   });
   return { invite: result.invite, token: result.token };
+}
+
+/**
+ * A role QR (report 628471C9): a code that joins the person who scans it
+ * with exactly this role, active at once. It lives `refreshSeconds` (60 by
+ * default); issuing one cancels the shop's open code for the same role.
+ * GRIDGO refuses a Manager code to anyone but the Owner.
+ */
+export async function createRoleQr(role: "manager" | "staff"): Promise<CreatedInvite> {
+  const result = await request<{ invite: TeamInvite; token: string; refreshSeconds?: number }>(
+    "/me/shop-team/invites",
+    { method: "POST", body: JSON.stringify({ kind: "qr", role }) },
+  );
+  const refreshSeconds = result.invite.refreshSeconds ?? result.refreshSeconds ?? null;
+  return { invite: { ...result.invite, refreshSeconds }, token: result.token };
+}
+
+/**
+ * What a scanned role QR would grant, without using it: the role and the
+ * shop's name. Null for a legacy invite, which has no fixed role.
+ */
+export async function previewShopInvite(token: string): Promise<InvitePreview | null> {
+  const result = await request<unknown>("/auth/shop-invites", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+    ignoreUnauthorized: true,
+  });
+  return readInvitePreview(result);
 }
 
 /**
