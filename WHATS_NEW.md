@@ -21,6 +21,17 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.532 (New feature)
+
+- A new Express job now opens a full-screen alert with a 60-second countdown, a sound, and Accept or Decline.
+- When a client taps I'm on my way, you see who is coming and hand over with their 6-digit pickup PIN.
+- Messages is one shared inbox for your team: who replied, who is waiting, and extras agreed in chat.
+- New Leaderboards tab for owners: see your rank among shops near you this week or month, and what makes up your score.
+- Opening a shop is one short line: set your prices, hours and payout QR. Older shops see one missing item at a time.
+- Team: add a manager or staff with a role QR, and join a shop's team from the welcome screen.
+- Money shows your weekly settlement, Jobs says when missed jobs paused your shop, and job alerts let you open for now.
+- A shop that only prints Express documents sees a nudge on Jobs to add the other things it prints.
+
 ## 1.0.507 (Fix)
 
 - Buttons dim when you tap them again, and week days and small close buttons keep their size on phones.
