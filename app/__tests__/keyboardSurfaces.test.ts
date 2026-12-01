@@ -25,7 +25,7 @@ const OPENS_A_KEYBOARD = /<(TextInput|TextField|PasswordField|NoteField|MoneyFie
  * Somewhere in this file's own tree, the keyboard is accounted for: either the
  * app's keyboard-aware scroll surface or an avoiding view.
  */
-const HANDLES_A_KEYBOARD = /<(FormScrollView|KeyboardAvoidingView|OnboardingStep|FlowScreen|ListingWizardShell|TemplateFlowShell)\b/;
+const HANDLES_A_KEYBOARD = /<(FormScrollView|KeyboardAvoidingView|OnboardingStep|FlowScreen|LineStep|ListingWizardShell|TemplateFlowShell)\b/;
 
 /**
  * The controls themselves — a text field is not a screen, and cannot know what
@@ -128,6 +128,13 @@ const CALLER_CHECKS: { component: string; users: RegExp; least: number }[] = [
   { component: "DigitBoxes", users: /<DigitBoxes\b/, least: 2 },
 ];
 
+/**
+ * Screens that draw `DigitBoxes` over their own number pad with
+ * `systemKeyboard={false}`: the phone's keyboard never opens, and the PIN
+ * hand-over must fit one phone screen with no scrolling (report 83C6494A).
+ */
+const OWN_NUMBER_PAD = ["components/express/PinHandOver.tsx"];
+
 describe("every field a shop types into sits in a keyboard-aware surface", () => {
   const files = [
     ...sourceFiles(path.join(ROOT, "app")),
@@ -164,6 +171,13 @@ describe("every field a shop types into sits in a keyboard-aware surface", () =>
         const rel = relative(file);
         if (HANDLED_BY_ITS_CALLERS.includes(rel)) continue;
         const source = fs.readFileSync(file, "utf8");
+        if (check.component === "DigitBoxes" && OWN_NUMBER_PAD.includes(rel)) {
+          expect({ file: rel, ownPad: /systemKeyboard=\{false\}/.test(source) && /<NumberPad\b/.test(source) }).toEqual({
+            file: rel,
+            ownPad: true,
+          });
+          continue;
+        }
         expect({ file: rel, handled: HANDLES_A_KEYBOARD.test(source) }).toEqual({
           file: rel,
           handled: true,

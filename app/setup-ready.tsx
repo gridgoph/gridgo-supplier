@@ -1,115 +1,95 @@
-import { router } from "expo-router";
-import { Check, Hourglass } from "lucide-react-native";
-import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
-import Animated, { ZoomIn } from "react-native-reanimated";
-import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { router, useLocalSearchParams } from "expo-router";
+import { Check, Store } from "lucide-react-native";
+import { useEffect } from "react";
+import { Text, View } from "react-native";
 
-import { FormScrollView } from "@/components/FormScrollView";
-import { HowYouEarn } from "@/components/money/HowYouEarn";
 import { PrimaryButton } from "@/components/PrimaryButton";
-import { SkeletonBlock } from "@/components/Skeleton";
-import { spacing } from "@/constants/theme";
+import { LineStep } from "@/components/onboarding/LineStep";
+import { PinMap } from "@/components/onboarding/PinMap";
 import { useReadiness } from "@/hooks/useReadiness";
-import { useReducedMotion } from "@/hooks/useReducedMotion";
 import { useThemeColors } from "@/hooks/useTheme";
-import * as api from "@/lib/api";
-import type { ShopMoneySchedule } from "@/lib/shopMoney";
-import { isShopOwner, useSession } from "@/store/session";
+import { finishChecklist, finishCopy, hoursDraftFrom, hoursSummary, LINE_STEPS, verifyNote } from "@/lib/shopOnboarding";
+import { useGuidedSignup } from "@/store/guidedSignup";
+import { useSession } from "@/store/session";
 
 /**
- * The finish line of guided sign-up (gridgo-supplier#265).
+ * Step 8: the finish (report 2EBCAAF0).
  *
- * "Ready for jobs" is said only when GRIDGO's own readiness says the shop can
- * be matched (`GET /me/supplier-readiness`, `operational.ready`). Until then
- * the same moment is still a finish — the setup is saved — and it says
- * plainly what GRIDGO is checking, rather than letting a quiet To do read as
- * a shop nobody wants.
+ * "You're live!" is said only when GRIDGO says so twice: the finish answered
+ * `live`, and the shop's own readiness (`GET /me/supplier-readiness`,
+ * `operational.ready`) agrees. With GRIDGO's release switches off — the
+ * production default — the same moment is still a finish: the setup is
+ * saved, and the screen says GRIDGO checks the shop before students see it.
  *
- * "How you earn" is GRIDGO's own schedule (`GET /settings` shopMoney); with
- * none, nothing is promised.
+ * The note under the action is the shop's own verification window and
+ * payout limit, read from GRIDGO; with no verification summary it is left out.
  */
 export default function SetupReadyScreen() {
-  const insets = useSafeAreaInsets();
   const colors = useThemeColors();
-  const reducedMotion = useReducedMotion();
+  const live = useLocalSearchParams<{ live?: string }>().live === "1";
   const user = useSession((s) => s.user);
+  const signup = useGuidedSignup((s) => s.signup);
   const { readiness } = useReadiness();
-  const [schedule, setSchedule] = useState<ShopMoneySchedule | null>(null);
-  const [scheduleRead, setScheduleRead] = useState(false);
 
   useEffect(() => {
-    let live = true;
-    void api.getShopMoneySchedule().then((next) => {
-      if (!live) return;
-      setSchedule(next);
-      setScheduleRead(true);
-    });
-    return () => {
-      live = false;
-    };
+    if (!useGuidedSignup.getState().signup) void useGuidedSignup.getState().loadShop();
   }, []);
 
-  const ready = readiness?.ready === true;
-  const owner = isShopOwner(user);
+  const onMap = live && readiness?.ready !== false;
+  const shopName = signup?.steps.shop?.shopName ?? "";
+  const copy = finishCopy(shopName, onMap);
+  const point = signup?.steps.location?.point ?? null;
+  const hours = signup?.steps.hours ? hoursSummary(hoursDraftFrom(signup.steps.hours.schedule)) : null;
+  const note = verifyNote(user?.verification);
 
   return (
-    <View className="gg-screen">
-      <FormScrollView contentClassName="gg-page gap-8 pb-8 pt-12">
-        <View className="items-center gap-4">
-          <Animated.View
-            entering={reducedMotion ? undefined : ZoomIn.duration(240)}
-            className={
-              ready
-                ? "h-24 w-24 items-center justify-center rounded-pill bg-success"
-                : "h-24 w-24 items-center justify-center rounded-pill bg-accent"
-            }
-          >
-            {ready || !readiness ? (
-              <Check size={48} color={colors.accentOn} strokeWidth={3} aria-hidden />
-            ) : (
-              <Hourglass size={40} color={colors.accentOn} strokeWidth={2} aria-hidden />
-            )}
-          </Animated.View>
-          <View className="items-center gap-2">
-            <Text className="text-center text-display text-text-primary" testID="ready-title">
-              {ready ? "Ready for jobs" : "Your shop is set up"}
+    <LineStep
+      label={copy.badge}
+      filled={LINE_STEPS}
+      final
+      title={copy.title}
+      lede={copy.lede}
+      contentClassName="gap-4 pb-4 pt-5"
+      footer={
+        <>
+          <PrimaryButton
+            label="Go to Home"
+            hint="Adto sa Home"
+            onPress={() => router.replace("/(tabs)/home")}
+            testID="go-home"
+          />
+          {note ? (
+            <Text className="text-center text-caption text-text-muted" testID="verify-note">
+              {note}
             </Text>
-            <Text className="text-center text-body-lg text-text-secondary">
-              {ready
-                ? "Jobs that fit your shop come to To do. Accept them within the hour."
-                : "GRIDGO is checking your shop and listings. Jobs start once they are approved, usually within a working day."}
-            </Text>
+          ) : null}
+        </>
+      }
+    >
+      {point ? (
+        <PinMap
+          pin={point}
+          label={shopName || "Your shop"}
+          height={190}
+          accessibilityLabel={`Map showing ${shopName || "your shop"}`}
+          testID="live-map"
+        >
+          <View className="flex-row items-center gap-2 rounded-field bg-surface px-3 py-2">
+            <Store size={14} color={colors.textSecondary} aria-hidden />
+            <Text className="min-w-0 flex-1 text-body text-text-primary">{copy.mapLine}</Text>
           </View>
-        </View>
-
-        {owner ? (
-          scheduleRead ? (
-            <View className="gap-2">
-              <HowYouEarn schedule={schedule} />
-              {schedule ? (
-                <Pressable
-                  onPress={() => router.push("/legal")}
-                  accessibilityRole="link"
-                  className="gg-touch justify-center"
-                >
-                  <Text className="text-button text-brand">How fees work</Text>
-                </Pressable>
-              ) : null}
+        </PinMap>
+      ) : null}
+      <View className="gap-3 rounded-card bg-surface-variant p-4" testID="live-checklist">
+        {finishChecklist(hours).map((item) => (
+          <View key={item} className="flex-row items-center gap-3">
+            <View className="h-6 w-6 items-center justify-center rounded-pill bg-success">
+              <Check size={14} color={colors.accentOn} strokeWidth={3} aria-hidden />
             </View>
-          ) : (
-            <SkeletonBlock className="h-32 w-full" />
-          )
-        ) : null}
-      </FormScrollView>
-      <View className="gg-page bg-canvas pt-4" style={{ paddingBottom: insets.bottom + spacing.lg }}>
-        <PrimaryButton
-          label="Go to To do"
-          hint="Adto sa To do"
-          onPress={() => router.replace("/(tabs)/home")}
-          testID="ready-go"
-        />
+            <Text className="min-w-0 flex-1 text-body-lg text-text-primary">{item}</Text>
+          </View>
+        ))}
       </View>
-    </View>
+    </LineStep>
   );
 }

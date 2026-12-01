@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { GridgoTabBar } from "@/components/GridgoTabBar";
 import { MANAGER_TABS, SECTION_TABS, STAFF_TABS, TABS, type TabName } from "@/constants/tabs";
 import { WorkerBar } from "@/components/team/WorkerBar";
+import { useShopInboxBadge } from "@/hooks/useShopInboxBadge";
 import { useThemeColors } from "@/hooks/useTheme";
 import { canRunShop, isShopOwner, useSession } from "@/store/session";
 import { useTeamSetup } from "@/store/teamSetup";
@@ -30,6 +31,8 @@ export default function TabsLayout() {
   const runsShop = useSession((s) => canRunShop(s.user));
   // "Me and staff" at sign-up: the Team screen opens once, over the new floor.
   const openTeam = useTeamSetup((s) => s.openTeam);
+  // The Messages tab's unread badge, for whoever is holding the phone.
+  useShopInboxBadge();
   useEffect(() => {
     if (owner && openTeam && useTeamSetup.getState().consume()) router.push("/team" as Href);
   }, [owner, openTeam]);
@@ -85,4 +88,5 @@ const PAGE_TITLES: Partial<Record<TabName, string>> = {
   jobs: "All jobs",
   schedule: "Schedule",
   catalogues: "Products",
+  score: "Your score",
 };

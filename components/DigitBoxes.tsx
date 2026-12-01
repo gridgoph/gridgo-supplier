@@ -1,8 +1,6 @@
 import { useRef } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 
-import { useThemeColors } from "@/hooks/useTheme";
-
 const LENGTH = 6;
 
 type Props = {
@@ -28,6 +26,8 @@ type Props = {
   length?: number;
   /** Draw a dot for each digit typed (a PIN), never the digit. */
   masked?: boolean;
+  /** A wider gap after this many boxes, so a PIN reads as "482 917". */
+  groupAfter?: number;
 };
 
 /**
@@ -50,8 +50,8 @@ export function DigitBoxes({
   testID,
   length = LENGTH,
   masked = false,
+  groupAfter,
 }: Props) {
-  const colors = useThemeColors();
   const inputRef = useRef<TextInput>(null);
   const digits = digitsOf(value, length);
   const caret = Math.min(digits.length, length - 1);
@@ -62,7 +62,7 @@ export function DigitBoxes({
         {Array.from({ length }, (_, index) => {
           const filled = Boolean(digits[index]);
           const current = editable && !invalid && index === caret && digits.length < length;
-          return (
+          const box = (
             <View
               key={index}
               className={
@@ -80,6 +80,7 @@ export function DigitBoxes({
               <Text className="text-h2 text-text-primary">{masked && digits[index] ? "•" : (digits[index] ?? "")}</Text>
             </View>
           );
+          return groupAfter && index === groupAfter ? [<View key={`gap-${index}`} className="w-2" />, box] : box;
         })}
       </View>
 
@@ -104,7 +105,7 @@ export function DigitBoxes({
         accessibilityLabel={accessibilityLabel}
         editable={editable}
         showSoftInputOnFocus={systemKeyboard}
-        style={[styles.hiddenInput, { color: colors.textPrimary }]}
+        style={styles.hiddenInput}
       />
     </Pressable>
   );
@@ -118,6 +119,8 @@ const styles = StyleSheet.create({
   hiddenInput: {
     ...StyleSheet.absoluteFill,
     opacity: 0.02,
+    // The boxes draw the digits; the field's own text would ghost through on web.
+    color: "transparent",
     fontSize: 16,
   },
 });

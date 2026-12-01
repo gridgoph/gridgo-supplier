@@ -48,23 +48,30 @@ function masthead(file: string): string {
  */
 describe("the four places and the one inbox", () => {
   /** gridgo-supplier#269: the same four on phone and web, in plain words. */
-  it("gives the bar to To do, Messages, Money and My shop", () => {
+  /** Report 628471C9: the Owner's bar is Jobs · Messages · Money · Leaderboards · Team. */
+  it("gives the bar to Jobs, Messages, Money, Leaderboards and Team", () => {
     expect(TABS.map((tab) => [tab.name, tab.label])).toEqual([
-      ["home", "To do"],
+      ["home", "Jobs"],
       ["messages", "Messages"],
       ["money", "Money"],
-      ["account", "My shop"],
+      // The Owner's (report 862A3564); guarded out for Staff.
+      ["leaderboards", "Leaderboards"],
+      ["team", "Team"],
     ]);
   });
 
   /** Moved, not deleted: every older page is still a tab route inside a place. */
-  it("keeps All jobs, Schedule and Products as pages inside a place", () => {
-    expect([...SECTION_TABS]).toEqual(["jobs", "schedule", "catalogues"]);
+  it("keeps All jobs, Schedule, Products and My shop as pages inside a place", () => {
+    expect([...SECTION_TABS]).toEqual(["account", "jobs", "schedule", "catalogues", "score"]);
     expect(TAB_SECTION.jobs).toBe("home");
     expect(TAB_SECTION.schedule).toBe("home");
-    expect(TAB_SECTION.catalogues).toBe("account");
-    for (const page of SECTION_TABS) {
-      expect(masthead(`app/(tabs)/${page}.tsx`)).toContain("back={{");
+    expect(TAB_SECTION.account).toBe("team");
+    expect(TAB_SECTION.catalogues).toBe("team");
+    expect(TAB_SECTION.score).toBe("leaderboards");
+    // "Your score" draws the report's arrow beside its title (862A3564, 6.1).
+    expect(source("app/(tabs)/score.tsx")).toContain('accessibilityLabel="Back to Leaderboard"');
+    for (const page of SECTION_TABS.filter((name) => name !== "score")) {
+      expect(masthead(`app/(tabs)/${page}.tsx`)).toMatch(/back=\{(\{|TEAM_BACK\})/);
     }
   });
 
@@ -118,10 +125,15 @@ describe("the four places and the one inbox", () => {
     expect(source("app/alerts.tsx")).not.toContain("AlertsBell");
   });
 
-  /** The unread mark belongs to the bell now, and to nothing else. */
-  it("counts unread on the bell alone", () => {
+  /**
+   * The alerts' unread mark belongs to the bell, and to nothing else. The bar's
+   * one number is the shared inbox's unread client messages on Messages
+   * (report 2F969819, screen S4), never an alert count.
+   */
+  it("counts unread alerts on the bell alone", () => {
     expect(source("components/AlertsBell.tsx")).toContain("unreadCount");
-    expect(source("components/GridgoTabBar.tsx")).not.toContain("unreadCount");
+    expect(source("components/GridgoTabBar.tsx")).not.toContain("useAlertsStore");
+    expect(source("components/GridgoTabBar.tsx")).toContain("useShopInboxStore");
     // Messages marks its own unread conversations; that is its job, not an alert count.
     for (const file of TAB_SCREENS.filter((file) => !file.endsWith("messages.tsx"))) {
       expect({ file, counts: source(file).includes("unreadCount") }).toEqual({
@@ -135,7 +147,8 @@ describe("the four places and the one inbox", () => {
   it("draws one glyph per place and no bell in the bar", () => {
     const bar = source("components/GridgoTabBar.tsx");
 
-    expect(bar).toContain("home: ListChecks");
+    expect(bar).toContain("home: FileText");
+    expect(bar).toContain("team: Users");
     expect(bar).toContain("money: Wallet");
     expect(bar).not.toContain("Bell");
   });

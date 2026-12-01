@@ -13,6 +13,7 @@ import {
 } from "@/components/GridgoTabBar";
 import { TABS } from "@/constants/tabs";
 import { useAlertsStore } from "@/store/alerts";
+import { useShopInboxStore } from "@/store/shopInbox";
 
 const navigate = jest.fn();
 const emit = jest.fn(() => ({ defaultPrevented: false }));
@@ -97,7 +98,7 @@ describe("GridgoTabBar", () => {
   it("paints the open mark in the same off-white the rider bar uses, not yellow", async () => {
     await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
 
-    const openLabel = screen.getByText("To do");
+    const openLabel = screen.getByText("Jobs");
     const restLabel = screen.getByText("Messages");
     expect(String(openLabel.props.className ?? "")).toContain("text-text-primary");
     expect(String(openLabel.props.className ?? "")).toContain("font-medium");
@@ -109,33 +110,33 @@ describe("GridgoTabBar", () => {
   it("navigates to a tab that is not open", async () => {
     await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
 
-    fireEvent.press(screen.getByRole("tab", { name: "My shop" }));
+    fireEvent.press(screen.getByRole("tab", { name: "Team" }));
 
-    expect(navigate).toHaveBeenCalledWith("account");
+    expect(navigate).toHaveBeenCalledWith("team");
   });
 
   it("stays put when the open tab is pressed again", async () => {
     await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
 
-    fireEvent.press(screen.getByRole("tab", { name: "To do" }));
+    fireEvent.press(screen.getByRole("tab", { name: "Jobs" }));
 
     expect(navigate).not.toHaveBeenCalled();
   });
 
-  /** All jobs is a page inside To do: the bar lights To do, and To do goes back to it. */
+  /** All jobs is a page inside Jobs: the bar lights Jobs, and Jobs goes back to it. */
   it("lights the place a page belongs to, and returns to it", async () => {
     const props = {
       state: {
-        index: 4,
+        index: TABS.length,
         routes: [...TABS.map((tab) => ({ key: `${tab.name}-key`, name: tab.name })), { key: "jobs-key", name: "jobs" }],
       },
       navigation: { emit, navigate },
     } as unknown as BottomTabBarProps;
     await renderInSafeArea(<GridgoTabBar {...props} />);
 
-    expect(screen.getByRole("tab", { name: "To do", selected: true })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Jobs", selected: true })).toBeTruthy();
     expect(screen.queryByText("All jobs")).toBeNull();
-    fireEvent.press(screen.getByRole("tab", { name: "To do" }));
+    fireEvent.press(screen.getByRole("tab", { name: "Jobs" }));
     expect(navigate).toHaveBeenCalledWith("home");
   });
 
@@ -154,8 +155,9 @@ describe("GridgoTabBar", () => {
    * with them. A bar that carries a number on one column is a bar a shop reads
    * for numbers; these five are places.
    */
-  it("counts nothing, whatever is unread", async () => {
+  it("counts no alerts, whatever is unread", async () => {
     useAlertsStore.setState({ unreadCount: 12 });
+    useShopInboxStore.setState({ unreadCount: 0 });
 
     await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
 
@@ -166,10 +168,23 @@ describe("GridgoTabBar", () => {
     }
   });
 
+  /** Report 2F969819 screen S4: clients waiting on a reply, on Messages alone. */
+  it("badges Messages with the shared inbox's unread client messages", async () => {
+    useAlertsStore.setState({ unreadCount: 0 });
+    useShopInboxStore.setState({ unreadCount: 3 });
+
+    await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
+
+    expect(screen.getByTestId("tab-badge-messages", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByText("3", { includeHiddenElements: true })).toBeTruthy();
+    expect(screen.getByRole("tab", { name: "Messages, 3 unread" })).toBeTruthy();
+    useShopInboxStore.setState({ unreadCount: 0 });
+  });
+
   it("lets a column grow rather than clipping a label under dynamic type", async () => {
     await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
 
-    const tab = screen.getByRole("tab", { name: "My shop" });
+    const tab = screen.getByRole("tab", { name: "Team" });
     const className = String(tab.props.className ?? "");
     expect(className).toContain("justify-end");
     expect(className).not.toContain("h-13");
@@ -283,7 +298,7 @@ describe("GridgoTabBar", () => {
   it("allows modest dynamic type growth on tab labels", async () => {
     await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
 
-    const homeLabel = screen.getByText("To do");
+    const homeLabel = screen.getByText("Jobs");
     // Constrained bar, not a hard lockout of accessibility text.
     expect(homeLabel.props.maxFontSizeMultiplier).toBe(1.4);
     expect(homeLabel.props.maxFontSizeMultiplier).toBeGreaterThan(1);
@@ -291,7 +306,7 @@ describe("GridgoTabBar", () => {
 
   /**
    * Five equal columns, so Home's distance from the left edge is Account's
-   * from the right — even though "My shop" is a longer word than "To do".
+   * from the right — even though "Team" is a longer word than "Jobs".
    * Side safe-area is applied equally; it is zero on a typical phone.
    */
   describe("icon gutters", () => {
@@ -323,12 +338,12 @@ describe("GridgoTabBar", () => {
     it("centres each mark in an equal column, so a long label does not steal the edge", async () => {
       await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
 
-      const home = screen.getByRole("tab", { name: "To do" });
-      const catalogues = screen.getByRole("tab", { name: "My shop" });
+      const home = screen.getByRole("tab", { name: "Jobs" });
+      const catalogues = screen.getByRole("tab", { name: "Team" });
       expect(String(home.props.className ?? "")).toContain("flex-1");
       expect(String(catalogues.props.className ?? "")).toContain("flex-1");
       expect(String(home.props.className ?? "")).toContain("items-center");
-      expect(String(screen.getByText("My shop").props.className ?? "")).toContain("text-center");
+      expect(String(screen.getByText("Team").props.className ?? "")).toContain("text-center");
     });
   });
 

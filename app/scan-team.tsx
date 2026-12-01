@@ -1,66 +1,91 @@
+import { useAuth } from "@clerk/expo";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { router } from "expo-router";
-import { X } from "lucide-react-native";
+import { ArrowLeft } from "lucide-react-native";
 import { useRef, useState } from "react";
-import { Linking, Pressable, Text, View } from "react-native";
+import { Linking, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Pressable } from "@/components/Pressable";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { colors } from "@/constants/theme";
-import { useThemeColors } from "@/hooks/useTheme";
 import { tokenFromLink } from "@/lib/shopTeam";
+import { openTeamCode } from "@/lib/teamJoinFlow";
 import { useTeamJoin } from "@/store/teamJoin";
 
+/** The scanner is always dark: it is a camera, in either theme. */
+const DARK = colors.dark;
+
 /**
- * Scan the Owner's team QR.
+ * Join a shop's team, step 2 of 3 (report 628471C9): point the camera at the
+ * QR on the owner's phone.
  *
- * The camera asks for permission here and nowhere else, on the tap that
- * brought the person to this screen. The first readable team link closes the
- * camera and hands its token to the join screen; anything else is ignored
- * with one line, so a menu QR on the counter does not end the scan.
+ * The first readable team code closes the camera: a role QR is previewed and
+ * the profile step opens; anything else is ignored with one line, so a menu QR
+ * on the counter does not end the scan. A refused code says so here, and the
+ * camera keeps looking for the owner's next one.
  */
 export default function ScanTeamScreen() {
   const insets = useSafeAreaInsets();
-  const theme = useThemeColors();
+  const { isSignedIn } = useAuth();
   const [permission, requestPermission] = useCameraPermissions();
-  const [notTeam, setNotTeam] = useState(false);
-  const done = useRef(false);
+  const [line, setLine] = useState<string | null>(null);
+  const working = useRef(false);
+  const refused = useRef<string | null>(null);
 
-  function onScanned(data: string) {
-    if (done.current) return;
+  async function onScanned(data: string) {
+    if (working.current) return;
     const token = tokenFromLink(data);
     if (!token) {
-      setNotTeam(true);
+      setLine("That is not a GRIDGO team QR.");
       return;
     }
-    done.current = true;
-    useTeamJoin.getState().holdToken(token);
-    router.back();
+    if (token === refused.current) return;
+    working.current = true;
+    if (!isSignedIn) {
+      // Held for after sign-in; step 1 asks for the login first.
+      useTeamJoin.getState().holdToken(token);
+      router.replace("/join-team");
+      return;
+    }
+    setLine("Checking the code…");
+    const found = await openTeamCode(token);
+    if (found.kind === "refused") {
+      refused.current = token;
+      setLine(found.problem);
+      working.current = false;
+    } else if (found.kind === "legacy") {
+      // An older invite: step 1 asks the person to confirm it with Join.
+      router.back();
+    }
   }
 
-  const close = (
+  const back = (
     <Pressable
       onPress={() => router.back()}
       accessibilityRole="button"
-      accessibilityLabel="Close the camera"
-      className="gg-touch h-11 w-11 items-center justify-center rounded-pill bg-surface"
+      accessibilityLabel="Back"
+      className="gg-touch h-11 w-11 items-center justify-center"
     >
-      <X size={22} color={theme.textPrimary} aria-hidden />
+      <ArrowLeft size={24} color={DARK.textPrimary} aria-hidden />
     </Pressable>
   );
 
   if (!permission?.granted) {
     const blocked = permission != null && !permission.canAskAgain;
     return (
-      <View className="gg-screen gg-page" style={{ paddingTop: insets.top + 8 }}>
-        <View className="flex-row justify-end">{close}</View>
+      <View className="flex-1 px-4" style={{ backgroundColor: DARK.canvas, paddingTop: insets.top + 8 }}>
+        {back}
         <View className="flex-1 justify-center gap-4">
-          <Text className="text-h2 text-text-primary">Scan the owner&apos;s QR</Text>
-          <Text className="text-body-lg text-text-secondary">
+          <Text className="text-h2" style={{ color: DARK.textPrimary }}>
+            Point at the QR on the owner&apos;s phone
+          </Text>
+          <Text className="text-body-lg" style={{ color: DARK.textSecondary }}>
             {blocked ? "Camera is off for GRIDGO. Turn it on in Settings." : "GRIDGO needs the camera for this."}
           </Text>
           <PrimaryButton
-            label={blocked ? "Open Settings" : "Turn on camera"}
+            label={blocked ? "Open Settings" : "Allow camera"}
+            hint={blocked ? undefined : "Tugoti ang camera"}
             onPress={() => void (blocked ? Linking.openSettings() : requestPermission())}
           />
         </View>
@@ -69,53 +94,53 @@ export default function ScanTeamScreen() {
   }
 
   return (
-    <View className="flex-1" style={{ backgroundColor: colors.dark.canvas }}>
+    <View className="flex-1" style={{ backgroundColor: DARK.canvas }}>
       <CameraView
         style={{ flex: 1 }}
         facing="back"
         barcodeScannerSettings={{ barcodeTypes: ["qr"] }}
-        onBarcodeScanned={({ data }) => onScanned(data)}
+        onBarcodeScanned={({ data }) => void onScanned(data)}
       />
-      {/* The target: where to hold the code. Corners only, so the code shows through. */}
-      <View pointerEvents="none" className="absolute inset-0 items-center justify-center">
+      {/* A dark wash, so the words read over any scene the camera sees. */}
+      <View pointerEvents="none" className="absolute inset-0" style={{ backgroundColor: DARK.scrim }} />
+      <View pointerEvents="none" className="absolute inset-0 items-center justify-center gap-10 px-6">
+        {/* The target: where to hold the code. Corners only, so the code shows through. */}
         <View style={{ width: 240, height: 240 }}>
           {CORNERS.map((corner) => (
             <View
               key={corner.key}
-              style={{
-                position: "absolute",
-                width: 36,
-                height: 36,
-                borderColor: colors.dark.actionYellow,
-                ...corner.style,
-              }}
+              style={{ position: "absolute", width: 48, height: 48, borderColor: DARK.actionYellow, ...corner.style }}
             />
           ))}
         </View>
-      </View>
-      <View
-        className="absolute left-0 right-0 flex-row justify-end px-4"
-        style={{ top: insets.top + 8 }}
-      >
-        {close}
-      </View>
-      <View
-        className="absolute left-0 right-0 items-center px-4"
-        style={{ bottom: insets.bottom + 32 }}
-      >
-        <View className="rounded-pill bg-surface px-4 py-2">
-          <Text className="text-body font-medium text-text-primary">
-            {notTeam ? "That is not a team QR" : "Point at the owner's QR"}
+        <View className="items-center gap-1">
+          <Text className="text-center text-h3" style={{ color: DARK.textPrimary }}>
+            Point at the QR on the owner&apos;s phone
+          </Text>
+          <Text className="text-center text-body-lg italic" style={{ color: DARK.textSecondary }}>
+            Itutok sa QR sa telepono sa tag-iya
           </Text>
         </View>
+      </View>
+      <View className="absolute left-0 right-0 px-2" style={{ top: insets.top + 8 }}>
+        {back}
+      </View>
+      <View className="absolute left-0 right-0 items-center px-6" style={{ bottom: insets.bottom + 24 }}>
+        <Text
+          className="text-center text-body-lg"
+          style={{ color: line ? DARK.textPrimary : DARK.textSecondary }}
+          accessibilityLiveRegion="polite"
+        >
+          {line ?? "Code not working? Ask the owner to show a new one."}
+        </Text>
       </View>
     </View>
   );
 }
 
 const CORNERS = [
-  { key: "tl", style: { top: 0, left: 0, borderTopWidth: 4, borderLeftWidth: 4, borderTopLeftRadius: 12 } },
-  { key: "tr", style: { top: 0, right: 0, borderTopWidth: 4, borderRightWidth: 4, borderTopRightRadius: 12 } },
-  { key: "bl", style: { bottom: 0, left: 0, borderBottomWidth: 4, borderLeftWidth: 4, borderBottomLeftRadius: 12 } },
-  { key: "br", style: { bottom: 0, right: 0, borderBottomWidth: 4, borderRightWidth: 4, borderBottomRightRadius: 12 } },
+  { key: "tl", style: { top: 0, left: 0, borderTopWidth: 5, borderLeftWidth: 5, borderTopLeftRadius: 16 } },
+  { key: "tr", style: { top: 0, right: 0, borderTopWidth: 5, borderRightWidth: 5, borderTopRightRadius: 16 } },
+  { key: "bl", style: { bottom: 0, left: 0, borderBottomWidth: 5, borderLeftWidth: 5, borderBottomLeftRadius: 16 } },
+  { key: "br", style: { bottom: 0, right: 0, borderBottomWidth: 5, borderRightWidth: 5, borderBottomRightRadius: 16 } },
 ] as const;

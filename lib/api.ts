@@ -16,6 +16,8 @@ import {
   type ClientChatThread,
   type ReportReason,
 } from "@/lib/clientChat";
+import { shopExtrasOf, type ShopExtraInput, type ShopExtras } from "@/lib/expressExtras";
+import { parseShopInbox, type ShopInbox, type ShopInboxFilter } from "@/lib/shopInbox";
 import { parseRiderApproach, type RiderApproach } from "@/lib/riderApproach";
 import { pushTokenProvider, type DevicePlatform, type PushTokenProvider } from "@/lib/push";
 import { installChannel } from "@/lib/buildDistribution";
@@ -27,17 +29,20 @@ import {
   type ShopMoneyRead,
   type ShopMoneySchedule,
 } from "@/lib/shopMoney";
+import { readShopMoneyRules, type ShopMoneyRules } from "@/lib/weeklySettlement";
+import { readShopLeaderboard, type LeaderboardPeriod, type ShopLeaderboard } from "@/lib/leaderboard";
 import type {
   ActionActor,
   CreatedInvite,
   InviteKind,
+  InvitePreview,
   ShopMemberStatus,
   ShopRole,
   ShopSummary,
   TeamInvite,
   TeamMember,
 } from "@/lib/shopTeam";
-import { readShopRole } from "@/lib/shopTeam";
+import { readInvitePreview, readShopRole } from "@/lib/shopTeam";
 import {
   readPinPerson,
   readShopTeam,
@@ -419,6 +424,12 @@ export type Order = {
   orderType?: string;
   expressOrder?: unknown;
   /**
+   * GRIDGO's live tracker (gridgo-api `docs/ORDER_TRACKING_API.md`): steps,
+   * who on the team took them, and the printing count. Read only through
+   * `lib/tracker.ts`.
+   */
+  tracker?: unknown;
+  /**
    * A group Express order (gridgo-api `docs/GROUP_EXPRESS_API.md`):
    * `{ id, memberCount, hostName }`. Read only through `lib/expressOrder.ts`.
    */
@@ -571,6 +582,8 @@ export type Order = {
    * keeps one. Read only through `pickupChatOf` in `lib/pickupChat.ts`.
    */
   pickupChat?: unknown;
+  /** GRIDGO's order number ("EX-1042"), where it sends one. */
+  orderNumber?: string;
   /**
    * The conversation with the client through GRIDGO, once the shop accepts.
    * Read only through `clientChatOf` in `lib/clientChat.ts`.
@@ -604,6 +617,11 @@ export type ShopAcceptance = {
   assignedAt: string;
   deadlineAt: string;
   workingMinutes: number;
+  /**
+   * Accept-first Express (gridgo-api `docs/EXPRESS_API.md`): the window in
+   * plain seconds, 60, with no working minutes. Absent everywhere else.
+   */
+  windowSeconds?: number;
   status: "pending" | "accepted" | ShopFailureKind;
   acceptedAt?: string | null;
 };
@@ -708,6 +726,8 @@ export type Settings = {
   sampleBatchHoldDays?: number;
   /** Daily payout schedule and launch bonus. Read with `readShopMoneySchedule`. */
   shopMoney?: unknown;
+  /** The payment gateway's name under "Pay by QR Ph". Absent from an older API. */
+  paymentGatewayDisplayName?: unknown;
 };
 
 /** Stored file metadata. `fileId` is the only durable identity a client keeps. */
@@ -738,7 +758,9 @@ export type StoredFile = {
     /** A price list (photo, PDF or voice note) for "Let GRIDGO set it up". Private to the shop and the GRIDGO team. */
     | "product_setup"
     /** The shop's logo or cover, attached to a shop media slot. */
-    | "supplier_shop_image";
+    | "supplier_shop_image"
+    /** The shop's receipt for paying GRIDGO its weekly settlement. Private to the owner and GRIDGO. */
+    | "shop_payment_receipt";
   originalFilename: string;
   declaredContentType: string;
   detectedContentType: string;
@@ -1343,7 +1365,7 @@ export async function getGuidedSignup(): Promise<unknown> {
 /** Save one step. A stale version is `409 supplier_signup_stale`. */
 export async function saveGuidedSignupStep(
   expectedVersion: number,
-  step: "eligibility" | "shop" | "location" | "prints",
+  step: "eligibility" | "shop" | "location" | "pickup" | "prints" | "hours",
   value: Record<string, unknown>,
 ): Promise<unknown> {
   return request<unknown>("/auth/clerk/supplier-signup", {
@@ -1356,6 +1378,18 @@ export async function saveGuidedSignupStep(
 /** After enrollment: saved steps, `nextStep` and the payout hold, for Owner or Manager. */
 export async function getMySupplierSignup(): Promise<unknown> {
   return request<unknown>("/me/supplier-signup");
+}
+
+/**
+ * `POST /me/supplier-signup/finish` (gridgo-api `docs/SHOP_ONBOARDING_API.md`):
+ * the Owner's last step. `live` is false while GRIDGO's release switches are
+ * off; the setup is saved either way. Read through `finishShopSignup` in `lib/guidedSignup.ts`.
+ */
+export async function finishSupplierSignup(expectedVersion: number): Promise<unknown> {
+  return request<unknown>("/me/supplier-signup/finish", {
+    method: "POST",
+    body: JSON.stringify({ expectedVersion }),
+  });
 }
 
 /** Attach a stored `supplier_shop_image` as the shop's logo. */
@@ -1845,6 +1879,34 @@ export async function createShopInvite(
 }
 
 /**
+ * A role QR (report 628471C9): a code that joins the person who scans it
+ * with exactly this role, active at once. It lives `refreshSeconds` (60 by
+ * default); issuing one cancels the shop's open code for the same role.
+ * GRIDGO refuses a Manager code to anyone but the Owner.
+ */
+export async function createRoleQr(role: "manager" | "staff"): Promise<CreatedInvite> {
+  const result = await request<{ invite: TeamInvite; token: string; refreshSeconds?: number }>(
+    "/me/shop-team/invites",
+    { method: "POST", body: JSON.stringify({ kind: "qr", role }) },
+  );
+  const refreshSeconds = result.invite.refreshSeconds ?? result.refreshSeconds ?? null;
+  return { invite: { ...result.invite, refreshSeconds }, token: result.token };
+}
+
+/**
+ * What a scanned role QR would grant, without using it: the role and the
+ * shop's name. Null for a legacy invite, which has no fixed role.
+ */
+export async function previewShopInvite(token: string): Promise<InvitePreview | null> {
+  const result = await request<unknown>("/auth/shop-invites", {
+    method: "POST",
+    body: JSON.stringify({ token }),
+    ignoreUnauthorized: true,
+  });
+  return readInvitePreview(result);
+}
+
+/**
  * New code: GRIDGO revokes this open invite and issues its replacement in one
  * step (same kind and recipient, a fresh 24 hours). The old link and QR stop
  * working the moment this succeeds; nothing changes if it fails.
@@ -2005,6 +2067,35 @@ export async function enterCounterCode(orderId: string, code: string): Promise<v
 }
 
 /**
+ * Hand over an on-my-way pickup with the client's 6-digit PIN (gridgo-api
+ * `docs/EXPRESS_API.md`, "On my way and pickup PIN"). Same route as the
+ * counter code; `cashReceived` says the cash to collect was taken, and is sent
+ * only when GRIDGO named an amount. A wrong PIN hands nothing over; every
+ * refusal is read through `pinOutcome` in `lib/expressOrder.ts`.
+ */
+export async function handOverWithPin(orderId: string, code: string, cashReceived: boolean): Promise<void> {
+  await request(`/orders/${orderId}/express/pickup`, {
+    method: "POST",
+    body: JSON.stringify(cashReceived ? { code, cashReceived: true } : { code }),
+  });
+}
+
+/**
+ * "60 of 100" while a job is on the press (gridgo-api
+ * `docs/ORDER_TRACKING_API.md`, "Printing progress"). The client sees it on
+ * their tracker; it never pushes.
+ */
+export async function reportProductionProgress(
+  orderId: string,
+  progress: { done: number; total: number; unit?: "pages" | "copies" | "pieces" },
+): Promise<void> {
+  await request(`/orders/${orderId}/production-progress`, {
+    method: "POST",
+    body: JSON.stringify(progress),
+  });
+}
+
+/**
  * Give back a job the shop already accepted, at any stage before the rider
  * collects it. The reason is required and goes on the shop's record, with the
  * picked option as `reasonCode`.
@@ -2094,6 +2185,46 @@ export async function getShopMoneySchedule(): Promise<ShopMoneySchedule | null> 
 }
 
 /**
+ * The weekly settlement rules and the payment gateway's name (`GET /settings`,
+ * gridgo-api `docs/SHOP_WEEKLY_SETTLEMENT_API.md`). Null rules on an API
+ * without weekly settlement, so Money stays the daily statement. Quiet, like
+ * `getShopMoneySchedule`.
+ */
+export async function getShopMoneySettings(): Promise<{
+  schedule: ShopMoneySchedule | null;
+  rules: ShopMoneyRules | null;
+  gatewayName: string | null;
+}> {
+  try {
+    const result = await request<{ settings?: Settings }>("/settings", { ignoreUnauthorized: true });
+    const name = result.settings?.paymentGatewayDisplayName;
+    return {
+      schedule: readShopMoneySchedule(result.settings?.shopMoney),
+      rules: readShopMoneyRules(result.settings?.shopMoney),
+      gatewayName: typeof name === "string" && name.trim() ? name.trim() : null,
+    };
+  } catch {
+    return { schedule: null, rules: null, gatewayName: null };
+  }
+}
+
+/**
+ * Send the receipt for a weekly settlement request. The picture is uploaded
+ * first as `shop_payment_receipt`; `reference` is the transfer's own reference
+ * from the shop's banking app. Sending it does not reopen a paused shop —
+ * GRIDGO's check does.
+ */
+export async function submitShopPaymentReceipt(
+  requestId: string,
+  body: { amountMinor: number; reference: string; receiptFileId: string },
+): Promise<unknown> {
+  return request<unknown>(`/me/shop-money/payments/${encodeURIComponent(requestId)}/receipt`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+}
+
+/**
  * The Owner's balances with GRIDGO (gridgo-api `docs/SHOP_MONEY_API.md`).
  * Null when GRIDGO has no such route yet (404/405) or refuses it (403, Staff),
  * so Money draws what it did before.
@@ -2102,6 +2233,21 @@ export async function getShopMoney(period: MoneyPeriod): Promise<ShopMoneyRead |
   try {
     const body = await request<unknown>(`/me/shop-money?period=${period}`);
     return readShopMoney(body);
+  } catch (error) {
+    if (error instanceof ApiError && [403, 404, 405].includes(error.status)) return null;
+    throw error;
+  }
+}
+
+/**
+ * The Owner's local leaderboard (`lib/leaderboard.ts`, gridgo-api
+ * `docs/SHOP_LEADERBOARDS_API.md`). Null when GRIDGO refuses (Staff, a
+ * Manager) or does not have the route yet.
+ */
+export async function getShopLeaderboard(period: LeaderboardPeriod): Promise<ShopLeaderboard | null> {
+  try {
+    const body = await request<unknown>(`/me/shop-leaderboard?period=${period}`);
+    return readShopLeaderboard(body);
   } catch (error) {
     if (error instanceof ApiError && [403, 404, 405].includes(error.status)) return null;
     throw error;
@@ -3055,7 +3201,7 @@ export type PayoutAccount = {
   payoutStatus?: unknown;
 };
 
-export type PayoutHolder = "mine" | "family" | "friend" | "staff";
+export type PayoutHolder = "mine" | "family" | "business" | "friend" | "staff";
 
 /**
  * What one save may change. `qrFileId` binds a stored `supplier_payout_qr`
@@ -3224,6 +3370,52 @@ export async function sendClientChatMessage(
     { method: "POST", body: JSON.stringify({ body, attachmentFileIds }) },
   );
   return { chat: parseClientChatThread(result.chat), message: parseClientChatMessage(result.message) };
+}
+
+/** One of GRIDGO's one-tap replies (`chat.quickReplies`), sent as an ordinary message. */
+export async function sendClientChatQuickReply(
+  orderId: string,
+  code: string,
+): Promise<{ chat: ClientChatThread | null; message: ClientChatMessage | null }> {
+  const result = await request<{ chat?: unknown; message?: unknown }>(
+    `/orders/${encodeURIComponent(orderId)}/client-shop-chat/messages`,
+    { method: "POST", body: JSON.stringify({ quickMessage: { code } }) },
+  );
+  return { chat: parseClientChatThread(result.chat), message: parseClientChatMessage(result.message) };
+}
+
+/**
+ * "Joan is typing…" for everyone else in an Express chat. `true` holds it for
+ * eight seconds, so a writer renews it; `false` takes it down at once.
+ */
+export async function setClientChatTyping(orderId: string, typing: boolean): Promise<void> {
+  await request<{ ok?: boolean }>(`/orders/${encodeURIComponent(orderId)}/client-shop-chat/typing`, {
+    method: "POST",
+    body: JSON.stringify({ typing }),
+  });
+}
+
+/** The shop's shared Express inbox (`lib/shopInbox.ts`). Reading it marks nothing read. */
+export async function getShopChats(filter: ShopInboxFilter = "all", offset = 0): Promise<ShopInbox> {
+  const query = new URLSearchParams({ filter, limit: "100" });
+  if (offset) query.set("offset", String(offset));
+  return parseShopInbox(await request<unknown>(`/me/shop-chats?${query.toString()}`));
+}
+
+/**
+ * Replace the extras agreed in chat on a new Express job (`lib/expressExtras.ts`).
+ * `expectedVersion` is the version last read; an empty list removes them all.
+ */
+export async function setExpressExtras(
+  orderId: string,
+  expectedVersion: number,
+  items: ShopExtraInput[],
+): Promise<ShopExtras | null> {
+  const result = await request<{ shopExtras?: unknown }>(`/orders/${encodeURIComponent(orderId)}/express/extras`, {
+    method: "PATCH",
+    body: JSON.stringify({ expectedVersion, items }),
+  });
+  return shopExtrasOf({ expressOrder: { shopExtras: result.shopExtras } });
 }
 
 /** One report per message per shop; sending it again keeps the first reason. */

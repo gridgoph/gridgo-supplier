@@ -1,7 +1,7 @@
 import type { MilestoneCode, Order, PayoutPlanVersion } from "@/lib/api";
 import type { StatusIconName, StatusTone } from "@/components/StatusChip";
 import { acceptWindow } from "@/lib/acceptWindow";
-import { awaitsCounterCode, isExpressDocumentOrder } from "@/lib/expressOrder";
+import { awaitsCounterCode, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
 import { CURRENT_PAYOUT_PLAN, milestoneDefinition, nextShopProof } from "@/lib/milestones";
 import { counterCheck, presentCheckCodes } from "@/lib/pickupCheck";
 import { needsPackingPhoto } from "@/lib/packingPhoto";
@@ -341,10 +341,12 @@ export function actionsForJob(order: JobActionOrder, now: Date = new Date()): Su
       if (awaitsCounterCode(order)) {
         return demote(proofStep, {
           kind: "enter_counter_code",
-          label: "Enter pickup code",
+          label: usesPickupPin(order) ? "Hand over" : "Enter pickup code",
           targetState: null,
           primary: true,
-          consequence: "Ask the client for their 6-digit code.",
+          consequence: usesPickupPin(order)
+            ? "Ask for the 6-digit pickup PIN."
+            : "Ask the client for their 6-digit code.",
           resultLabel: "Handed over",
         });
       }
@@ -420,7 +422,9 @@ function readyStep(order: JobActionOrder): SupplierAction {
     return {
       ...step,
       label: "Ready for the client",
-      consequence: "The client gets a pickup code. Enter it when they collect.",
+      consequence: usesPickupPin(order)
+        ? "The client is told it is ready. Ask for their 6-digit pickup PIN when they come."
+        : "The client gets a pickup code. Enter it when they collect.",
       resultLabel: "Ready for the client",
     };
   }

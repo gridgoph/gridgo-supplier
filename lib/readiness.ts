@@ -54,6 +54,12 @@ export type Readiness = {
     missing: ReadinessStep[];
     services: ServiceSetup[];
   };
+  /**
+   * The one next thing an older shop is missing to show up on the map, and
+   * how many remain (gridgo-api `docs/SHOP_ONBOARDING_API.md`). Null from a
+   * GRIDGO that does not send it.
+   */
+  onboarding?: { nextMissing: ReadinessStep | null; remainingCount: number } | null;
 };
 
 /** Gates that belong to the shop, repeated inside every listing's `missing`. */
@@ -152,6 +158,15 @@ export function normalizeReadiness(body: unknown): Readiness | null {
       missing: setupMissing,
       services,
     },
+    onboarding: isRecord(body.onboarding)
+      ? {
+          nextMissing: normalizeStep(body.onboarding.nextMissing),
+          remainingCount:
+            typeof body.onboarding.remainingCount === "number" && body.onboarding.remainingCount >= 0
+              ? body.onboarding.remainingCount
+              : 0,
+        }
+      : null,
   };
 }
 

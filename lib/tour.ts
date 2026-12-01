@@ -70,7 +70,7 @@ export const TOUR_STEPS: readonly TourStep[] = [
     id: "schedule.catalogueTab",
     screen: "schedule",
     title: "Now, your products",
-    body: "Clients order from the products on your board. Tap My shop, then Products.",
+    body: "Clients order from the products on your board. Tap Team, then My shop, then Products.",
   },
   {
     id: "catalogue.add",
@@ -105,7 +105,7 @@ export const TOUR_LENGTH = TOUR_STEPS.length;
  * every tab screen, so it asks here rather than each screen wrapping it.
  */
 export const TAB_TOUR_STEPS = {
-  account: "schedule.catalogueTab",
+  team: "schedule.catalogueTab",
 } as const satisfies Partial<Record<string, TourStepId>>;
 
 /**

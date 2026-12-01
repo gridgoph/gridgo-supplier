@@ -9,7 +9,9 @@ import { accountHold } from "@/lib/accountHold";
 import * as api from "@/lib/api";
 import { CHAT_LIST_ROUTE } from "@/lib/chatThreads";
 import { getNotificationsNative as notifications } from "@/lib/expoNotifications";
+import { EXPRESS_OFFER_TYPE } from "@/lib/expressAlert";
 import { playProductionNudgeSting } from "@/lib/nudgeSound";
+import { useExpressAlert } from "@/store/expressAlert";
 import { PLAY_OPTIN_PUSH_TYPE } from "@/lib/playOptIn";
 import { TESTER_REMINDER_TYPE } from "@/lib/testerProgram";
 import {
@@ -86,6 +88,8 @@ withoutNativeModule(() => {
   Notifications?.setNotificationHandler({
     handleNotification: async (notification) => {
       const data = parsePushData(notification?.request?.content?.data);
+      // A new Express offer opens its alert, with its own sound (gridgo-supplier#304).
+      if (data.type === EXPRESS_OFFER_TYPE) useExpressAlert.getState().offerArrived(data.orderId, useViewing.getState().orderId);
       const toasting = shouldToast(
         { id: data.notificationId ?? undefined, orderId: data.orderId ?? undefined, read: false },
         useViewing.getState(),

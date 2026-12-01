@@ -9,7 +9,7 @@ type Props = {
   placeholder: string;
   accessibilityLabel: string;
   /** Picks the keyboard, autofill and capitalisation the field really needs. */
-  kind?: "email" | "password" | "new-password" | "phone" | "name" | "text" | "code";
+  kind?: "email" | "password" | "new-password" | "phone" | "name" | "text" | "code" | "count";
   onSubmit?: () => void;
   returnKeyType?: TextInputProps["returnKeyType"];
   editable?: boolean;
@@ -76,6 +76,7 @@ const CAPITALIZE: Record<Kind, TextInputProps["autoCapitalize"]> = {
   name: "words",
   text: "sentences",
   code: "none",
+  count: "none",
 };
 
 const AUTOCOMPLETE: Record<Kind, TextInputProps["autoComplete"]> = {
@@ -86,6 +87,7 @@ const AUTOCOMPLETE: Record<Kind, TextInputProps["autoComplete"]> = {
   name: "name",
   text: "off",
   code: "one-time-code",
+  count: "off",
 };
 
 const KEYBOARD: Record<Kind, TextInputProps["keyboardType"]> = {
@@ -96,6 +98,7 @@ const KEYBOARD: Record<Kind, TextInputProps["keyboardType"]> = {
   name: "default",
   text: "default",
   code: "number-pad",
+  count: "number-pad",
 };
 
 const CONTENT_TYPE: Record<Kind, TextInputProps["textContentType"]> = {
@@ -106,4 +109,5 @@ const CONTENT_TYPE: Record<Kind, TextInputProps["textContentType"]> = {
   name: "name",
   text: "none",
   code: "oneTimeCode",
+  count: "none",
 };

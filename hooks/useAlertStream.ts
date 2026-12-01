@@ -7,7 +7,9 @@ import { invalidate, liveGeneration, subscribeLive } from "@/lib/live";
 import { actingContextKey, useSession } from "@/store/session";
 import { useAlertsStore } from "@/store/alerts";
 import { useCall } from "@/store/call";
+import { EXPRESS_OFFER_TYPE } from "@/lib/expressAlert";
 import { playProductionNudgeSting } from "@/lib/nudgeSound";
+import { useExpressAlert } from "@/store/expressAlert";
 import { shouldToast, useToasts, useViewing } from "@/store/toasts";
 
 /**
@@ -88,7 +90,11 @@ export function useAlertStream(enabled = true): void {
           if (seen.has(notification.id)) return;
           seen.add(notification.id);
           if (seen.size > 500) seen.delete(seen.values().next().value as string);
-          const toasting = Date.parse(notification.at) >= startedAt && shouldToast(notification, useViewing.getState(), useAlertsStore.getState().dismissed);
+          const fresh = Date.parse(notification.at) >= startedAt;
+          // A new Express offer opens its own alert instead of a toast (gridgo-supplier#304).
+          const alerting = fresh && notification.type === EXPRESS_OFFER_TYPE
+            && useExpressAlert.getState().offerArrived(notification.orderId, useViewing.getState().orderId);
+          const toasting = fresh && !alerting && shouldToast(notification, useViewing.getState(), useAlertsStore.getState().dismissed);
           if (toasting) {
             useToasts.getState().show({id:notification.id,title:presentAlertTitle(notification),body:presentAlertBody(notification),orderId:notification.orderId});
           }

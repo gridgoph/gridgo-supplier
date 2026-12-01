@@ -83,14 +83,14 @@ describe("the steps", () => {
   });
 
   /**
-   * The bar has four places (gridgo-supplier#269). Products sits inside My
-   * shop, so the step before it lights My shop and says to tap Products.
+   * Products sits inside My shop, which sits inside Team (report 628471C9),
+   * so the step before it lights Team and says the way to Products.
    */
-  it("lights My shop before Products, the only step still on the bar", () => {
-    expect(TAB_TOUR_STEPS).toEqual({ account: "schedule.catalogueTab" });
+  it("lights Team before Products, the only step still on the bar", () => {
+    expect(TAB_TOUR_STEPS).toEqual({ team: "schedule.catalogueTab" });
     const index = TOUR_STEPS.findIndex((step) => step.id === "schedule.catalogueTab");
     expect(TOUR_STEPS[index + 1]?.screen).toBe("catalogue");
-    expect(TOUR_STEPS[index].body).toContain("My shop, then Products");
+    expect(TOUR_STEPS[index].body).toContain("Team, then My shop, then Products");
   });
 });
 

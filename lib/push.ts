@@ -52,6 +52,7 @@
 import { Platform } from "react-native";
 
 import { CHAT_LIST_ROUTE, isChatThreadId } from "@/lib/chatThreads";
+import { EXPRESS_OFFER_TYPE, expressAlertPath } from "@/lib/expressAlert";
 import { PERFORMANCE_ALERT, PERFORMANCE_ROUTE } from "@/lib/performance";
 import { SHOP_HOURS_NOTICE, SHOP_HOURS_ROUTE } from "@/lib/shopHours";
 import { PLAY_OPTIN_PUSH_TYPE, PLAY_OPTIN_ROUTE } from "@/lib/playOptIn";
@@ -265,6 +266,17 @@ export function supportThreadRoute(threadId: string | null | undefined): string 
 /** GRIDGO's opt-in night ping (gridgo-api `docs/EXPRESS_API.md#opt-in-demand-pings`). */
 export const PRINTER_DEMAND_PUSH_TYPE = "printer_demand";
 
+/** Where a job alert opens: "Open for a while?". */
+export const OPEN_FOR_A_WHILE_ROUTE = "/open-for-a-while";
+
+/** "You missed an Express job" / "We paused your shop" (report 8CBA54AF). */
+export const MISSED_JOB_PUSH_TYPE = "shop_missed_job";
+
+/** Settlement, receipt and review notices: every `shop_money_*` row opens Money. */
+export function isShopMoneyNotice(type: string | null | undefined): boolean {
+  return typeof type === "string" && type.startsWith("shop_money_");
+}
+
 export function pushTargetRoute(data: PushData, threadId: string | null = null): string {
   // A tester's daily reminder is local, names no job, and Home holds the check-in card.
   if (data.type === TESTER_REMINDER_TYPE) return "/(tabs)/home";
@@ -272,9 +284,13 @@ export function pushTargetRoute(data: PushData, threadId: string | null = null):
   if (data.type === PLAY_OPTIN_PUSH_TYPE) return `${PLAY_OPTIN_ROUTE}?from=push`;
   if (data.type === SUPPORT_MESSAGE_PUSH_TYPE) return supportThreadRoute(threadId);
   if (data.type === SHOP_HOURS_NOTICE) return SHOP_HOURS_ROUTE;
-  // "Clients near you need a printer" (opt-in, at night): the next Express
-  // offer lands on To do, so that is where the ping opens (gridgo-supplier#267).
-  if (data.type === PRINTER_DEMAND_PUSH_TYPE) return "/(tabs)/home";
+  // A job alert — students near the shop need prints — asks whether to open
+  // for a while (report 8CBA54AF, screen A1).
+  if (data.type === PRINTER_DEMAND_PUSH_TYPE) return OPEN_FOR_A_WHILE_ROUTE;
+  // A missed job, or the pause after too many: Jobs says which and asks.
+  if (data.type === MISSED_JOB_PUSH_TYPE) return "/(tabs)/home";
+  // The weekly settlement and its receipt live on Money.
+  if (isShopMoneyNotice(data.type)) return "/(tabs)/money";
   // A performance notice or warning opens the shop's Performance at that job's notice.
   if (data.type === PERFORMANCE_ALERT) return data.orderId ? `${PERFORMANCE_ROUTE}?orderId=${encodeURIComponent(data.orderId)}` : PERFORMANCE_ROUTE;
   // Someone joined by link or QR: the Team screen, where the owner approves them.
@@ -288,6 +304,9 @@ export function pushTargetRoute(data: PushData, threadId: string | null = null):
   // A rider's call opens the call screen, which rings only if the call still is;
   // a missed one opens the job, where "Missed call from …" offers to call back.
   if (data.type === "order_call_incoming") return `/call?orderId=${encodeURIComponent(data.orderId)}&mode=incoming`;
+  // A new Express offer opens its alert: the clock, the job, Accept and
+  // Decline (gridgo-supplier#304). An offer already answered or gone says so there.
+  if (data.type === EXPRESS_OFFER_TYPE) return expressAlertPath(data.orderId);
   return `/job/${data.orderId}`;
 }
 

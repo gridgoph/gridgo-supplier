@@ -12,6 +12,7 @@ import { DispatchClosedNotice } from "@/components/DispatchClosedNotice";
 import { EmptyState } from "@/components/EmptyState";
 import { ExpressChip } from "@/components/ExpressChip";
 import { ExpressOffer } from "@/components/express/ExpressOffer";
+import { OnTheWayCard } from "@/components/express/OnTheWayCard";
 import { ExpressPrintList } from "@/components/ExpressPrintList";
 import { GroupOrderChip } from "@/components/GroupOrderChip";
 import { SchedulingNotice } from "@/components/SchedulingNotice";
@@ -32,17 +33,19 @@ import { RiderPackingPanel } from "@/components/RiderPackingPanel";
 import { SampleDecisionPanel } from "@/components/SampleDecisionPanel";
 import { SampleTagChip } from "@/components/SampleTagChip";
 import { SkeletonBlock } from "@/components/Skeleton";
+import { TrackerSteps } from "@/components/TrackerSteps";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { ShopReleasePanel } from "@/components/ShopReleasePanel";
 import { SpecialInstructionsPanel } from "@/components/SpecialInstructionsPanel";
 import { StatusChip } from "@/components/StatusChip";
 import { OrderReference } from "@/components/OrderReference";
-import { fulfilmentLine, paymentLine } from "@/lib/todo";
+import { counterWorkLine, fulfilmentLine, paymentLine } from "@/lib/todo";
+import { canReportProgress, trackerOf } from "@/lib/tracker";
 import { acceptWindow } from "@/lib/acceptWindow";
 import { formatDeadlineFull, shopDueAt } from "@/lib/dates";
 import { waitsForDispatch } from "@/lib/dispatchHours";
 import { EXPRESS_JOB_NOTE, isExpressOrder } from "@/lib/express";
-import { expressView } from "@/lib/expressOrder";
+import { clientOnTheWay, expressView, pinHandover } from "@/lib/expressOrder";
 import { SAMPLE_JOB_NOTE, sampleTagOf, showsSampleDecision } from "@/lib/sampleFirst";
 import { defaultBriefSection, hasHandoff, workspaceBriefSections } from "@/lib/jobBrief";
 import {
@@ -262,6 +265,9 @@ export default function JobWorkspaceScreen() {
       </>
     ) : null;
 
+  const tracker = trackerOf(job);
+  const comingHandover = clientOnTheWay(job) ? pinHandover(job) : null;
+
   // The conversation with the client, from acceptance until the issue window closes, then kept to read.
   const clientChat = clientChatOf(job);
 
@@ -407,6 +413,28 @@ export default function JobWorkspaceScreen() {
         <View className="mt-6">
           <JourneyTrack state={job.state} flow={flow} />
         </View>
+
+        {/* The client is walking over (report 83C6494A): who, how far, and the cash to take. */}
+        {comingHandover?.onTheWay ? (
+          <View className="mt-6">
+            <OnTheWayCard handover={comingHandover} work={counterWorkLine(job)} />
+          </View>
+        ) : null}
+
+        {/* Who on the team took each step, and the press count on a long job. */}
+        {tracker ? (
+          <View className="mt-6">
+            <TrackerSteps
+              tracker={tracker}
+              delivery={job.fulfillmentMode === "delivery"}
+              onUpdateProgress={
+                canReportProgress(job)
+                  ? () => router.push({ pathname: "/job/[id]/progress", params: { id: job.id } })
+                  : undefined
+              }
+            />
+          </View>
+        ) : null}
 
         {/*
           Whose move it is, said before the detail. A screen that only says

@@ -36,6 +36,7 @@ import { useAppUpdateCheck } from "@/hooks/useAppUpdateCheck";
 import { usePlayUpdateCheck } from "@/hooks/usePlayUpdateCheck";
 import { useSupportChatUnread } from "@/hooks/useSupportChatUnread";
 import { useAppFonts } from "@/hooks/useAppFonts";
+import { useExpressAlertScreen } from "@/hooks/useExpressAlertScreen";
 import { useIncomingCallScreen } from "@/hooks/useIncomingCallScreen";
 import { useLegalGate } from "@/hooks/useLegalGate";
 import { usePushNotifications } from "@/hooks/usePushNotifications";
@@ -229,6 +230,8 @@ function RootStack({ introDone }: { introDone: boolean }) {
   usePushNotifications();
   // A rider's call opens the call screen over whatever is on screen.
   useIncomingCallScreen(matchable && !legalBlocked && owner);
+  // A new Express offer opens its alert over whatever is on screen (gridgo-supplier#304).
+  useExpressAlertScreen(matchable && !legalBlocked);
   // Both sheets wait for the opening and for the session to settle, because
   // the stack below is re-keyed when a restored session arrives and would take
   // a sheet pushed earlier with it. And one sheet at a time: the notifications
@@ -261,6 +264,12 @@ function RootStack({ introDone }: { introDone: boolean }) {
       */}
       <Stack.Screen name="app-update" options={sheetScreenOptions(scheme)} />
       {/*
+        The list picker sheet. Public, because the onboarding line asks for
+        opening and closing times before the shop exists (report 2EBCAAF0);
+        it only ever draws the question a screen has just asked.
+      */}
+      <Stack.Screen name="pick" options={sheetScreenOptions(scheme)} />
+      {/*
         One legal document, by its version. Public: apply links to it before
         there is an account, and the agreement screen opens it while the rest
         of the app is closed.
@@ -275,10 +284,8 @@ function RootStack({ introDone }: { introDone: boolean }) {
         GRIDGO account yet, a different app's account, or have just been
         removed from another shop — the screen reads which and says so.
       */}
-      <Stack.Screen
-        name="join-team"
-        options={{ title: "Join a team", headerBackButtonDisplayMode: "minimal" }}
-      />
+      <Stack.Screen name="join-team" options={{ title: "Join a team", headerShown: false }} />
+      <Stack.Screen name="join-profile" options={{ title: "Your profile", headerShown: false }} />
       <Stack.Screen
         name="scan-team"
         options={{ title: "Scan", headerShown: false, presentation: "fullScreenModal" }}
@@ -412,7 +419,6 @@ function RootStack({ introDone }: { introDone: boolean }) {
         */}
         <Stack.Screen name="confirm" options={sheetScreenOptions(scheme)} />
         <Stack.Screen name="pick-date" options={sheetScreenOptions(scheme)} />
-        <Stack.Screen name="pick" options={sheetScreenOptions(scheme)} />
         {/*
           The notifications explainer opens by itself over Home — see
           `hooks/usePushPromptCheck`. Signed-in, because what it promises is a
@@ -425,14 +431,9 @@ function RootStack({ introDone }: { introDone: boolean }) {
         */}
         <Stack.Screen name="shop-status" options={sheetScreenOptions(scheme)} />
         {/*
-          The team: everyone reads it — Staff see the positive view only, and
-          GRIDGO decides what each role receives. One person's card is pushed,
+          The team is a tab (report 628471C9); one person's card is pushed,
           because removing them asks a confirmation sheet of its own.
         */}
-        <Stack.Screen
-          name="team"
-          options={{ title: "Team", headerBackButtonDisplayMode: "minimal" }}
-        />
         <Stack.Screen
           name="team-person"
           options={{ title: "Team member", headerBackButtonDisplayMode: "minimal" }}
@@ -445,18 +446,19 @@ function RootStack({ introDone }: { introDone: boolean }) {
       */}
       <Stack.Protected guard={floorOpen && runsShop}>
         {/*
-          Guided sign-up after the shop opens (gridgo-supplier#265): the same
-          map of steps, each opening a screen the shop already has, then the
-          finish. An Owner or the Manager who registered the shop; never Staff.
+          The onboarding line after the shop opens (report 2EBCAAF0): step 7,
+          the payout QR and the finish, then "You're live". The Owner finishes;
+          GRIDGO refuses the finish to anyone else.
         */}
         <Stack.Screen
           name="setup"
-          options={{ title: "Set up your shop", headerBackButtonDisplayMode: "minimal" }}
+          options={{ title: "How you get paid", headerBackButtonDisplayMode: "minimal" }}
         />
-        <Stack.Screen name="setup-ready" options={{ headerShown: false, title: "Ready", gestureEnabled: false }} />
+        <Stack.Screen name="setup-ready" options={{ headerShown: false, title: "You're live", gestureEnabled: false }} />
+        <Stack.Screen name="setup-next" options={sheetScreenOptions(scheme)} />
         <Stack.Screen
           name="team-invite"
-          options={{ title: "Add staff", headerBackButtonDisplayMode: "minimal" }}
+          options={{ title: "Add to your team", headerBackButtonDisplayMode: "minimal" }}
         />
         <Stack.Screen
           name="team-pin"
@@ -504,6 +506,18 @@ function RootStack({ introDone }: { introDone: boolean }) {
       </Stack.Protected>
 
       <Stack.Protected guard={matchable && !legalBlocked}>
+        {/*
+          The new Express job alert (gridgo-supplier#304): full screen, no
+          header, because it carries its own — the person, the shop and the
+          clock. It is a screen rather than a sheet: Accept and Decline are
+          commitments. The back key leaves it; the job stays on To do.
+        */}
+        <Stack.Screen
+          name="express-offer"
+          options={{ title: "New Express order", headerShown: false, presentation: "fullScreenModal", animation: "fade" }}
+        />
+        {/* "+ Add extra" over the new-job alert: a bottom panel, so the clock stays in view. */}
+        <Stack.Screen name="express-extra" options={sheetScreenOptions(scheme)} />
         {/*
           Pushed screens sit above the tab shell and must share the same guard —
           a tabs-only guard would leave job/payout/design-system reachable after
@@ -678,6 +692,16 @@ function RootStack({ introDone }: { introDone: boolean }) {
         />
         {/* Pay GRIDGO: the QR Ph, amount and reference for what the shop owes. */}
         <Stack.Screen name="pay-gridgo" options={sheetScreenOptions(scheme)} />
+        {/* Weekly settlement (report 8CBA54AF): the receipt, the past weeks, and a job alert's "Open for a while?". */}
+        <Stack.Screen
+          name="pay-receipt"
+          options={{ title: "Add the receipt", headerBackButtonDisplayMode: "minimal" }}
+        />
+        <Stack.Screen
+          name="money-history"
+          options={{ title: "Past weeks and payouts", headerBackButtonDisplayMode: "minimal" }}
+        />
+        <Stack.Screen name="open-for-a-while" options={sheetScreenOptions(scheme)} />
         <Stack.Screen
           name="late-production"
           options={{

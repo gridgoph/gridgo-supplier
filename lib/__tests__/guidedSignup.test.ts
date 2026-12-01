@@ -1,24 +1,13 @@
 import * as api from "@/lib/api";
 import {
-  currentMission,
-  DEFAULT_PRINTS,
-  doneCount,
   eligibilityProblems,
   eligibilityValue,
   loadGuidedSignup,
   locationValue,
-  minutesLeft,
-  missionStates,
   orderedGroups,
-  ownerClaimLink,
-  pagePriceLine,
   philippineMobile,
   pinStepProblem,
-  printsDraftFrom,
-  printsProblems,
-  printsValue,
   readSignup,
-  readyToEnroll,
   saveSignupStep,
   setupComplete,
   shopProblems,
@@ -46,6 +35,10 @@ const TERMS_BODY = {
   locationConsentWording: "I agree that GRIDGO may store and use my shop location.",
   payoutConsentWording: "I authorize GRIDGO to send shop payouts to this QR account.",
   documentRates: { bwMinor: 300, colourMinor: 500 },
+  homePickupPointConsentWording: "",
+  homeFilePrivacyWording: "",
+  areaPriceGuides: [],
+  onboardingSettings: { autoApproveDocuments: false, unverifiedShopsEnabled: false },
 };
 
 function signup(partial: Partial<GuidedSignup>): GuidedSignup {
@@ -136,102 +129,15 @@ describe("pin", () => {
 });
 
 describe("what the shop prints", () => {
-  it("starts with documents ticked and the common choices already right", () => {
-    expect(DEFAULT_PRINTS.groups).toEqual(["documents"]);
-    expect(DEFAULT_PRINTS.papers).toEqual(["short", "a4", "long"]);
-    expect(DEFAULT_PRINTS.colours).toEqual(["bw", "colour"]);
-    expect(DEFAULT_PRINTS.duplex).toBe(true);
-    expect(printsProblems(DEFAULT_PRINTS)).toEqual({});
-  });
-
   it("puts documents first in GRIDGO's own group list", () => {
     expect(orderedGroups(TERMS.printGroups)).toEqual(["documents", "marketing", "apparel"]);
   });
-
-  it("shows GRIDGO's fixed page price, never a typed one", () => {
-    expect(pagePriceLine(TERMS, "bw")).toBe("₱3.00 a side");
-    expect(pagePriceLine(TERMS, "colour")).toBe("₱5.00 a side");
-  });
-
-  it("asks for an A3 price per ticked colour", () => {
-    const a3 = { ...DEFAULT_PRINTS, papers: ["a4", "a3"] as const, colours: ["bw", "colour"] as const };
-    const draft = { ...a3, papers: [...a3.papers], colours: [...a3.colours] };
-    expect(printsProblems(draft).a3).toEqual({
-      bw: "Set your A3 price per side.",
-      colour: "Set your A3 price per side.",
-    });
-    const priced = { ...draft, a3Prices: { bw: "12", colour: "25.50" } };
-    expect(printsProblems(priced)).toEqual({});
-    expect(printsValue(priced)).toEqual({
-      groups: ["documents"],
-      documents: {
-        papers: ["a4", "a3"],
-        colours: ["bw", "colour"],
-        duplex: true,
-        a3PricesMinor: { bw: 1200, colour: 2550 },
-      },
-    });
-  });
-
-  it("sends only the finishing the shop priced, and refuses ₱0", () => {
-    const draft = { ...DEFAULT_PRINTS, finishing: { stapling: "5", binding: "", photo_paper: "0" } };
-    expect(printsProblems(draft).finishing).toEqual({ photo_paper: "Enter a price above ₱0, or leave it empty." });
-    const fixed = { ...draft, finishing: { ...draft.finishing, photo_paper: "" } };
-    expect((printsValue(fixed).documents as { finishing: unknown }).finishing).toEqual({ stapling: 500 });
-  });
-
-  it("needs a paper and a colour, and sends no documents block without documents", () => {
-    expect(printsProblems({ ...DEFAULT_PRINTS, papers: [], colours: [] })).toMatchObject({
-      papers: "Tick at least one paper size.",
-      colours: "Tick black & white, colour, or both.",
-    });
-    expect(printsValue({ ...DEFAULT_PRINTS, groups: ["apparel"] })).toEqual({ groups: ["apparel"] });
-  });
-
-  it("reads a saved step back for resume", () => {
-    const draft = printsDraftFrom({
-      groups: ["documents"],
-      documents: { papers: ["a3"], colours: ["bw"], duplex: false, a3PricesMinor: { bw: 1500 } },
-    });
-    expect(draft).toMatchObject({ papers: ["a3"], colours: ["bw"], duplex: false, a3Prices: { bw: "15", colour: "" } });
-  });
 });
 
-describe("missions", () => {
-  it("lights the first unfinished mission before the shop exists", () => {
-    const s = signup({ steps: { eligibility: { shopKind: "print_shop", registrantRole: "owner", adult: true } }, nextStep: "shop" });
-    expect(currentMission(s)?.id).toBe("shop");
-    expect(doneCount(s)).toBe(0);
-    expect(minutesLeft(s)).toBe(5);
-  });
-
-  it("follows GRIDGO's saved steps, whatever order they were saved in", () => {
-    const s = signup({
-      steps: {
-        eligibility: { shopKind: "print_shop", registrantRole: "owner", adult: true },
-        shop: { shopName: "S", contactName: "C", phone: "+639171234567" },
-        prints: { groups: ["documents"] },
-      },
-      nextStep: "location",
-    });
-    expect(missionStates(s)).toMatchObject({ shop: "done", pin: "current", prints: "done", staff: "later" });
-    expect(readyToEnroll(s)).toBe(false);
-    expect(readyToEnroll({ ...s, nextStep: "enroll" })).toBe(true);
-  });
-
-  it("after enrollment, reads progress from nextStep", () => {
-    const hours = signup({ supplierId: "sup_1", nextStep: "hours" });
-    expect(missionStates(hours)).toMatchObject({ staff: "done", hours: "current", paid: "later" });
-    expect(currentMission(signup({ supplierId: "sup_1", nextStep: "payout" }))?.id).toBe("paid");
-    expect(setupComplete(signup({ supplierId: "sup_1", nextStep: "listing_photos" }))).toBe(true);
-    expect(doneCount(signup({ supplierId: "sup_1", nextStep: "complete" }))).toBe(6);
-  });
-
-  it("a manager's payouts wait for the owner, not on the manager", () => {
-    const s = signup({ supplierId: "sup_1", nextStep: "owner_claim" });
-    expect(missionStates(s).paid).toBe("waiting");
-    expect(currentMission(s)).toBeNull();
-    expect(setupComplete(s)).toBe(false);
+describe("finished", () => {
+  it("is GRIDGO's complete, never a guess from saved steps", () => {
+    expect(setupComplete({ version: 1, supplierId: "sup_1", steps: {}, nextStep: "complete" })).toBe(true);
+    expect(setupComplete({ version: 1, supplierId: "sup_1", steps: {}, nextStep: "finish" })).toBe(false);
   });
 });
 
@@ -263,16 +169,6 @@ describe("calls", () => {
       new api.ApiError(400, { error: "invalid_supplier_signup", field: "ownerPhone" }),
     );
     await expect(saveSignupStep(1, "shop", {})).resolves.toMatchObject({ field: "ownerPhone" });
-  });
-
-  it("replaces an open owner link instead of failing", async () => {
-    mocked.createShopInvite.mockRejectedValue(new api.ApiError(409, { error: "shop_owner_invite_exists" }));
-    mocked.getShopTeam.mockResolvedValue({
-      invites: [{ id: "inv_1", kind: "owner", status: "open" }],
-    } as unknown as Awaited<ReturnType<typeof api.getShopTeam>>);
-    mocked.replaceShopInvite.mockResolvedValue({ invite: {} as never, token: "tok_new" });
-    await expect(ownerClaimLink()).resolves.toEqual({ status: "ok", token: "tok_new" });
-    expect(mocked.replaceShopInvite).toHaveBeenCalledWith("inv_1");
   });
 
   it("keeps unknown steps safe", () => {

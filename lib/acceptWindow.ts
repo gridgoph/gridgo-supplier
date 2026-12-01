@@ -52,6 +52,16 @@ function time(value: string | null | undefined): number | null {
   return Number.isNaN(at) ? null : at;
 }
 
+/**
+ * How long the window is. Accept-first Express sends `windowSeconds` (60) and
+ * no working minutes; reading it as the hour's default left the bar full and
+ * "Last minute" on for the whole minute.
+ */
+function windowMs(window: { workingMinutes?: number; windowSeconds?: number }): number {
+  if (typeof window.windowSeconds === "number" && window.windowSeconds > 0) return window.windowSeconds * 1000;
+  return (typeof window.workingMinutes === "number" && window.workingMinutes > 0 ? window.workingMinutes : 60) * MINUTE_MS;
+}
+
 /** Where this job's answer window stands, or `none` when it has no clock. */
 export function acceptWindow(
   order: Pick<Order, "state" | "shopAcceptance" | "shopRecovery">,
@@ -68,7 +78,7 @@ export function acceptWindow(
   const remainingMs = deadline - now.getTime();
   if (remainingMs <= 0) return { kind: "expired", deadlineAt };
 
-  const workingMs = (window.workingMinutes > 0 ? window.workingMinutes : 60) * MINUTE_MS;
+  const workingMs = windowMs(window);
   const spanMs = assigned == null ? workingMs : deadline - assigned;
   if (spanMs > workingMs + SPAN_TOLERANCE_MS) return { kind: "spans_closed", deadlineAt };
 

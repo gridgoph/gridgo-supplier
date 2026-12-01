@@ -107,13 +107,15 @@ describe("Staff reach only the work", () => {
         "(tabs)",
         "alerts",
         "confirm",
+        "express-extra",
+        "express-offer",
         "job/[id]",
-        "pick",
+        // "pick" is public: the onboarding line asks opening times before the shop exists.
         "pick-date",
         "push-prompt",
         "settings",
         "shop-status",
-        "team",
+        // The Team page is a tab now (report 628471C9), inside "(tabs)".
         "team-person",
         "whats-new",
       ].sort(),
@@ -195,18 +197,22 @@ describe("Staff reach only the work", () => {
     expect(reachable(STAFF)).not.toContain("team-waiting");
   });
 
-  it("guards the Owner's tabs: Staff see To do, Messages, All jobs and My shop, never Money", () => {
+  it("guards the Owner's tabs: Staff see Jobs, Messages and Team, never Money or Leaderboards", () => {
     const source = read("app/(tabs)/_layout.tsx");
     expect(source).toMatch(/<Tabs\.Protected guard=\{owner\}>[\s\S]*!MANAGER_TABS\.includes[\s\S]*<\/Tabs\.Protected>/);
     expect(source).toMatch(/<Tabs\.Protected guard=\{runsShop\}>[\s\S]*MANAGER_TABS\.includes[\s\S]*<\/Tabs\.Protected>/);
     const { MANAGER_TABS, STAFF_TABS, TABS } = jest.requireActual("@/constants/tabs") as typeof import("@/constants/tabs");
     // A Manager adds the hours (Schedule) and the products, never Money.
-    expect([...MANAGER_TABS].sort()).toEqual(["account", "catalogues", "home", "jobs", "messages", "schedule"]);
-    expect([...STAFF_TABS].sort()).toEqual(["account", "home", "jobs", "messages"]);
+    expect([...MANAGER_TABS].sort()).toEqual(["account", "catalogues", "home", "jobs", "messages", "schedule", "team"]);
+    expect([...STAFF_TABS].sort()).toEqual(["account", "home", "jobs", "messages", "team"]);
     expect(STAFF_TABS).not.toContain("money");
     expect(STAFF_TABS).not.toContain("schedule");
     expect(STAFF_TABS).not.toContain("catalogues");
-    expect(TABS.map((t) => t.name)).toEqual(["home", "messages", "money", "account"]);
+    // Leaderboards is the Owner's (report 862A3564): GRIDGO still refuses the
+    // board to Staff and Managers, and "Your score" sits inside it.
+    expect(MANAGER_TABS).not.toContain("leaderboards");
+    expect(MANAGER_TABS).not.toContain("score");
+    expect(TABS.map((t) => t.name)).toEqual(["home", "messages", "money", "leaderboards", "team"]);
   });
 
   it("guards the Owner's steps on a job: cancel, renegotiate and payout evidence", () => {

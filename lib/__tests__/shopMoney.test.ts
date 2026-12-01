@@ -154,6 +154,8 @@ describe("Pay GRIDGO", () => {
     reference: "GG-PAY2210",
     deadlineAt: "2026-11-22T10:00:00.000Z",
     qrImageUrl: "/public/payment-qr?v=f1",
+    weekly: false,
+    receipt: null,
   };
 
   it("is due before 6 PM", () => {

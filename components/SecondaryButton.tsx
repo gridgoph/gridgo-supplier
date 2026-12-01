@@ -6,6 +6,8 @@ type Props = {
   accessibilityLabel?: string;
   onPress?: PressableProps["onPress"];
   disabled?: boolean;
+  /** A second, smaller line under the verb, in the shop's own language (as on `PrimaryButton`). */
+  hint?: string;
 };
 
 /**
@@ -13,7 +15,7 @@ type Props = {
  *
  * Stays monochrome so the single yellow CTA keeps its meaning.
  */
-export function SecondaryButton({ label, accessibilityLabel, onPress, disabled }: Props) {
+export function SecondaryButton({ label, accessibilityLabel, onPress, disabled, hint }: Props) {
   return (
     <Pressable
       onPress={onPress}
@@ -21,11 +23,20 @@ export function SecondaryButton({ label, accessibilityLabel, onPress, disabled }
       accessibilityRole="button"
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: Boolean(disabled) }}
-      className={disabled ? "gg-btn-secondary gg-disabled" : "gg-btn-secondary"}
+      className={[
+        "gg-btn-secondary",
+        hint ? "h-auto min-h-14 flex-col gap-0 py-2" : "",
+        disabled ? "gg-disabled" : "",
+      ]
+        .filter(Boolean)
+        .join(" ")}
     >
       {({ pressed }) => (
         <>
-          <Text className="text-button text-text-primary">{label}</Text>
+          <Text className={hint ? "text-body-lg font-bold text-text-primary" : "text-button text-text-primary"}>
+            {label}
+          </Text>
+          {hint ? <Text className="text-caption text-text-secondary">{hint}</Text> : null}
           {pressed ? <View className="gg-pressed absolute inset-0 rounded-field" /> : null}
         </>
       )}

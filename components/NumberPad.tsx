@@ -30,7 +30,8 @@ export function NumberPad({ onDigit, onDelete, disabled = false }: Props) {
         <View key={rowIndex} className="flex-row gap-2">
           {row.map((key, index) =>
             key === "" ? (
-              <View key={`blank-${index}`} className="h-14 flex-1" />
+              // Drawn as an empty key so the grid reads as one block, as on the counter screens.
+              <View key={`blank-${index}`} className="h-14 flex-1 rounded-field bg-surface-variant" accessible={false} />
             ) : (
               <Pressable
                 key={key}
@@ -42,8 +43,8 @@ export function NumberPad({ onDigit, onDelete, disabled = false }: Props) {
                 testID={`number-pad-${key}`}
                 className={
                   disabled
-                    ? "gg-disabled h-14 flex-1 items-center justify-center rounded-field border border-outline bg-surface"
-                    : "h-14 flex-1 items-center justify-center rounded-field border border-outline bg-surface"
+                    ? "gg-disabled h-14 flex-1 items-center justify-center rounded-field bg-surface-variant"
+                    : "h-14 flex-1 items-center justify-center rounded-field bg-surface-variant"
                 }
                 style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
               >

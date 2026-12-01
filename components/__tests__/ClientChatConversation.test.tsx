@@ -48,7 +48,7 @@ jest.mock("@/lib/chatImages", () => ({
 jest.mock("@/store/sheets", () => ({ askPick: jest.fn() }));
 
 const at = "2026-10-17T04:00:00.000Z";
-const openChat = { status: "open", closesAt: null, unread: 1, warned: false } as const;
+const openChat = { status: "open", closesAt: null, unread: 1, warned: false, quickReplies: [], typing: [] } as const;
 
 function thread(messages: unknown[], chat: Record<string, unknown> = openChat) {
   return { chat, messages, nextAfter: null };
@@ -98,8 +98,8 @@ it("sends a photo with the conversation's own purpose, so GRIDGO strips its deta
   jest.mocked(api.getClientChat).mockResolvedValue(thread([]) as never);
   jest.mocked(askPick).mockResolvedValue("photo");
   jest.mocked(api.sendClientChatMessage).mockResolvedValue({
-    chat: { ...openChat, unread: 0 },
-    message: { id: "m9", senderLabel: "Print shop", body: "Our proof", mine: true, createdAt: at, attachments: [] },
+    chat: { ...openChat, unread: 0, quickReplies: [], typing: [] },
+    message: { id: "m9", senderLabel: "Print shop", senderFirstName: null, systemEvent: null, hiddenAttachments: 0, body: "Our proof", mine: true, createdAt: at, attachments: [] },
   });
   await render(<ClientChatConversation orderId="ord_1" onOpenJob={jest.fn()} />);
   await screen.findByText("No messages yet");

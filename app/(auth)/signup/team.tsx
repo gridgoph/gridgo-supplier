@@ -82,7 +82,7 @@ export default function TeamStep() {
             </Text>
           </View>
         ) : (
-          <Text className="text-body text-text-secondary">You can add staff later from My shop, any time.</Text>
+          <Text className="text-body text-text-secondary">You can add staff later from Team, any time.</Text>
         )}
       </View>
     </OnboardingStep>

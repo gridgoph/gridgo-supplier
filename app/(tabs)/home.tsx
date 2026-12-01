@@ -20,7 +20,6 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { LinkPill } from "@/components/LinkPill";
 import { LegalNoticeCard } from "@/components/legal/LegalNoticeCard";
 import { PushEnableCard } from "@/components/PushEnableCard";
-import { SetupResumeCard } from "@/components/signup/SetupResumeCard";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { ShopNotReadyCard, ShopReadyLine, ShopSetupGaps } from "@/components/ShopReadiness";
@@ -38,9 +37,12 @@ import { quickAction, todoTitle } from "@/lib/todo";
 import { boardCountLine, boardPrompt, photoViewUrl, type Listing, type ServiceLine } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
 import { isTightBeforeAccepting } from "@/lib/scheduling";
-import { statusPillLabel } from "@/lib/shopStatus";
+import { missedJobsPaused, statusPillLabel } from "@/lib/shopStatus";
+import { MissedJobsPaused } from "@/components/jobs/MissedJobsPaused";
 import { useAlertsStore } from "@/store/alerts";
-import { canRunShop, isMatchable, isShopStaff, useSession } from "@/store/session";
+import { canRunShop, isMatchable, isShopOwner, isShopStaff, useSession } from "@/store/session";
+import { useSetupNudgeCheck } from "@/hooks/useSetupNudgeCheck";
+import { useSetupResume } from "@/hooks/useSetupResume";
 import { useGuidedSignup } from "@/store/guidedSignup";
 import { setupComplete } from "@/lib/guidedSignup";
 import { VerifyNoticeCard } from "@/components/verify/VerifyNoticeCard";
@@ -48,6 +50,8 @@ import { useShopVerification } from "@/hooks/useShopVerification";
 import { missingPapers, todoVerifyNotice } from "@/lib/shopVerification";
 import { useVerifyOffer } from "@/store/verifyOffer";
 import { HomeSwitchCard } from "@/components/home/HomeSwitchCard";
+import { MoreOrdersCard } from "@/components/home/MoreOrdersCard";
+import { expressDocumentsStanding, onlyExpressDocuments } from "@/lib/productNudge";
 import { useHomeLocationFixes } from "@/hooks/useHomeLocationFixes";
 import { useHomePrinter } from "@/store/homePrinter";
 import { usePlayOptIn } from "@/store/playOptIn";
@@ -200,11 +204,16 @@ export default function HomeScreen() {
 
   // The status pill's answer, shared with My shop and the status sheet.
   const shopStatus = useShopStatus((s) => s.status);
+  const loadStatus = useCallback(async () => {
+    await useShopStatus.getState().load();
+  }, []);
   useFocusEffect(
     useCallback(() => {
-      void useShopStatus.getState().load();
-    }, []),
+      void loadStatus();
+    }, [loadStatus]),
   );
+  // A missed job, a pause or an opening changes the status behind the floor.
+  useLiveRefresh(["availability", "notifications"], loadStatus);
 
   /*
     A Google Play tester's open is the day's check-in, and so is coming back
@@ -283,6 +292,10 @@ export default function HomeScreen() {
   // it cannot use yet.
   const setupPending =
     (canRunShop(user) && !shopRead) || Boolean(guided?.supplierId && !setupComplete(guided));
+  // The onboarding line left after the shop opened goes back to its step;
+  // an older shop gets one missing item at a time (report 2EBCAAF0).
+  useSetupResume(canRunShop(user));
+  useSetupNudgeCheck(readiness, user?.id ?? null, isShopOwner(user) && !setupPending);
   useTourAutoStart(!setupPending && (waitingOnOps || (loaded && !error && jobs.length === 0)));
 
   const board = boardOpen ? boardPrompt(listings, services, !waitingOnOps) : null;
@@ -294,6 +307,12 @@ export default function HomeScreen() {
   */
   const notReady = readiness != null && !readiness.ready;
   const listingNames = Object.fromEntries(listings.map((l) => [l.id, l.name]));
+  // Express documents and nothing else: "More orders waiting" (report 32D616D3).
+  const expressOnly =
+    !staff && boardOpen && onlyExpressDocuments(listings, boardTotal)
+      ? expressDocumentsStanding(listings, services, !waitingOnOps, readiness)
+      : null;
+  const nudgeTakesYellow = !todo.express.length && !first && !notReady;
 
   function openJob(orderId: string) {
     router.push({ pathname: "/job/[id]", params: { id: orderId } });
@@ -306,6 +325,20 @@ export default function HomeScreen() {
         ? { id: obligation.orderId, action: obligation.actionKind }
         : { id: obligation.orderId },
     });
+  }
+
+  /*
+    Paused for missed jobs (report 8CBA54AF, screen J1): until the Owner
+    answers, Jobs is that question. Staff cannot answer it, so they keep the
+    floor, where the status pill reads "Paused".
+  */
+  if (isShopOwner(user) && !user?.worker && missedJobsPaused(shopStatus) && shopStatus?.performance) {
+    return (
+      <MissedJobsPaused
+        shopName={user?.supplierName || "Your shop"}
+        performance={shopStatus.performance}
+      />
+    );
   }
 
   return (
@@ -377,9 +410,6 @@ export default function HomeScreen() {
           with one tap; it draws nothing once seen on this phone.
         */}
         <LegalNoticeCard className="mb-4" />
-
-        {/* Guided sign-up left mid-way (gridgo-supplier#265). Owner or Manager only. */}
-        <SetupResumeCard enabled={canRunShop(user)} />
 
         {/* Printing from home: the switch is the floor's first question (gridgo-api#412),
             unless an Express job is on the clock — then the job comes first. */}
@@ -568,6 +598,8 @@ export default function HomeScreen() {
                   );
                 })}
               </View>
+            ) : !todo.express.length && expressOnly ? (
+              <MoreOrdersCard documents={expressOnly} takesYellow={nudgeTakesYellow} />
             ) : !todo.express.length ? (
               <EmptyState
                 title="Nothing to do right now"
@@ -618,6 +650,13 @@ export default function HomeScreen() {
               A Google Play tester's check-in sits under the day's work, never
               above it: one compact row that moves no job down the screen.
             */}
+            {/* With work on the floor, the nudge waits under it and leaves the yellow alone. */}
+            {expressOnly && (todo.express.length || first || rest.length) ? (
+              <View className="mt-8">
+                <MoreOrdersCard documents={expressOnly} takesYellow={false} />
+              </View>
+            ) : null}
+
             <HomeTesterSlot className="mt-6" />
 
             {/*
@@ -634,7 +673,8 @@ export default function HomeScreen() {
               thing again below it from the phone's own checklist, so it is
               left out until the shop can be matched.
             */}
-            {board && !(notReady && board.kind !== "ready") ? (
+            {/* The nudge already says what students see of the board. */}
+            {board && !expressOnly && !(notReady && board.kind !== "ready") ? (
               <View className="mt-8 gap-2" accessibilityState={{ busy: boardRead.loading }}>
                 <Text className="text-overline text-text-muted">YOUR BOARD</Text>
                 {readiness?.ready ? <ShopReadyLine readiness={readiness} /> : null}

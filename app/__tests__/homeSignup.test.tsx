@@ -14,7 +14,10 @@ jest.mock("expo-router", () => {
     router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), canGoBack: () => true },
     useFocusEffect: (effect: () => void) => useEffect(() => effect(), [effect]),
     useLocalSearchParams: () => ({}),
-    Stack: { Screen: () => null },
+    // The step label sits in the header; drawn here so it can be read.
+    Stack: {
+      Screen: ({ options }: { options?: { headerRight?: () => React.ReactNode } }) => options?.headerRight?.() ?? null,
+    },
   };
 });
 
@@ -32,6 +35,8 @@ jest.mock("react-native-safe-area-context", () => {
     SafeAreaView: ({ children }: { children: React.ReactNode }) => <View>{children}</View>,
   };
 });
+
+jest.mock("@/components/onboarding/PinMap", () => ({ PinMap: () => null }));
 
 // The map is a WebView: a tap here stands in for a tap on it.
 jest.mock("@/components/ShopLocationPicker", () => {
@@ -56,7 +61,7 @@ jest.mock("@/lib/api", () => {
   };
 });
 
-import SignupMissionsScreen from "@/app/(auth)/signup/missions";
+import SignupPickupStep from "@/app/(auth)/signup/pickup";
 import SignupPinStep from "@/app/(auth)/signup/pin";
 import SignupPrintsStep from "@/app/(auth)/signup/prints";
 import SignupStartStep from "@/app/(auth)/signup/start";
@@ -71,6 +76,10 @@ const TERMS = {
   locationConsentWording: HOME_CONSENT,
   payoutConsentWording: "I authorize GRIDGO to send payouts to this QR account.",
   documentRates: { bwMinor: 300, colourMinor: 500 },
+  homePickupPointConsentWording: "A client sees this pickup point only after I accept the job.",
+  homeFilePrivacyWording: "I will keep client files private and delete them after the job.",
+  areaPriceGuides: [],
+  onboardingSettings: { autoApproveDocuments: false, unverifiedShopsEnabled: false },
 };
 const HOME = { shopKind: "home_printer", registrantRole: "owner", adult: true } as const;
 
@@ -94,56 +103,22 @@ beforeEach(() => {
   }));
 });
 
-describe("step 0", () => {
+describe("step 1", () => {
   it("does not offer home printing on a GRIDGO without it", async () => {
     mocked.getHomePrinterOffered.mockResolvedValue(false);
     await render(<SignupStartStep />);
     await waitFor(() => expect(mocked.getHomePrinterOffered).toHaveBeenCalled());
-    expect(screen.getByText("I have a print shop")).toBeTruthy();
-    expect(screen.queryByText("I print from home")).toBeNull();
+    expect(screen.getByText("Print shop")).toBeTruthy();
+    expect(screen.queryByText("Home printer")).toBeNull();
   });
 
-  it("offers I print from home, then drops the owner question and goes to the sign-in", async () => {
+  it("offers Home printer and goes on to the account", async () => {
     mocked.getHomePrinterOffered.mockResolvedValue(true);
     await render(<SignupStartStep />);
-    await fireEvent.press(await screen.findByText("I print from home"));
-    expect(screen.queryByText("Are you the owner?")).toBeNull();
-    expect(screen.getByTestId("home-kind-note")).toBeTruthy();
-    await fireEvent.press(screen.getByText("I am 18 or older"));
-    await fireEvent.press(screen.getByRole("button", { name: /Start/ }));
+    await fireEvent.press(await screen.findByText("Home printer"));
+    await fireEvent.press(screen.getByRole("button", { name: /Continue/ }));
     expect(mockRouter.push).toHaveBeenCalledWith("/(auth)/signup/account");
-  });
-});
-
-describe("a GRIDGO that does not take home printers yet", () => {
-  it("shows the choice before sign-in, then hides it once GRIDGO answers like a shop", async () => {
-    const SHOP_WORDING = "I agree that GRIDGO may store and use my shop location.";
-    mocked.getHomePrinterOffered.mockRejectedValue(new api.ApiError(401, { error: "unauthorized" }));
-    mockSignedIn = true;
-    useSignupDraft.setState({ draft: { ...EMPTY_SIGNUP_DRAFT, eligibility: { ...HOME } }, hydrated: true });
-    const shopTerms = { ...TERMS, locationConsentWording: SHOP_WORDING };
-    mocked.getGuidedSignup.mockResolvedValue({ signup: signup({ version: 0 }), ...shopTerms });
-    mocked.saveGuidedSignupStep.mockResolvedValue({
-      signup: signup({ version: 1, steps: { eligibility: HOME }, nextStep: "shop" }),
-      ...shopTerms,
-    });
-    await render(<SignupStartStep />);
-    await waitFor(() => expect(mocked.saveGuidedSignupStep).toHaveBeenCalledWith(0, "eligibility", HOME));
-    await waitFor(() => expect(useGuidedSignup.getState().homeUnavailable).toBe(true));
-    expect(useSignupDraft.getState().draft.eligibility?.shopKind).toBeNull();
-    expect(jest.requireMock("expo-router").router.replace).not.toHaveBeenCalledWith("/(auth)/signup/missions");
-  });
-});
-
-describe("the missions map", () => {
-  it("has no shop hours, and ends at Starter before the first job", async () => {
-    givenSignup(signup({ steps: { eligibility: HOME }, nextStep: "shop" }));
-    await render(<SignupMissionsScreen />);
-    await waitFor(() => expect(screen.getByText("0 of 5 done · about 4 min left")).toBeTruthy());
-    expect(screen.queryByText("Your hours")).toBeNull();
-    expect(screen.getByText("Get to Starter")).toBeTruthy();
-    expect(screen.getByText("Before your first job")).toBeTruthy();
-    expect(screen.getByRole("button", { name: /Continue: About you/ })).toBeTruthy();
+    expect(useSignupDraft.getState().draft.eligibility?.shopKind).toBe("home_printer");
   });
 });
 
@@ -151,10 +126,10 @@ describe("the home pin", () => {
   it("says who sees what beside GRIDGO's consent, and sends the private pin shape", async () => {
     givenSignup(signup({ steps: { eligibility: HOME, shop: { shopName: "Night prints", contactName: "A", phone: "+639170000412" } }, nextStep: "location" }));
     await render(<SignupPinStep />);
-    expect(screen.getByText("Your address stays private")).toBeTruthy();
+    expect(screen.getByText("Step 4 of 7 · Home printer")).toBeTruthy();
     expect(screen.getByText(HOME_CONSENT)).toBeTruthy();
 
-    await fireEvent.press(screen.getByRole("button", { name: /Save my pin/ }));
+    await fireEvent.press(screen.getByRole("button", { name: /Use this pin/ }));
     expect(screen.getByText("Enter your barangay.")).toBeTruthy();
     expect(mocked.saveGuidedSignupStep).not.toHaveBeenCalled();
 
@@ -163,7 +138,7 @@ describe("the home pin", () => {
     await fireEvent.changeText(screen.getByLabelText("Street"), "Example street");
     await fireEvent.press(screen.getByText("Boarding house"));
     await fireEvent.press(screen.getByText(HOME_CONSENT));
-    await fireEvent.press(screen.getByRole("button", { name: /Save my pin/ }));
+    await fireEvent.press(screen.getByRole("button", { name: /Use this pin/ }));
 
     await waitFor(() =>
       expect(mocked.saveGuidedSignupStep).toHaveBeenCalledWith(3, "location", {
@@ -177,19 +152,60 @@ describe("the home pin", () => {
   });
 });
 
+describe("the pickup point", () => {
+  const PIN = { lat: 7.07, lng: 125.61, label: "Sample barangay" };
+
+  it("starts at the home pin and sends GRIDGO's two wordings with the chosen place", async () => {
+    givenSignup(signup({ steps: { eligibility: HOME, location: { point: PIN } }, nextStep: "pickup" }));
+    await render(<SignupPickupStep />);
+    await fireEvent.press(screen.getByText("A landmark nearby"));
+    await fireEvent.press(screen.getByRole("button", { name: /Continue/ }));
+    await waitFor(() =>
+      expect(mocked.saveGuidedSignupStep).toHaveBeenCalledWith(3, "pickup", {
+        mode: "landmark",
+        point: { lat: PIN.lat, lng: PIN.lng },
+        description: "A landmark nearby",
+        consent: { accepted: true, wording: TERMS.homePickupPointConsentWording },
+        privacyAgreement: { accepted: true, wording: TERMS.homeFilePrivacyWording },
+      }),
+    );
+  });
+
+  it("needs no point for delivery only", async () => {
+    givenSignup(signup({ steps: { eligibility: HOME, location: { point: PIN } }, nextStep: "pickup" }));
+    await render(<SignupPickupStep />);
+    await fireEvent.press(screen.getByText("Delivery only"));
+    await fireEvent.press(screen.getByRole("button", { name: /Continue/ }));
+    await waitFor(() =>
+      expect(mocked.saveGuidedSignupStep).toHaveBeenCalledWith(3, "pickup", {
+        mode: "delivery_only",
+        privacyAgreement: { accepted: true, wording: TERMS.homeFilePrivacyWording },
+      }),
+    );
+  });
+});
+
 describe("what you print", () => {
-  it("asks only for documents on Short, A4 and Long", async () => {
+  it("has no A3 for a home printer, and prices Short, A4 and Long", async () => {
     givenSignup(signup({ steps: { eligibility: HOME }, nextStep: "prints" }));
     await render(<SignupPrintsStep />);
-    expect(screen.queryByText("A3")).toBeNull();
-    expect(screen.queryByText("Your shop prints")).toBeNull();
-    expect(screen.queryByText("Stapling, binding, photo paper")).toBeNull();
-    await fireEvent.press(screen.getByRole("button", { name: /Save/ }));
+    expect(screen.queryByText("I also print A3")).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: /Continue/ }));
     await waitFor(() =>
-      expect(mocked.saveGuidedSignupStep).toHaveBeenCalledWith(3, "prints", {
-        groups: ["documents"],
-        documents: { papers: ["short", "a4", "long"], colours: ["bw", "colour"], duplex: true },
-      }),
+      expect(mocked.saveGuidedSignupStep).toHaveBeenCalledWith(
+        3,
+        "prints",
+        expect.objectContaining({
+          documents: expect.objectContaining({
+            papers: ["short", "a4", "long"],
+            pricesMinor: {
+              short: { bw: 300, light: 500, full: 800 },
+              a4: { bw: 300, light: 500, full: 800 },
+              long: { bw: 400, light: 600, full: 1000 },
+            },
+          }),
+        }),
+      ),
     );
   });
 });
