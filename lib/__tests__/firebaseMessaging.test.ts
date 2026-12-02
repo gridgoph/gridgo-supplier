@@ -10,10 +10,13 @@ type Loaded = typeof import("../firebaseMessaging.ios");
 
 const getApps = jest.fn<unknown[], []>(() => []);
 const messagingInstance = { name: "messaging" };
+const apnsToken = "a".repeat(64);
+const readExpoToken = jest.fn(async (): Promise<string | null> => apnsToken);
 const native = {
   getMessaging: jest.fn(() => messagingInstance),
-  isDeviceRegisteredForRemoteMessages: jest.fn(() => false),
-  registerDeviceForRemoteMessages: jest.fn(async () => undefined),
+  isDeviceRegisteredForRemoteMessages: jest.fn(() => true),
+  getAPNSToken: jest.fn<Promise<string | null>, []>(async () => null),
+  setAPNSToken: jest.fn(async (): Promise<void> => undefined),
   getToken: jest.fn(async () => "fcm-ios-token"),
   onTokenRefresh: jest.fn(() => () => undefined),
 };
@@ -31,6 +34,7 @@ function load(): Loaded {
 beforeEach(() => {
   jest.clearAllMocks();
   getApps.mockReturnValue([]);
+  native.getAPNSToken.mockResolvedValue(null);
 });
 
 it("is absent when the build has no configured Firebase app", () => {
@@ -45,20 +49,61 @@ it("is absent, not thrown, when the native module will not load", () => {
   expect(load().getFirebaseMessaging()).toBeNull();
 });
 
-it("registers with APNs before asking for the FCM token", async () => {
+it("hands Firebase this launch's APNs token before asking for FCM, even on an already registered phone", async () => {
   getApps.mockReturnValue([{ name: "[DEFAULT]" }]);
+  let finishHandoff!: () => void;
+  let startHandoff!: () => void;
+  const handoffStarted = new Promise<void>((resolve) => {
+    startHandoff = resolve;
+  });
+  native.setAPNSToken.mockImplementationOnce(() => new Promise<void>((resolve) => {
+    finishHandoff = resolve;
+    startHandoff();
+  }));
   const firebase = load().getFirebaseMessaging();
+  const issued = firebase?.getToken(readExpoToken);
 
-  await expect(firebase?.getToken()).resolves.toBe("fcm-ios-token");
-  expect(native.registerDeviceForRemoteMessages).toHaveBeenCalledWith(messagingInstance);
+  await handoffStarted;
+  const fcmCallsDuringHandoff = native.getToken.mock.calls.length;
+  finishHandoff();
+  await expect(issued).resolves.toBe("fcm-ios-token");
+
+  expect(fcmCallsDuringHandoff).toBe(0);
+  expect(native.getAPNSToken).toHaveBeenCalledWith(messagingInstance);
+  expect(readExpoToken).toHaveBeenCalledTimes(1);
+  expect(native.setAPNSToken).toHaveBeenCalledWith(messagingInstance, apnsToken);
   expect(native.getToken).toHaveBeenCalledWith(messagingInstance);
 });
 
-it("does not register twice once the phone already is", async () => {
+it("reuses the token when Firebase already has it", async () => {
   getApps.mockReturnValue([{ name: "[DEFAULT]" }]);
-  native.isDeviceRegisteredForRemoteMessages.mockReturnValue(true);
-  await load().getFirebaseMessaging()?.getToken();
-  expect(native.registerDeviceForRemoteMessages).not.toHaveBeenCalled();
+  native.getAPNSToken.mockResolvedValue(apnsToken);
+
+  await expect(load().getFirebaseMessaging()?.getToken(readExpoToken)).resolves.toBe("fcm-ios-token");
+
+  expect(readExpoToken).not.toHaveBeenCalled();
+  expect(native.setAPNSToken).not.toHaveBeenCalled();
+});
+
+it("passes Apple's own registration refusal through unchanged", async () => {
+  getApps.mockReturnValue([{ name: "[DEFAULT]" }]);
+  native.getAPNSToken.mockRejectedValueOnce(new Error("unregistered"));
+  const refusal = new Error("no valid aps-environment entitlement");
+  readExpoToken.mockRejectedValueOnce(refusal);
+
+  await expect(load().getFirebaseMessaging()?.getToken(readExpoToken)).rejects.toBe(refusal);
+
+  expect(native.setAPNSToken).not.toHaveBeenCalled();
+  expect(native.getToken).not.toHaveBeenCalled();
+});
+
+it("does not ask for an FCM token when Expo has no APNs token", async () => {
+  getApps.mockReturnValue([{ name: "[DEFAULT]" }]);
+  readExpoToken.mockResolvedValueOnce(null);
+
+  await expect(load().getFirebaseMessaging()?.getToken(readExpoToken)).resolves.toBeNull();
+
+  expect(native.getToken).not.toHaveBeenCalled();
 });
 
 it("passes token refreshes through", () => {
