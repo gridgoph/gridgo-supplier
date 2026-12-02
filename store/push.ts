@@ -211,14 +211,18 @@ async function fetchToken(
   platform: DevicePlatform,
 ): Promise<{ token: string; provider: PushTokenProvider } | null> {
   const firebase = getFirebaseMessaging();
-  if (firebase) {
-    const token = await withDeadline(firebase.getToken(), api.API_REQUEST_MS);
-    return token ? { token, provider: "fcm" } : null;
-  }
+  const token = await withDeadline(
+    firebase ? firebase.getToken(readNativeToken) : readNativeToken(),
+    api.API_REQUEST_MS,
+  );
+  return token ? { token, provider: firebase ? "fcm" : pushTokenProvider(platform) } : null;
+}
+
+async function readNativeToken(): Promise<string | null> {
   const Notifications = notifications();
   if (!Notifications) return null;
-  const { data } = await withDeadline(Notifications.getDevicePushTokenAsync(), api.API_REQUEST_MS);
-  return typeof data === "string" && data ? { token: data, provider: pushTokenProvider(platform) } : null;
+  const { data } = await Notifications.getDevicePushTokenAsync();
+  return typeof data === "string" && data ? data : null;
 }
 
 /**
@@ -297,7 +301,8 @@ export const usePush = create<PushState>((set, get) => ({
         return false;
       }
     } catch (e) {
-      set({ busy: false, error: errorText(e) });
+      // On iPhone the retry card is for a failed registration after permission is granted.
+      set({ busy: false, error: Platform.OS === "ios" ? null : errorText(e) });
       return false;
     }
     set({ busy: false });
@@ -323,7 +328,8 @@ export const usePush = create<PushState>((set, get) => ({
     // Without one the phone is registered unclaimed, so an announcement can
     // still reach a handset nobody has signed in on.
     let signedIn = false;
-    set({ busy: true, error: null });
+    // Keep the iPhone's retry card visible until this attempt has an answer.
+    set((current) => ({ busy: true, error: platform === "ios" ? current.error : null }));
     try {
       signedIn = Boolean(await withDeadline(api.getAuthToken(), api.API_REQUEST_MS));
       const issued = await fetchToken(platform);

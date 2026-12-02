@@ -8,8 +8,8 @@
  */
 
 export type FirebaseMessaging = {
-  /** The FCM registration token for this installation. */
-  getToken: () => Promise<string>;
+  /** The FCM token, using Expo to read this launch's APNs token when Firebase needs it. */
+  getToken: (readApnsToken: () => Promise<string | null>) => Promise<string | null>;
   /** Firebase reissued the token; returns the unsubscribe. */
   onTokenRefresh: (listener: (token: string) => void) => () => void;
 };

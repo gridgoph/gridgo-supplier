@@ -412,6 +412,13 @@ export function pushOfferCopy(
     };
   }
   if (offer === "retry") {
+    if (Platform.OS === "ios") {
+      return {
+        title: "Finish setting up notifications",
+        body: "Notifications are allowed. Try again to get job alerts when GRIDGO is closed. Your alerts still arrive in the app.",
+        action: "Try again",
+      };
+    }
     return {
       title: "This phone is not registered for notifications",
       body: "Permission is on, but we could not register this phone, so nothing will reach it while GRIDGO is closed. Your alerts still arrive in the app.",

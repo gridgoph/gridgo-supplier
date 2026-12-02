@@ -39,11 +39,14 @@ export function getFirebaseMessaging(): FirebaseMessaging | null {
     const native = require("@react-native-firebase/messaging") as FirebaseMessagingNative;
     const messaging = native.getMessaging();
     cached = {
-      getToken: async () => {
-        // Firebase registers with APNs by itself at launch; asking again is
-        // harmless and covers a launch where that had not finished yet.
-        if (!native.isDeviceRegisteredForRemoteMessages(messaging)) {
-          await native.registerDeviceForRemoteMessages(messaging);
+      getToken: async (readApnsToken) => {
+        // UIKit can report a registered phone before Firebase receives this
+        // launch's APNs token. Expo waits for Apple's answer when needed.
+        const apnsToken = await native.getAPNSToken(messaging).catch(() => null);
+        if (!apnsToken) {
+          const token = await readApnsToken();
+          if (!token) return null;
+          await native.setAPNSToken(messaging, token);
         }
         return native.getToken(messaging);
       },

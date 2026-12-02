@@ -338,6 +338,70 @@ describe("the iPhone's token provider", () => {
     expect(unclaimed).toHaveBeenCalledWith("fcm-ios-token-9b1e", "ios", "fcm");
     unclaimed.mockRestore();
   });
+
+  it("lets Firebase read this launch's APNs token from Expo", async () => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    mocked.getPermissionsAsync.mockResolvedValue(granted as never);
+    const apnsToken = "a".repeat(64);
+    mocked.getDevicePushTokenAsync.mockResolvedValue({ type: "ios", data: apnsToken } as never);
+    const getToken = jest.fn(async (readApnsToken: () => Promise<string | null>) => {
+      return (await readApnsToken?.()) === apnsToken ? "fcm-ios-token" : "";
+    });
+    mockFirebase = { getToken, onTokenRefresh: jest.fn(() => () => undefined) };
+    const register = jest.spyOn(api, "registerDevice").mockResolvedValue({} as never);
+
+    try {
+      await usePush.getState().registerIfGranted();
+
+      expect(mocked.getDevicePushTokenAsync).toHaveBeenCalledTimes(1);
+      expect(register).toHaveBeenCalledWith("fcm-ios-token", "ios", "fcm");
+    } finally {
+      register.mockRestore();
+    }
+  });
+
+  it("reports the first failure and keeps it visible until the iPhone retry succeeds", async () => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    mocked.getPermissionsAsync.mockResolvedValue(granted as never);
+    const register = jest.spyOn(api, "registerDevice").mockResolvedValue({} as never);
+    const getToken = jest.fn<Promise<string>, []>();
+    mockFirebase = { getToken, onTokenRefresh: jest.fn(() => () => undefined) };
+
+    try {
+      let refuse!: (error: Error) => void;
+      let first!: Promise<void>;
+      await new Promise<void>((started) => {
+        getToken.mockImplementationOnce(() => new Promise((_, reject) => {
+          refuse = reject;
+          started();
+        }));
+        first = usePush.getState().registerIfGranted();
+      });
+      expect(usePush.getState()).toMatchObject({ busy: true, error: null });
+      refuse(new Error("APNs registration refused"));
+      await first;
+      expect(usePush.getState()).toMatchObject({ busy: false, error: expect.any(String) });
+
+      let issue!: (token: string) => void;
+      let retry!: Promise<void>;
+      await new Promise<void>((started) => {
+        getToken.mockImplementationOnce(() => new Promise((resolve) => {
+          issue = resolve;
+          started();
+        }));
+        retry = usePush.getState().registerIfGranted();
+      });
+      const retryState = usePush.getState();
+      issue("fcm-ios-token");
+      await retry;
+
+      expect(retryState).toMatchObject({ busy: true, error: expect.any(String) });
+      expect(usePush.getState()).toMatchObject({ busy: false, error: null, token: "fcm-ios-token" });
+      expect(mocked.requestPermissionsAsync).not.toHaveBeenCalled();
+    } finally {
+      register.mockRestore();
+    }
+  });
 });
 
 describe("subscribePushTokenRotation", () => {
@@ -380,6 +444,20 @@ describe("subscribePushTokenRotation", () => {
 });
 
 describe("enable", () => {
+  it("does not report a registration failure when the iPhone permission request fails", async () => {
+    Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+    mocked.requestPermissionsAsync.mockRejectedValueOnce(new Error("Permission request failed"));
+
+    try {
+      await expect(usePush.getState().enable()).resolves.toBe(false);
+
+      expect(usePush.getState()).toMatchObject({ busy: false, error: null });
+      expect(mocked.getDevicePushTokenAsync).not.toHaveBeenCalled();
+    } finally {
+      Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    }
+  });
+
   it("raises the dialog and registers when the shop says yes", async () => {
     mocked.requestPermissionsAsync.mockResolvedValue(granted as never);
     mocked.getPermissionsAsync.mockResolvedValue(granted as never);
