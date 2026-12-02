@@ -13,7 +13,7 @@ import { EXPRESS_OFFER_TYPE } from "@/lib/expressAlert";
 import { playProductionNudgeSting } from "@/lib/nudgeSound";
 import { useExpressAlert } from "@/store/expressAlert";
 import { PLAY_OPTIN_PUSH_TYPE } from "@/lib/playOptIn";
-import { TESTER_REMINDER_TYPE } from "@/lib/testerProgram";
+import { clearRetiredTesterProgram, RETIRED_TESTER_REMINDER_TYPE } from "@/lib/retiredTesterProgram";
 import {
   EXPRESS_ACCEPT_ACTION,
   parsePushData,
@@ -173,8 +173,8 @@ export function usePushNotifications(): void {
       if (generation !== liveGeneration() || pending.current !== target || !ready.current) return;
       pending.current = null;
       invalidate("*");
-      // Job screens sit behind approval; Operations chat and the tester asks do not.
-      const notGated = data.type === SUPPORT_MESSAGE_PUSH_TYPE || data.type === TESTER_REMINDER_TYPE || data.type === PLAY_OPTIN_PUSH_TYPE;
+      // Operations chat and Play opt-in are available while a shop waits for approval.
+      const notGated = data.type === SUPPORT_MESSAGE_PUSH_TYPE || data.type === PLAY_OPTIN_PUSH_TYPE;
       const staff = isShopStaff(useSession.getState().user);
       // Accept on an Express offer's notification: tap one, from the lock
       // screen. GRIDGO decides; a refusal (notes to read, time up) opens the
@@ -207,6 +207,10 @@ export function usePushNotifications(): void {
   }
   const spend = useRef(spendPending);
   useLayoutEffect(() => { spend.current = spendPending; });
+
+  useEffect(() => {
+    void clearRetiredTesterProgram();
+  }, []);
 
   useEffect(() => {
     // Register on **every launch**, signed in or not, and again whenever the
@@ -246,9 +250,15 @@ export function usePushNotifications(): void {
     const route = (identifier: string, data: unknown, title?: string | null, action?: string | null) => {
       // The same notification can arrive as a background tap and again as the
       // launch response, under two native identifiers; it opens once.
-      const key = pushTapKey(identifier, parsePushData(data));
+      const parsed = parsePushData(data);
+      const key = pushTapKey(identifier, parsed);
       if (routed.current.has(key)) return;
       routed.current.add(key);
+      // An upgrade may still hold the last tap on a delivered reminder.
+      if (parsed.type === RETIRED_TESTER_REMINDER_TYPE) {
+        withoutNativeModule(() => Notifications?.clearLastNotificationResponseAsync().catch(noop));
+        return;
+      }
       const release = releaseNoticeOpen(data, title, installChannel());
       if (release) {
         pending.current = null;
