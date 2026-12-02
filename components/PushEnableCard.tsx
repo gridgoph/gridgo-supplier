@@ -1,5 +1,5 @@
 import { Bell } from "lucide-react-native";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { useThemeColors } from "@/hooks/useTheme";
@@ -67,10 +67,13 @@ export function PushEnableCard({ spacing }: Props) {
   const openChannelSettings = usePush((s) => s.openChannelSettings);
   const signedIn = isSignedIn(useSession((s) => s.user));
 
-  const offer = pushOffer({ supported, signedIn, permission, failed: Boolean(error), channel });
+  const isIos = Platform.OS === "ios";
+  const failed = Boolean(error) && (!isIos || permission === "granted");
+  const offer = pushOffer({ supported, signedIn, permission, failed, channel });
   if (offer === "hidden") return null;
 
   const copy = pushOfferCopy(offer, signedIn);
+  const busyLabel = isIos && offer === "retry" ? "Trying again…" : "Asking…";
 
   return (
     <View
@@ -88,7 +91,7 @@ export function PushEnableCard({ spacing }: Props) {
       </View>
       <Text className="text-body text-text-secondary">{copy.body}</Text>
       <SecondaryButton
-        label={busy ? "Asking…" : copy.action}
+        label={busy ? busyLabel : copy.action}
         disabled={busy}
         onPress={() => {
           if (offer === "silent" || offer === "muted") {
