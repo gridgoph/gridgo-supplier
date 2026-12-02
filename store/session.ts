@@ -20,7 +20,6 @@ import { sessionWaitHold } from "@/lib/sessionWait";
 import { releaseClerkSession } from "@/lib/clerkSignIn";
 import { serializeDeviceMutation, usePush } from "@/store/push";
 import { usePlayOptIn } from "@/store/playOptIn";
-import { useTesterProgram } from "@/store/testerProgram";
 import { isSharedDevice } from "@/lib/sharedDevice";
 import { isJoiningTeam } from "@/store/teamJoin";
 import { useJobDrafts } from "@/store/jobDrafts";
@@ -573,14 +572,6 @@ api.setShopAccessHandler((code) => {
   else void state.recheckTeam();
 });
 
-// Launch reconciliation: a phone that opens signed out, or to an account this
-// app does not serve, keeps no tester reminder from whoever used it before.
-useSession.subscribe((state, previous) => {
-  const kind = state.identity.kind;
-  if (kind === previous.identity.kind || kind === "loading" || kind === "supplier") return;
-  useTesterProgram.getState().forget();
-});
-
 /**
  * Who the app is acting for, not only which login: on a shared shop phone the
  * login stays the Owner's while the person working changes (report F315793B).
@@ -618,10 +609,6 @@ useSession.subscribe((state, previous) => {
   // Home printing (switch, level, private pin) is one account's.
   useHomePrinter.getState().reset();
   useShopContact.getState().reset();
-  // Tester reminders belong to the shop signed in: signing out cancels them,
-  // and the next account's open plans its own.
-  if (next) useTesterProgram.getState().reset();
-  else useTesterProgram.getState().forget();
   // The Play opt-in answer is one account's; the next is asked afresh.
   usePlayOptIn.getState().reset();
   // Phone-only closures carry no account. They leave with the shop that was

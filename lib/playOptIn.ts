@@ -15,8 +15,7 @@ import { isEmailish } from "@/lib/onboardingSteps";
  * "Become a tester" on Play's own page, then install GRIDGO from Play — the
  * APK cannot count as a tester. GRIDGO decides who is asked (`show`); this
  * module only turns its answer into what the shop sees. Nothing here touches
- * a job, a price, a payout or the shop's hours. Once the Play build reports
- * in, the tester check-in card (`lib/testerProgram.ts`) takes over.
+ * a job, a price, a payout or the shop's hours.
  */
 
 /** The push GRIDGO sends to eligible Android installs; its tap opens the flow. */

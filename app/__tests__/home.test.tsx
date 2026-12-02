@@ -1,5 +1,7 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
+const mockGetTesterProgram = jest.fn().mockResolvedValue({ enrolled: false });
+
 jest.mock("expo-router", () => ({
   router: { push: jest.fn() },
   useFocusEffect: (callback: () => void) => {
@@ -24,6 +26,7 @@ jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   listJobs: jest.fn(async () => []),
   listNotifications: jest.fn(async () => []),
+  getTesterProgram: () => mockGetTesterProgram(),
   // An API from before operational readiness: Home draws what it always drew.
   getSupplierReadiness: jest.fn(async () => ({ readyForApproval: false, missing: [] })),
   getDownloadUrl: jest.fn(async () => ({
@@ -248,6 +251,30 @@ describe("phone notifications on Home", () => {
 
     expect(await screen.findByText("Get these on your phone")).toBeTruthy();
     expect(screen.getByText("Turn on notifications")).toBeTruthy();
+    await view.unmount();
+  });
+
+  it.each([
+    [approvedShop, "All jobs"],
+    [pendingShop, "Open accreditation"],
+  ])("keeps the shop's actions on Home without reading the retired check-in program", async (shop, action) => {
+    mockGetTesterProgram.mockResolvedValueOnce({
+      enrolled: true,
+      app: "supplier",
+      day: 4,
+      streak: 4,
+      checkedInToday: true,
+      runComplete: false,
+      stopped: false,
+      manilaDate: "2026-12-02",
+      nudge: null,
+    });
+    signIn(shop);
+    const view = await render(<HomeScreen />);
+
+    expect(await screen.findByText(action)).toBeTruthy();
+    expect(screen.queryByText(/Day \d+ of 14/)).toBeNull();
+    expect(mockGetTesterProgram).not.toHaveBeenCalled();
     await view.unmount();
   });
 
