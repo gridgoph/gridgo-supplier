@@ -95,7 +95,7 @@ it("shows what is left to Starter, and records the file agreement in GRIDGO's wo
 it("uploads the test print as sample_work", async () => {
   await render(<HomeLevels home={read({})} />);
   await fireEvent.press(await screen.findByTestId("paper-add-sample_work"));
-  await waitFor(() => expect(sendDocument).toHaveBeenCalledWith("sample_work", expect.anything(), expect.any(Function)));
+  await waitFor(() => expect(sendDocument).toHaveBeenCalledWith("sample_work", expect.anything(), expect.any(Function), expect.objectContaining({ signal: expect.anything() })));
 });
 
 it("says GRIDGO is checking once all is in, and asks for Verified papers next", async () => {

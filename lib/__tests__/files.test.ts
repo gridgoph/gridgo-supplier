@@ -1,4 +1,5 @@
-import * as FileSystem from "expo-file-system/legacy";
+import { File as DeviceFile } from "expo-file-system";
+import { getInfoAsync } from "expo-file-system/legacy";
 
 import * as api from "@/lib/api";
 import {
@@ -13,10 +14,20 @@ import {
   type UploadItem,
 } from "@/lib/files";
 
-jest.mock("expo-file-system/legacy", () => ({
-  createUploadTask: jest.fn(),
-  FileSystemUploadType: { MULTIPART: 1 },
+jest.mock("expo-crypto", () => {
+  let nextId = 0;
+  return { randomUUID: () => `test-upload-${++nextId}` };
+});
+jest.mock("expo-file-system/legacy", () => ({ getInfoAsync: jest.fn() }));
+jest.mock("expo-file-system", () => ({
+  File: jest.fn(),
+  UploadType: { MULTIPART: 1 },
 }));
+
+const createUploadTask = jest.fn<ReturnType<DeviceFile["createUploadTask"]>, Parameters<DeviceFile["createUploadTask"]>>();
+beforeEach(() => {
+  jest.mocked(DeviceFile).mockImplementation(() => ({ createUploadTask } as unknown as DeviceFile));
+});
 
 function item(partial: Partial<UploadItem> = {}): UploadItem {
   return {
@@ -102,9 +113,7 @@ describe("isProofImage", () => {
 describe("uploadStageLabel", () => {
   it("separates sending from still being saved", () => {
     expect(uploadStageLabel(item({ stage: "uploading", progress: 0.42 }))).toBe("Sending 42%");
-    expect(uploadStageLabel(item({ stage: "processing", progress: 1 }))).toContain(
-      "still saving",
-    );
+    expect(uploadStageLabel(item({ stage: "processing", progress: 1 }))).toBe("Checking file…");
   });
 
   /**
@@ -156,8 +165,8 @@ describe("messageFor", () => {
 describe("tooLargeMessage", () => {
   it("says the size and the limit", () => {
     const message = tooLargeMessage(250 * 1024 * 1024);
-    expect(message).toContain("250.0 MB");
-    expect(message).toContain("200 MB");
+    expect(message).toContain("250 MiB");
+    expect(message).toContain("200 MiB");
   });
 });
 
@@ -171,7 +180,7 @@ describe("upload authentication", () => {
   it("streams with a fresh Clerk token instead of a stale legacy bearer", async () => {
     api.setToken("legacy-token");
     api.setTokenProvider(async () => "fresh-clerk-token");
-    jest.mocked(FileSystem.createUploadTask).mockReturnValue({
+    createUploadTask.mockReturnValue({
       uploadAsync: jest.fn(async () => ({
         status: 201,
         body: JSON.stringify({ file: { fileId: "file_1" } }),
@@ -183,13 +192,12 @@ describe("upload authentication", () => {
       fileId: "file_1",
     });
 
-    expect(FileSystem.createUploadTask).toHaveBeenCalledWith(
+    expect(DeviceFile).toHaveBeenCalledWith("file:///proof.pdf");
+    expect(createUploadTask).toHaveBeenCalledWith(
       expect.stringContaining("/files"),
-      "file:///proof.pdf",
       expect.objectContaining({
         headers: expect.objectContaining({ Authorization: "Bearer fresh-clerk-token" }),
       }),
-      expect.any(Function),
     );
   });
 });
@@ -204,7 +212,7 @@ describe("upload on a shared shop phone", () => {
   });
 
   function refusing(code: string) {
-    jest.mocked(FileSystem.createUploadTask).mockReturnValue({
+    createUploadTask.mockReturnValue({
       uploadAsync: jest.fn(async () => ({ status: 403, body: JSON.stringify({ error: code }) })),
     } as never);
   }
@@ -219,12 +227,11 @@ describe("upload on a shared shop phone", () => {
       refusing(code);
       const result = await uploadFile(item(), "fulfilment_proof", jest.fn());
       expect(result.ok).toBe(false);
-      expect(FileSystem.createUploadTask).toHaveBeenCalledWith(
+      expect(DeviceFile).toHaveBeenCalledWith("file:///proof.pdf");
+    expect(createUploadTask).toHaveBeenCalledWith(
         expect.any(String),
-        "file:///proof.pdf",
-        expect.objectContaining({ headers: expect.objectContaining({ "X-GRIDGO-Worker-Token": "wkr_lito" }) }),
-        expect.any(Function),
-      );
+          expect.objectContaining({ headers: expect.objectContaining({ "X-GRIDGO-Worker-Token": "wkr_lito" }) }),
+        );
       expect(lost).toHaveBeenCalledWith(code);
       expect(api.workerHeaders()).toEqual({});
     },
@@ -236,7 +243,7 @@ describe("upload on a shared shop phone", () => {
     const lost = jest.fn();
     api.setWorkerLostHandler(lost);
     let answer: (value: { status: number; body: string }) => void = () => {};
-    jest.mocked(FileSystem.createUploadTask).mockReturnValue({
+    createUploadTask.mockReturnValue({
       uploadAsync: jest.fn(() => new Promise((resolve) => { answer = resolve; })),
     } as never);
     const sending = uploadFile(item(), "fulfilment_proof", jest.fn());
@@ -257,5 +264,157 @@ describe("upload on a shared shop phone", () => {
     await uploadFile(item(), "fulfilment_proof", jest.fn());
     expect(lost).not.toHaveBeenCalled();
     expect(api.workerHeaders()).toEqual({ "X-GRIDGO-Worker-Token": "wkr_lito" });
+  });
+});
+
+describe("large uploads", () => {
+  const mib = 1024 * 1024;
+  const native = createUploadTask;
+
+  beforeEach(() => {
+    jest.useFakeTimers();
+    api.setTokenProvider(async () => "clerk-token");
+    native.mockReset();
+  });
+
+  afterEach(() => {
+    api.setTokenProvider(null);
+    jest.useRealTimers();
+  });
+
+  function task(uploadAsync: () => Promise<unknown>) {
+    const cancel = jest.fn();
+    native.mockReturnValue({ uploadAsync, cancel } as never);
+    return cancel;
+  }
+
+  const response = (status = 201, body: unknown = { file: { fileId: "file_ready" } }) => ({
+    status, body: JSON.stringify(body), headers: {},
+  });
+
+  it.each([
+    ["catalog_item_photo", 15],
+    ["verification_document", 20],
+    ["packing_photo", 200],
+    ["production_photo", 200],
+    ["finished_product_photo", 200],
+    ["fulfilment_proof", 200],
+  ] as const)("accepts the exact %s limit and rejects one byte over", async (purpose, limit) => {
+    task(async () => response());
+    await expect(uploadFile(item({ sizeBytes: limit * mib }), purpose, jest.fn()))
+      .resolves.toEqual({ ok: true, fileId: "file_ready" });
+    await expect(uploadFile(item({ sizeBytes: limit * mib + 1 }), purpose, jest.fn()))
+      .resolves.toMatchObject({ ok: false, code: "file_too_large", maxBytes: limit * mib });
+    expect(native).toHaveBeenCalledTimes(1);
+  });
+
+  it("refuses an empty file before starting a request", async () => {
+    await expect(uploadFile(item({ sizeBytes: 0 }), "verification_document", jest.fn()))
+      .resolves.toMatchObject({ ok: false, code: "file_empty" });
+    expect(native).not.toHaveBeenCalled();
+  });
+
+  it("stats a local file that the picker did not size", async () => {
+    jest.mocked(getInfoAsync).mockResolvedValue({
+      exists: true, isDirectory: false, uri: "file:///proof.pdf", size: 21 * mib, modificationTime: 0,
+    });
+    await expect(uploadFile(item({ sizeBytes: null }), "verification_document", jest.fn()))
+      .resolves.toMatchObject({ ok: false, code: "file_too_large", maxBytes: 20 * mib });
+    expect(native).not.toHaveBeenCalled();
+  });
+
+  it("reports the server's structured 413 limit and distinguishes an edge refusal and timeout", async () => {
+    task(jest.fn()
+      .mockResolvedValueOnce(response(413, { error: "file_too_large", maxBytes: 20 * mib }))
+      .mockResolvedValueOnce({ status: 413, body: "<html>Too large</html>", headers: {} })
+      .mockResolvedValueOnce({ status: 524, body: "<html>Timeout</html>", headers: {} }));
+    const proof = item({ sizeBytes: 42 * mib });
+    await expect(uploadFile(proof, "fulfilment_proof", jest.fn())).resolves.toMatchObject({
+      ok: false, code: "file_too_large", maxBytes: 20 * mib,
+      error: "This file is 42 MiB. The limit for this upload is 20 MiB.",
+    });
+    await expect(uploadFile(proof, "fulfilment_proof", jest.fn()))
+      .resolves.toMatchObject({ ok: false, code: "upload_request_too_large" });
+    await expect(uploadFile(proof, "fulfilment_proof", jest.fn()))
+      .resolves.toMatchObject({ ok: false, code: "upload_check_timeout" });
+  });
+
+  it("stops a stalled transfer but gives the server a separate checking window", async () => {
+    const cancel = task(() => new Promise(() => {}));
+    const proof = item({ sizeBytes: 200 * mib });
+    const stalled = uploadFile(proof, "fulfilment_proof", jest.fn());
+    await jest.advanceTimersByTimeAsync(46_000);
+    await expect(stalled).resolves.toMatchObject({ ok: false, code: "upload_stalled" });
+    expect(cancel).toHaveBeenCalledTimes(1);
+
+    const progress = jest.fn();
+    const checking = uploadFile(proof, "fulfilment_proof", progress);
+    await jest.advanceTimersByTimeAsync(0);
+    native.mock.lastCall?.[1]?.onProgress?.({ bytesSent: 200 * mib, totalBytes: 200 * mib });
+    expect(progress).toHaveBeenLastCalledWith(1);
+    await jest.advanceTimersByTimeAsync(46_000);
+    expect(cancel).toHaveBeenCalledTimes(1);
+    await jest.advanceTimersByTimeAsync(84_000);
+    await expect(checking).resolves.toMatchObject({ ok: false, code: "upload_check_timeout" });
+    expect(cancel).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets a paced 200 MiB transfer keep moving until the independent total budget", async () => {
+    const cancel = task(() => new Promise(() => {}));
+    const proof = item({ sizeBytes: 200 * mib });
+    const onProgress = jest.fn();
+    const result = uploadFile(proof, "fulfilment_proof", onProgress);
+    await jest.advanceTimersByTimeAsync(0);
+    const progress = native.mock.lastCall?.[1]?.onProgress;
+    for (let step = 1; step <= 21; step++) {
+      await jest.advanceTimersByTimeAsync(40_000);
+      progress?.({ bytesSent: step * 8 * mib, totalBytes: 200 * mib });
+    }
+    expect(cancel).not.toHaveBeenCalled();
+    expect(onProgress).toHaveBeenLastCalledWith(0.84);
+    await jest.advanceTimersByTimeAsync(20_000);
+    await expect(result).resolves.toMatchObject({ ok: false, code: "upload_transfer_timeout" });
+    expect(cancel).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the key after a dropped connection and honors Retry-After before accepting replay", async () => {
+    task(jest.fn()
+      .mockRejectedValueOnce(new Error("Lost connection"))
+      .mockResolvedValueOnce({ ...response(409, { error: "upload_in_progress" }), headers: { "retry-after": "3" } })
+      .mockResolvedValueOnce(response(200, { file: { fileId: "file_ready", state: "ready", purpose: "fulfilment_proof" } })));
+    const proof = item();
+    await expect(uploadFile(proof, "fulfilment_proof", jest.fn())).resolves.toMatchObject({
+      ok: false, code: "upload_network_error",
+    });
+    const retry = uploadFile(proof, "fulfilment_proof", jest.fn());
+    await jest.advanceTimersByTimeAsync(2999);
+    expect(native).toHaveBeenCalledTimes(2);
+    await jest.advanceTimersByTimeAsync(1);
+    await expect(retry).resolves.toEqual({ ok: true, fileId: "file_ready" });
+    const keys = native.mock.calls.map((call) => call[1]?.headers?.["Idempotency-Key"]);
+    expect(keys[0]).toEqual(expect.any(String));
+    expect(keys).toEqual([keys[0], keys[0], keys[0]]);
+  });
+
+  it("cancels one of two simultaneous uploads without affecting the other", async () => {
+    const cancels = [jest.fn(async () => {}), jest.fn(async () => {})];
+    let finishSecond: (value: ReturnType<typeof response>) => void = () => {};
+    native.mockReturnValueOnce({ uploadAsync: () => new Promise(() => {}), cancel: cancels[0] } as never)
+      .mockReturnValueOnce({
+        uploadAsync: () => new Promise((resolve) => { finishSecond = resolve; }),
+        cancel: cancels[1],
+      } as never);
+    const controller = new AbortController();
+    const first = uploadFile(item(), "fulfilment_proof", jest.fn(), { signal: controller.signal });
+    const second = uploadFile(item({ key: "up_2" }), "fulfilment_proof", jest.fn());
+    await jest.advanceTimersByTimeAsync(0);
+    controller.abort();
+    await expect(first).resolves.toMatchObject({ ok: false, code: "upload_cancelled" });
+    expect(cancels[0]).toHaveBeenCalledTimes(1);
+    expect(cancels[1]).not.toHaveBeenCalled();
+    expect(native.mock.calls[0][1]?.headers?.["Idempotency-Key"])
+      .not.toBe(native.mock.calls[1][1]?.headers?.["Idempotency-Key"]);
+    finishSecond(response());
+    await expect(second).resolves.toEqual({ ok: true, fileId: "file_ready" });
   });
 });

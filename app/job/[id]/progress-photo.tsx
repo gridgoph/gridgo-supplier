@@ -269,6 +269,8 @@ export default function ProgressPhotoScreen() {
               items={upload.items}
               onRetry={(key) => void upload.retry(key)}
               onRemove={upload.remove}
+              onCancel={upload.cancel}
+              onReplace={(key) => void upload.replace(key)}
               wording="photo"
               emptyHint=""
             />

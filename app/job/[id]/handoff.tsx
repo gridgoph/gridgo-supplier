@@ -14,7 +14,7 @@ import { CounterCheckPanel } from "@/components/CounterCheckPanel";
 import { PackagingChecklist } from "@/components/PackagingChecklist";
 import { expressReadyNow, packagingCheck, packagingHeld, stepRequirement } from "@/lib/packagingReadiness";
 import { ReceiptScanCard } from "@/components/ReceiptScanCard";
-import { RECEIPT_SCAN_MAX_BYTES, RECEIPT_SCAN_NEEDED, receiptScanOf } from "@/lib/receiptScan";
+import { RECEIPT_SCAN_NEEDED, receiptScanOf } from "@/lib/receiptScan";
 import { FlowScreen } from "@/components/FlowScreen";
 import { PackageInvoiceNotice } from "@/components/PackageInvoiceNotice";
 import { PrimaryButton } from "@/components/PrimaryButton";
@@ -95,7 +95,7 @@ export default function HandoffScreen() {
   const action = useJobAction();
   const colors = useThemeColors();
   const upload = useFileUpload("packing_photo");
-  const receipt = useFileUpload("supplier_invoice", { maxBytes: RECEIPT_SCAN_MAX_BYTES });
+  const receipt = useFileUpload("supplier_invoice");
   const [replacing, setReplacing] = useState(false);
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
@@ -473,6 +473,8 @@ export default function HandoffScreen() {
           items={receipt.items}
           onRetry={(key) => void receipt.retry(key)}
           onRemove={receipt.remove}
+          onCancel={receipt.cancel}
+          onReplaceFile={(key) => void receipt.replace(key)}
           onReplace={() => setReplacing(true)}
           onKeep={() => {
             for (const item of receipt.items) if (item.stage !== "attached") receipt.remove(item.key);
@@ -534,6 +536,8 @@ export default function HandoffScreen() {
                 items={upload.items}
                 onRetry={(key) => void upload.retry(key)}
                 onRemove={upload.remove}
+                onCancel={upload.cancel}
+                onReplace={(key) => void upload.replace(key)}
                 wording="photo"
                 emptyHint=""
               />

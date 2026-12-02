@@ -12,7 +12,6 @@ import { SetupRequestList } from "@/components/templates/SetupRequestList";
 import { useFileUpload } from "@/hooks/useFileUpload";
 import { storedUploads } from "@/lib/files";
 import {
-  SETUP_FILE_MAX_BYTES,
   SETUP_FILE_TYPES,
   SETUP_FILES_MAX,
   type SetupRequest,
@@ -32,7 +31,7 @@ import { askForSetup, loadSetupRequests } from "@/lib/productTemplatesApi";
  * them there), so this app asks for no new permission.
  */
 export default function SetupHelpScreen() {
-  const upload = useFileUpload("product_setup", { maxBytes: SETUP_FILE_MAX_BYTES });
+  const upload = useFileUpload("product_setup");
   const [message, setMessage] = useState("");
   const [tried, setTried] = useState(false);
   const [sending, setSending] = useState(false);
@@ -114,6 +113,8 @@ export default function SetupHelpScreen() {
             items={upload.items}
             onRetry={(key) => void upload.retry(key)}
             onRemove={upload.remove}
+            onCancel={upload.cancel}
+            onReplace={(key) => void upload.replace(key)}
             emptyHint="A clear photo of the price list on your wall works."
             wording="photo"
           />

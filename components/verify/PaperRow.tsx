@@ -2,13 +2,14 @@ import { Camera, FileText, IdCard, Printer, ReceiptText, RotateCcw, ScanFace } f
 import { Text, View } from "react-native";
 import { Pressable } from "@/components/Pressable";
 
+import { UploadPhaseAnnouncement } from "@/components/UploadRowDetails";
 import { StatusChip } from "@/components/StatusChip";
 import { useThemeColors } from "@/hooks/useTheme";
 
 export type PaperRowState =
   | { kind: "missing" }
   | { kind: "sending"; progress: number }
-  | { kind: "failed"; message: string }
+  | { kind: "failed"; message: string; fileName?: string; needsReplacement?: boolean }
   | { kind: "checking"; sentAt: string | null };
 
 /** A paper to send: a shop's (`lib/shopVerification`) or a home printer's (`lib/homePrinter`). */
@@ -40,17 +41,23 @@ export function PaperRow({
   state,
   onAdd,
   onRetry,
+  onCancel,
 }: {
   definition: PaperRowDefinition;
   state: PaperRowState;
   onAdd: () => void;
   onRetry: () => void;
+  onCancel?: () => void;
 }) {
   const colors = useThemeColors();
   const Icon = ICON[definition.paper] ?? FileText;
+  const uploading = state.kind === "sending" && state.progress < 1;
+  const phase = state.kind === "sending" ? uploading ? "Sending file" : "Checking file…"
+    : state.kind === "checking" ? "Sent for review" : state.kind === "failed" ? state.message : "";
 
   return (
     <View className="gap-2 py-3" testID={`paper-${definition.paper}`}>
+      <UploadPhaseAnnouncement message={phase ? `${definition.title}. ${phase}` : ""} />
       <View className="flex-row items-center gap-3">
         <View className="h-11 w-11 items-center justify-center rounded-field bg-surface-variant">
           <Icon size={20} color={colors.textPrimary} strokeWidth={2} aria-hidden />
@@ -64,19 +71,27 @@ export function PaperRow({
         {state.kind === "checking" ? (
           <StatusChip tone="info" icon="clock" label="Checking" />
         ) : state.kind === "sending" ? (
-          <Text className="text-caption font-medium text-text-secondary">
-            {Math.round(state.progress * 100)}%
-          </Text>
+          <View className="items-end">
+            <Text className="text-caption font-medium text-text-secondary">
+              {uploading ? `${Math.floor(state.progress * 100)}%` : "Checking file…"}
+            </Text>
+            {onCancel ? (
+              <Pressable accessibilityRole="button" accessibilityLabel={`Cancel upload of ${definition.title}`}
+                className="gg-touch justify-center" onPress={onCancel}>
+                <Text className="text-caption text-text-secondary underline">Cancel</Text>
+              </Pressable>
+            ) : null}
+          </View>
         ) : state.kind === "failed" ? (
           <Pressable
-            onPress={onRetry}
+            onPress={state.needsReplacement ? onAdd : onRetry}
             accessibilityRole="button"
-            accessibilityLabel={`Try again: ${definition.title}`}
+            accessibilityLabel={`${state.needsReplacement ? "Replace" : "Try again"}: ${definition.title}`}
             className="gg-touch flex-row items-center gap-1.5 rounded-pill border border-outline bg-surface px-4"
             style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
           >
             <RotateCcw size={16} color={colors.textPrimary} strokeWidth={2.25} aria-hidden />
-            <Text className="text-button text-text-primary">Try again</Text>
+            <Text className="text-button text-text-primary">{state.needsReplacement ? "Replace" : "Try again"}</Text>
           </Pressable>
         ) : (
           <Pressable
@@ -92,18 +107,21 @@ export function PaperRow({
           </Pressable>
         )}
       </View>
-      {state.kind === "sending" ? (
+      {state.kind === "sending" && uploading ? (
         <View
           className="h-1 overflow-hidden rounded-pill bg-surface-variant"
           accessibilityRole="progressbar"
           accessibilityLabel={`Sending ${definition.title}`}
-          accessibilityValue={{ min: 0, max: 100, now: Math.round(state.progress * 100) }}
+          accessibilityValue={{ min: 0, max: 100, now: Math.floor(state.progress * 100) }}
         >
           <View className="h-1 rounded-pill bg-accent" style={{ width: `${Math.max(4, state.progress * 100)}%` }} />
         </View>
       ) : null}
       {state.kind === "failed" ? (
-        <Text className="text-caption text-error">{state.message}</Text>
+        <View className="gap-0.5">
+          {state.fileName ? <Text className="text-caption text-text-muted" numberOfLines={1}>{state.fileName}</Text> : null}
+          <Text className="text-caption text-error">{state.message}</Text>
+        </View>
       ) : null}
     </View>
   );

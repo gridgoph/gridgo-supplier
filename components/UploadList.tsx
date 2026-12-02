@@ -1,14 +1,13 @@
-import { FileCheck, FileWarning, Paperclip, RotateCcw, Trash2 } from "lucide-react-native";
-import { Pressable, Text, View } from "react-native";
+import { FileCheck, FileWarning, Paperclip } from "lucide-react-native";
+import { Text, View } from "react-native";
 
 import { SamplePhoto } from "@/components/SamplePhoto";
+import { UploadRowAnnouncement, UploadRowControls, type UploadRowActions } from "@/components/UploadRowDetails";
 import { isProofImage, proofDocumentKind, uploadStageLabel, type UploadItem } from "@/lib/files";
 import { useThemeColors } from "@/hooks/useTheme";
 
-type Props = {
+type Props = UploadRowActions & {
   items: UploadItem[];
-  onRetry: (key: string) => void;
-  onRemove: (key: string) => void;
   /** Shown when nothing has been picked yet. An invitation, not a shrug. */
   emptyHint: string;
   /** How a saved and an attached file are named. A progress photo is sent, not filed. */
@@ -27,7 +26,7 @@ type Props = {
  * inside the same crop-mark frame as a listing sample. A PDF is a document
  * tile (name and type), never a broken image.
  */
-export function UploadList({ items, onRetry, onRemove, emptyHint, wording = "proof" }: Props) {
+export function UploadList({ items, emptyHint, wording = "proof", ...actions }: Props) {
   const colors = useThemeColors();
 
   if (!items.length) {
@@ -38,12 +37,13 @@ export function UploadList({ items, onRetry, onRemove, emptyHint, wording = "pro
     <View className="gap-2">
       {items.map((item) => {
         const settled = item.stage === "stored" || item.stage === "attached";
-        const photograph = isProofImage(item) && Boolean(item.uri);
+        const photograph = isProofImage(item) && Boolean(item.uri) && !item.needsReplacement;
         return (
           <View
             key={item.key}
             className="gap-2 rounded-field border border-outline bg-surface p-3"
           >
+            <UploadRowAnnouncement item={item} wording={wording} />
             {photograph ? (
               <SamplePhoto
                 localUri={item.uri}
@@ -81,29 +81,7 @@ export function UploadList({ items, onRetry, onRemove, emptyHint, wording = "pro
                 </Text>
               </View>
 
-              {item.stage === "failed" && item.uri ? (
-                <Pressable
-                  onPress={() => onRetry(item.key)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Send ${item.fileName} again`}
-                  className="gg-touch items-center justify-center px-2"
-                >
-                  <RotateCcw size={20} color={colors.textPrimary} strokeWidth={2} />
-                </Pressable>
-              ) : null}
-
-              {item.stage !== "uploading" &&
-              item.stage !== "processing" &&
-              item.stage !== "attached" ? (
-                <Pressable
-                  onPress={() => onRemove(item.key)}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Remove ${item.fileName}`}
-                  className="gg-touch items-center justify-center px-2"
-                >
-                  <Trash2 size={20} color={colors.textMuted} strokeWidth={2} />
-                </Pressable>
-              ) : null}
+              <UploadRowControls item={item} {...actions} />
             </View>
 
             {item.stage === "uploading" ? (
@@ -111,11 +89,11 @@ export function UploadList({ items, onRetry, onRemove, emptyHint, wording = "pro
                 className="h-1 w-full overflow-hidden rounded-pill bg-outline"
                 accessibilityRole="progressbar"
                 accessibilityLabel={`Sending ${item.fileName}`}
-                accessibilityValue={{ min: 0, max: 100, now: Math.round(item.progress * 100) }}
+                accessibilityValue={{ min: 0, max: 100, now: Math.floor(item.progress * 100) }}
               >
                 <View
                   className="h-1 rounded-pill bg-accent"
-                  style={{ width: `${Math.max(2, Math.round(item.progress * 100))}%` }}
+                  style={{ width: `${Math.max(2, Math.floor(item.progress * 100))}%` }}
                 />
               </View>
             ) : null}

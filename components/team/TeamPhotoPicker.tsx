@@ -30,7 +30,7 @@ type Props = {
  */
 export function TeamPhotoPicker({ name, photoFileId, onStored, disabled = false }: Props) {
   const colors = useThemeColors();
-  const upload = useFileUpload("shop_team_photo", { maxBytes: TEAM_PHOTO_MAX_BYTES });
+  const upload = useFileUpload("shop_team_photo");
   const latest = upload.items[upload.items.length - 1] ?? null;
   const reported = useRef<string | null>(null);
 

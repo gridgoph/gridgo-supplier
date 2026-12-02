@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ArrowUpToLine, BadgeCheck, CalendarCheck, Infinity as NoLimit } from "lucide-react-native";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
@@ -11,22 +11,15 @@ import { PaperRow, type PaperRowState } from "@/components/verify/PaperRow";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useShopVerification } from "@/hooks/useShopVerification";
 import { useThemeColors } from "@/hooks/useTheme";
-import { choosePhoto, discardPickedCopy, takePhoto, type PickOutcome } from "@/lib/pickFile";
+import { choosePhoto, takePhoto, type PickOutcome } from "@/lib/pickFile";
 import {
   papersOnFile,
   VERIFICATION_PAPERS,
   verificationBenefits,
   type VerificationPaper,
 } from "@/lib/shopVerification";
-import { sendDocument } from "@/lib/verification";
+import { usePaperUploads } from "@/hooks/usePaperUploads";
 import { afterNativePresentation, askPick } from "@/store/sheets";
-import type { PickedDocument } from "@/store/signupDraft";
-
-type Local =
-  | { kind: "sending"; progress: number; picked: PickedDocument }
-  | { kind: "failed"; message: string; picked: PickedDocument }
-  | { kind: "sent"; at: string };
-
 const BENEFIT_ICONS = [BadgeCheck, ArrowUpToLine, NoLimit, CalendarCheck] as const;
 
 /**
@@ -55,57 +48,11 @@ function ShopVerifyScreen({ first }: { first?: string }) {
   const firstRun = first === "1";
   const { read, reload } = useShopVerification();
   const { refreshing, onRefresh } = usePullToRefresh(reload);
-  const [local, setLocal] = useState<Partial<Record<VerificationPaper, Local>>>({});
   const [problem, setProblem] = useState<string | null>(null);
-  // Picks still held for a retry. Leaving the screen abandons them, and their
-  // cached copies go with it: an ID must not outlive its upload on the phone.
-  const held = useRef(new Map<VerificationPaper, PickedDocument>());
-  const mounted = useRef(true);
-  useEffect(() => {
-    mounted.current = true;
-    const picks = held.current;
-    return () => {
-      mounted.current = false;
-      for (const picked of picks.values()) void discardPickedCopy(picked);
-      picks.clear();
-    };
-  }, []);
+  const { local, send, cancel } = usePaperUploads<VerificationPaper>(() => void reload());
 
   const onFile = read ? papersOnFile(read.files) : {};
   const v = read?.verification ?? null;
-
-  async function send(paper: VerificationPaper, picked: PickedDocument) {
-    // A new pick for the same paper replaces, and forgets, the one before.
-    const previous = held.current.get(paper);
-    if (previous && previous !== picked) void discardPickedCopy(previous);
-    held.current.set(paper, picked);
-    setLocal((s) => ({ ...s, [paper]: { kind: "sending", progress: 0, picked } }));
-    const outcome = await sendDocument(paper, picked, (progress) => {
-      if (mounted.current) setLocal((s) => ({ ...s, [paper]: { kind: "sending", progress, picked } }));
-    });
-    if (outcome.status === "saved" || !mounted.current) {
-      // GRIDGO has it (or the screen is gone): the phone's copy goes now.
-      if (held.current.get(paper) === picked) held.current.delete(paper);
-      void discardPickedCopy(picked);
-    }
-    if (!mounted.current) return;
-    if (outcome.status === "saved") {
-      setLocal((s) => ({ ...s, [paper]: { kind: "sent", at: new Date().toISOString() } }));
-      void reload();
-      return;
-    }
-    setLocal((s) => ({
-      ...s,
-      [paper]: {
-        kind: "failed",
-        picked,
-        message:
-          outcome.status === "failed"
-            ? outcome.message
-            : "GRIDGO is not taking papers in the app yet. Try again later.",
-      },
-    }));
-  }
 
   async function add(paper: VerificationPaper) {
     const how = await askPick({
@@ -132,7 +79,9 @@ function ShopVerifyScreen({ first }: { first?: string }) {
   function stateOf(paper: VerificationPaper): PaperRowState {
     const mine = local[paper];
     if (mine?.kind === "sending") return { kind: "sending", progress: mine.progress };
-    if (mine?.kind === "failed") return { kind: "failed", message: mine.message };
+    if (mine?.kind === "failed") {
+      return { kind: "failed", message: mine.message, fileName: mine.picked.fileName, needsReplacement: mine.needsReplacement };
+    }
     const filed = onFile[paper];
     if (filed) return { kind: "checking", sentAt: filed.sentAt };
     if (mine?.kind === "sent") return { kind: "checking", sentAt: mine.at };
@@ -201,6 +150,7 @@ function ShopVerifyScreen({ first }: { first?: string }) {
                   definition={definition}
                   state={states[index]}
                   onAdd={() => void add(definition.paper)}
+                  onCancel={() => cancel(definition.paper)}
                   onRetry={() => {
                     if (mine?.kind === "failed") void send(definition.paper, mine.picked);
                   }}
