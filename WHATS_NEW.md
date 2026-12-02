@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.543 (Fix)
+
+- Job alerts are more reliable after you reopen GRIDGO on iPhone.
+
 ## 1.0.538 (Improvement)
 
 - The daily tester check-in and its reminders have ended.
