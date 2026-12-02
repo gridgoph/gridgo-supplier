@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { uploadKeyFor } from "@/lib/files";
 import { createPersistStorage } from "@/lib/persistStorage";
 import { sendDocument, VERIFICATION_DOCUMENTS } from "@/lib/verification";
 import type { DocumentKind, PickedDocument } from "@/store/signupDraft";
@@ -27,6 +28,7 @@ export type DocumentEntry = {
   progress: number;
   /** Names what went wrong and how to fix it. Never a code. */
   error: string | null;
+  needsReplacement?: boolean;
 };
 
 type AccreditationDocsState = {
@@ -46,14 +48,16 @@ type AccreditationDocsState = {
 function patchEntry(
   entries: Partial<Record<DocumentKind, DocumentEntry>>,
   kind: DocumentKind,
+  uploadKey: string,
   next: Partial<DocumentEntry>,
 ): Partial<Record<DocumentKind, DocumentEntry>> {
   const current = entries[kind];
-  if (!current) return entries;
+  if (!current || current.picked.uploadKey !== uploadKey) return entries;
   return { ...entries, [kind]: { ...current, ...next } };
 }
 
 let sending = false;
+const attempts = new Map<DocumentKind, AbortController>();
 
 export const useAccreditationDocs = create<AccreditationDocsState>()(
   persist(
@@ -75,12 +79,14 @@ export const useAccreditationDocs = create<AccreditationDocsState>()(
         set((s) => ({
           entries: { ...s.entries, [kind]: { picked, stage: "queued", progress: 0, error: null } },
         })),
-      remove: (kind) =>
+      remove: (kind) => {
+        attempts.get(kind)?.abort();
         set((s) => {
           const entries = { ...s.entries };
           delete entries[kind];
           return { entries };
-        }),
+        });
+      },
       send: async () => {
         // One pass at a time. A second caller (the screen refocusing while the
         // first pass runs) would otherwise upload the same permit twice.
@@ -90,34 +96,50 @@ export const useAccreditationDocs = create<AccreditationDocsState>()(
           for (const definition of VERIFICATION_DOCUMENTS) {
             const kind = definition.kind;
             const entry = get().entries[kind];
-            if (!entry || entry.stage === "sent" || entry.stage === "sending") continue;
+            if (!entry || entry.stage === "sent" || entry.stage === "sending" || entry.needsReplacement) continue;
 
+            // Persist the key before sending so a restart can replay a lost response.
+            const uploadKey = uploadKeyFor(entry.picked);
+            const picked = { ...entry.picked, uploadKey };
+            const attempt = new AbortController();
+            attempts.set(kind, attempt);
             set((s) => ({
-              entries: patchEntry(s.entries, kind, { stage: "sending", progress: 0, error: null }),
+              entries: { ...s.entries, [kind]: { picked, stage: "sending", progress: 0, error: null } },
             }));
+            try {
+              const outcome = await sendDocument(kind, picked, (progress) => {
+                set((s) => ({ entries: patchEntry(s.entries, kind, uploadKey, { progress }) }));
+              }, { signal: attempt.signal });
 
-            const outcome = await sendDocument(kind, entry.picked, (progress) => {
-              set((s) => ({ entries: patchEntry(s.entries, kind, { progress }) }));
-            });
-
-            set((s) => ({
-              entries: patchEntry(s.entries, kind, {
-                stage:
-                  outcome.status === "saved"
-                    ? "sent"
-                    : outcome.status === "not_open_yet"
-                      ? "not_open_yet"
-                      : "failed",
-                progress: outcome.status === "saved" ? 1 : 0,
-                error: outcome.status === "failed" ? outcome.message : null,
-              }),
-            }));
+              set((s) => ({
+                entries: patchEntry(s.entries, kind, uploadKey, {
+                  stage:
+                    outcome.status === "saved"
+                      ? "sent"
+                      : outcome.status === "not_open_yet"
+                        ? "not_open_yet"
+                        : "failed",
+                  progress: outcome.status === "saved" ? 1 : 0,
+                  error: outcome.status === "failed" ? outcome.message : null,
+                  needsReplacement: outcome.status === "failed" && outcome.needsReplacement,
+                }),
+              }));
+            } finally {
+              attempts.delete(kind);
+            }
           }
         } finally {
           sending = false;
+          // A replacement can be queued while the previous file is unwinding.
+          if (Object.values(get().entries).some((entry) => entry?.stage === "queued")) {
+            void get().send();
+          }
         }
       },
-      clear: () => set({ entries: {} }),
+      clear: () => {
+        for (const attempt of attempts.values()) attempt.abort();
+        set({ entries: {} });
+      },
       markHydrated: () => set({ hydrated: true }),
     }),
     {

@@ -21,6 +21,8 @@ type Props = {
   onRetry: (key: string) => void;
   onRemove: (key: string) => void;
   onReplace: () => void;
+  onReplaceFile?: (key: string) => void;
+  onCancel?: (key: string) => void;
   onKeep: () => void;
   disabled?: boolean;
 };
@@ -43,6 +45,8 @@ export function ReceiptScanCard({
   onRemove,
   onReplace,
   onKeep,
+  onReplaceFile,
+  onCancel,
   disabled,
 }: Props) {
   const colors = useThemeColors();
@@ -81,6 +85,8 @@ export function ReceiptScanCard({
           items={shown}
           onRetry={onRetry}
           onRemove={onRemove}
+          onReplace={onReplaceFile}
+          onCancel={onCancel}
           wording="photo"
           emptyHint=""
         />

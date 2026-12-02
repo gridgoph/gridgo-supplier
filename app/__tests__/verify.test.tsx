@@ -106,7 +106,7 @@ describe("Get verified", () => {
     });
     await render(<VerifyScreen />);
     await fireEvent.press(await screen.findByTestId("paper-add-valid_id"));
-    await waitFor(() => expect(sendDocument).toHaveBeenCalledWith("valid_id", picked, expect.any(Function)));
+    await waitFor(() => expect(sendDocument).toHaveBeenCalledWith("valid_id", picked, expect.any(Function), expect.objectContaining({ signal: expect.anything() })));
     expect(await screen.findByText("Checking")).toBeTruthy();
     expect(screen.getByText("Verified shops get more jobs")).toBeTruthy();
     // The phone's copy of the ID goes once GRIDGO has it.

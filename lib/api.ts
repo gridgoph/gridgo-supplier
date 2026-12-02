@@ -1205,14 +1205,17 @@ export const API_REQUEST_MS = 20_000;
 
 async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const generation = liveGeneration();
-  const { ignoreUnauthorized, ...fetchInit } = init;
+  const { ignoreUnauthorized, signal, ...fetchInit } = init;
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...(fetchInit.headers as Record<string, string> | undefined),
   };
   if (fetchInit.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), API_REQUEST_MS);
+  const abort = () => controller.abort();
+  const timer = setTimeout(abort, API_REQUEST_MS);
+  if (signal?.aborted) abort();
+  else signal?.addEventListener("abort", abort, { once: true });
   const aborted = new Promise<never>((_, reject) => {
     const fail = () => {
       const error = new Error("Aborted");
@@ -1265,6 +1268,7 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
     throw error;
   } finally {
     clearTimeout(timer);
+    signal?.removeEventListener("abort", abort);
   }
   assertLiveGeneration(generation);
   if (!res.ok) {
@@ -1489,10 +1493,12 @@ export type VerificationDocumentType =
 export async function attachVerificationDocument(
   fileId: string,
   documentType: VerificationDocumentType,
+  signal?: AbortSignal,
 ): Promise<StoredFile> {
   const result = await request<{ file: StoredFile }>(`/files/${fileId}/attach`, {
     method: "POST",
     body: JSON.stringify({ documentType }),
+    signal,
   });
   return result.file;
 }

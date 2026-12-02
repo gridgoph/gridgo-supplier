@@ -275,6 +275,8 @@ export default function FulfilmentProofScreen() {
                 items={queued}
                 onRetry={(key) => void upload.retry(key)}
                 onRemove={upload.remove}
+                onCancel={upload.cancel}
+                onReplace={(key) => void upload.replace(key)}
               />
             ) : onFile ? null : (
               <Text className="text-caption text-text-muted">

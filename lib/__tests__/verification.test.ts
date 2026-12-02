@@ -49,6 +49,23 @@ describe("attaching a paper", () => {
     expect(JSON.parse(String((init as RequestInit).body))).toEqual({ documentType: "valid_id" });
   });
 
+  it("cancels an in-flight verification attach", async () => {
+    api.setToken("supplier-token");
+    const external = new AbortController();
+    let sawRequest!: (signal: AbortSignal | null | undefined) => void;
+    const started = new Promise<AbortSignal | null | undefined>((resolve) => { sawRequest = resolve; });
+    jest.spyOn(globalThis, "fetch").mockImplementation((_url, init) => {
+      sawRequest(init?.signal);
+      return new Promise<Response>(() => {});
+    });
+
+    const attaching = api.attachVerificationDocument("file_1", "valid_id", external.signal);
+    const requestSignal = await started;
+    external.abort();
+    await expect(attaching).rejects.toThrow();
+    expect(requestSignal?.aborted).toBe(true);
+  });
+
   it("names each paper with a code GRIDGO accepts", () => {
     // gridgo-api `VERIFICATION_DOCUMENT_TYPES`.
     expect(VERIFICATION_DOCUMENTS.map((d) => d.kind).sort()).toEqual(
@@ -64,6 +81,26 @@ describe("attaching a paper", () => {
 
     expect(await sendDocument("business_permit", PICKED)).toEqual({ status: "saved" });
     expect(attach).toHaveBeenCalledWith("file_1", "business_permit");
+  });
+
+  it("checks the verification size before sending and keeps the same key on a retry", async () => {
+    const transfer = jest.spyOn(files, "uploadFile").mockResolvedValue({
+      ok: false, error: "Connection dropped", code: "upload_network_error",
+    });
+    const mib = 1024 * 1024;
+    await expect(sendDocument("valid_id", { ...PICKED, sizeBytes: 42 * mib })).resolves.toEqual({
+      status: "failed",
+      message: "This file is 42 MiB. The limit for this upload is 20 MiB.",
+      needsReplacement: true,
+    });
+    expect(transfer).not.toHaveBeenCalled();
+
+    const picked = { ...PICKED, uploadKey: "verification-selection" };
+    await sendDocument("valid_id", picked);
+    await sendDocument("valid_id", picked);
+    expect(transfer.mock.calls.map(([item]) => item.uploadKey)).toEqual([
+      "verification-selection", "verification-selection",
+    ]);
   });
 
   it("stays a failure the shop can send again when GRIDGO refuses the attach", async () => {
