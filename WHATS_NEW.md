@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.538 (Improvement)
+
+- The daily tester check-in and its reminders have ended.
+
 ## 1.0.532 (New feature)
 
 - A new Express job now opens a full-screen alert with a 60-second countdown, a sound, and Accept or Decline.
