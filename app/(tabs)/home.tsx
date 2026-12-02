@@ -13,7 +13,7 @@ import { AlertsBell } from "@/components/AlertsBell";
 import { ChatButton } from "@/components/ChatButton";
 import { EmptyState } from "@/components/EmptyState";
 import { ExpressJobCard } from "@/components/express/ExpressJobCard";
-import { HomeTesterSlot } from "@/components/HomeTesterSlot";
+import { HomePlayOptInCard } from "@/components/HomePlayOptInCard";
 import { SamplePhoto } from "@/components/SamplePhoto";
 import { SchedulingNotice } from "@/components/SchedulingNotice";
 import { PrimaryButton } from "@/components/PrimaryButton";
@@ -56,7 +56,6 @@ import { useHomeLocationFixes } from "@/hooks/useHomeLocationFixes";
 import { useHomePrinter } from "@/store/homePrinter";
 import { usePlayOptIn } from "@/store/playOptIn";
 import { useShopStatus } from "@/store/shopStatus";
-import { useTesterProgram } from "@/store/testerProgram";
 import { loadServiceLines } from "@/hooks/useBoard";
 import { loadReadiness } from "@/hooks/useReadiness";
 import type { Readiness } from "@/lib/readiness";
@@ -215,32 +214,17 @@ export default function HomeScreen() {
   // A missed job, a pause or an opening changes the status behind the floor.
   useLiveRefresh(["availability", "notifications"], loadStatus);
 
-  /*
-    A Google Play tester's open is the day's check-in, and so is coming back
-    to the app on a new day. Nothing at all for an account that is not
-    enrolled (`lib/testerProgram.ts`). The Play opt-in read beside it is
-    also this install's report to GRIDGO: a Play build that reads it is
-    counted as a tester, and an APK shop GRIDGO wants asked gets the card
-    (`lib/playOptIn.ts`).
-  */
-  useFocusEffect(
-    useCallback(() => {
-      const userId = useSession.getState().user?.id ?? null;
-      // The opt-in read first: a Play build's report is what enrols it, so
-      // the tester read after it sees today's run.
-      void usePlayOptIn.getState().load(userId).finally(() => useTesterProgram.getState().load(userId));
-    }, []),
-  );
+  // A Play install reports its channel here. Eligible APK shops get the opt-in card.
+  const loadPlayOptIn = useCallback(() => {
+    void usePlayOptIn.getState().load(useSession.getState().user?.id ?? null);
+  }, []);
+  useFocusEffect(loadPlayOptIn);
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (next) => {
-      if (next !== "active") return;
-      const userId = useSession.getState().user?.id ?? null;
-      // The opt-in read first: a Play build's report is what enrols it, so
-      // the tester read after it sees today's run.
-      void usePlayOptIn.getState().load(userId).finally(() => useTesterProgram.getState().load(userId));
+      if (next === "active") loadPlayOptIn();
     });
     return () => subscription.remove();
-  }, []);
+  }, [loadPlayOptIn]);
 
   const { refreshing, onRefresh } = usePullToRefresh(reload);
   const firstLoad = loading && !loaded;
@@ -458,7 +442,7 @@ export default function HomeScreen() {
             <View className="mt-4">
               <ShopSetupGaps readiness={readiness} />
             </View>
-            <HomeTesterSlot className="mt-6" />
+            <HomePlayOptInCard />
             <PushEnableCard spacing="above" />
           </View>
         ) : null}
@@ -481,7 +465,7 @@ export default function HomeScreen() {
               Operations' answer is the notification a waiting shop most wants
               with GRIDGO closed. Draws nothing once the phone allows them.
             */}
-            <HomeTesterSlot className="mt-6" />
+            <HomePlayOptInCard />
             <PushEnableCard spacing="above" />
           </View>
         ) : null}
@@ -646,10 +630,6 @@ export default function HomeScreen() {
               </Pressable>
             )}
 
-            {/*
-              A Google Play tester's check-in sits under the day's work, never
-              above it: one compact row that moves no job down the screen.
-            */}
             {/* With work on the floor, the nudge waits under it and leaves the yellow alone. */}
             {expressOnly && (todo.express.length || first || rest.length) ? (
               <View className="mt-8">
@@ -657,7 +637,7 @@ export default function HomeScreen() {
               </View>
             ) : null}
 
-            <HomeTesterSlot className="mt-6" />
+            <HomePlayOptInCard />
 
             {/*
               Under the day's work, above the board: the way back to phone

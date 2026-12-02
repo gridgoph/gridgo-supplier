@@ -8,9 +8,8 @@ import { PLAY_OPTIN_COPY } from "@/lib/playOptIn";
 
 /**
  * Home's ask to become a Google Play tester, for an Android shop on the APK
- * that GRIDGO says to ask (`lib/playOptIn.ts`). One row in the tester card's
- * place and shape: the rocket, two short lines, the cross. No yellow — Home's
- * one yellow is the "+"; the flow screen carries the steps' yellow instead.
+ * that GRIDGO says to ask (`lib/playOptIn.ts`). The compact row leaves
+ * Home's yellow accent for the shop's primary action.
  *
  * `onShown` fires once the card is actually drawn.
  */

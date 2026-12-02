@@ -1,4 +1,5 @@
 import { Linking, Platform } from "react-native";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { useAlertsStore } from "@/store/alerts";
 import {act,renderHook} from "@testing-library/react-native";
 import {usePushNotifications} from "@/hooks/usePushNotifications";
@@ -11,6 +12,8 @@ const mockLast=jest.fn();
 jest.mock("expo-router",()=>({useRouter:()=>({push:mockPush}),useRootNavigationState:()=>mockReady?{key:"root"}:undefined}));
 jest.mock("expo-notifications",()=>({
   setNotificationHandler:jest.fn(),getLastNotificationResponseAsync:()=>mockLast(),clearLastNotificationResponseAsync:jest.fn(async()=>{}),
+  getAllScheduledNotificationsAsync: jest.fn(async () => []),
+  cancelScheduledNotificationAsync: jest.fn(async () => {}),
   addNotificationResponseReceivedListener:jest.fn(()=>({remove:jest.fn()})),addNotificationReceivedListener:jest.fn(()=>({remove:jest.fn()})),addPushTokenListener:jest.fn(()=>({remove:jest.fn()}))
 }));
 jest.mock("@/store/push",()=>({usePush:{getState:()=>({registerIfGranted:jest.fn(),adoptToken:jest.fn()})}}));
@@ -27,6 +30,59 @@ const realOS=Platform.OS;
 afterEach(()=>{jest.useRealTimers();Object.defineProperty(Platform,"OS",{value:realOS,configurable:true});});
 /** The release tests are about an Android install; the jest preset runs as iOS. */
 const onAndroid=()=>Object.defineProperty(Platform,"OS",{value:"android",configurable:true});
+
+it.each(["android", "ios"])("cleans up only the retired tester data on %s startup", async (os) => {
+  Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+  useSession.setState({ user: null, loading: true });
+  mockLast.mockResolvedValue(null);
+  const notifications = jest.requireMock("expo-notifications");
+  notifications.getAllScheduledNotificationsAsync.mockResolvedValueOnce([
+    { identifier: "gridgo-tester-evening-2026-12-02" },
+    { identifier: "job-pickup" },
+    { identifier: "gridgo-tester-morning-2026-12-03" },
+  ]);
+  const retiredKey = "gridgo.supplier.testerProgram.v1";
+  const activeKey = "gridgo.supplier.theme";
+  await AsyncStorage.setItem(retiredKey, "saved checker state");
+  await AsyncStorage.setItem(activeKey, "dark");
+
+  await renderHook(() => usePushNotifications());
+
+  expect(notifications.cancelScheduledNotificationAsync.mock.calls).toEqual([
+    ["gridgo-tester-evening-2026-12-02"],
+    ["gridgo-tester-morning-2026-12-03"],
+  ]);
+  await expect(AsyncStorage.getItem(retiredKey)).resolves.toBeNull();
+  await expect(AsyncStorage.getItem(activeKey)).resolves.toBe("dark");
+  await AsyncStorage.removeItem(activeKey);
+});
+
+it("still clears the retired tester state when the scheduler cannot be read", async () => {
+  const notifications = jest.requireMock("expo-notifications");
+  notifications.getAllScheduledNotificationsAsync.mockRejectedValueOnce(new Error("Native scheduler unavailable"));
+  const retiredKey = "gridgo.supplier.testerProgram.v1";
+  await AsyncStorage.setItem(retiredKey, "saved checker state");
+  mockLast.mockResolvedValue(null);
+
+  await renderHook(() => usePushNotifications());
+
+  await expect(AsyncStorage.getItem(retiredKey)).resolves.toBeNull();
+});
+
+it("consumes a tap on a retired reminder without navigating", async () => {
+  mockReady = true;
+  mockLast.mockResolvedValue({ notification: { request: {
+    identifier: "gridgo-tester-evening-2026-12-02",
+    content: { data: { type: "tester_reminder" } },
+  } } });
+
+  await renderHook(() => usePushNotifications());
+  await act(async () => { jest.advanceTimersByTime(100); });
+
+  expect(mockPush).not.toHaveBeenCalled();
+  expect(jest.requireMock("expo-notifications").clearLastNotificationResponseAsync).toHaveBeenCalledTimes(1);
+});
+
 it("waits for a real navigator then opens a pending applicant's authorized decision once",async()=>{
   const view=await renderHook(()=>usePushNotifications());
   await act(async()=>{jest.advanceTimersByTime(100);});
