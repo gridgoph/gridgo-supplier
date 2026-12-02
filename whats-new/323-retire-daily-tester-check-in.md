@@ -1,0 +1,1 @@
+- The daily tester check-in and its reminders have ended.
