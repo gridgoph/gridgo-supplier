@@ -29,17 +29,10 @@ import {
   type HomePaper,
   type HomePrinterRead,
 } from "@/lib/homePrinter";
-import { choosePhoto, discardPickedCopy, takePhoto, type PickOutcome } from "@/lib/pickFile";
-import { sendDocument } from "@/lib/verification";
+import { choosePhoto, takePhoto, type PickOutcome } from "@/lib/pickFile";
+import { usePaperUploads } from "@/hooks/usePaperUploads";
 import { useHomePrinter } from "@/store/homePrinter";
 import { afterNativePresentation, askConfirm, askPick } from "@/store/sheets";
-import type { PickedDocument } from "@/store/signupDraft";
-
-type Local =
-  | { kind: "sending"; progress: number; picked: PickedDocument }
-  | { kind: "failed"; message: string; picked: PickedDocument }
-  | { kind: "sent"; at: string };
-
 /**
  * Get verified, for someone printing from home (gridgo-api#412).
  *
@@ -53,11 +46,9 @@ export function HomeLevels({ home, firstRun = false }: { home: HomePrinterRead; 
   const colors = useThemeColors();
   const update = useHomePrinter((s) => s.update);
   const [documents, setDocuments] = useState<unknown[] | null>(null);
-  const [local, setLocal] = useState<Partial<Record<HomePaper, Local>>>({});
   const [problem, setProblem] = useState<string | null>(null);
   const [agreedNow, setAgreedNow] = useState(false);
   const [saving, setSaving] = useState(false);
-  const held = useRef(new Map<HomePaper, PickedDocument>());
   const mounted = useRef(true);
 
   const reload = useCallback(async () => {
@@ -70,13 +61,9 @@ export function HomeLevels({ home, firstRun = false }: { home: HomePrinterRead; 
 
   useEffect(() => {
     mounted.current = true;
-    const picks = held.current;
-    return () => {
-      mounted.current = false;
-      for (const picked of picks.values()) void discardPickedCopy(picked);
-      picks.clear();
-    };
+    return () => { mounted.current = false; };
   }, []);
+  const { local, send, cancel } = usePaperUploads<HomePaper>(() => void reload());
   useFocusEffect(
     useCallback(() => {
       void reload();
@@ -94,34 +81,6 @@ export function HomeLevels({ home, firstRun = false }: { home: HomePrinterRead; 
   const verifiedLeft = verifiedMissing(onFile);
   const weekly = weeklyJobsLine(status);
   const verifyBy = verifyByLine(status);
-
-  async function send(paper: HomePaper, picked: PickedDocument) {
-    const previous = held.current.get(paper);
-    if (previous && previous !== picked) void discardPickedCopy(previous);
-    held.current.set(paper, picked);
-    setLocal((s) => ({ ...s, [paper]: { kind: "sending", progress: 0, picked } }));
-    const outcome = await sendDocument(paper, picked, (progress) => {
-      if (mounted.current) setLocal((s) => ({ ...s, [paper]: { kind: "sending", progress, picked } }));
-    });
-    if (outcome.status === "saved" || !mounted.current) {
-      if (held.current.get(paper) === picked) held.current.delete(paper);
-      void discardPickedCopy(picked);
-    }
-    if (!mounted.current) return;
-    if (outcome.status === "saved") {
-      setLocal((s) => ({ ...s, [paper]: { kind: "sent", at: new Date().toISOString() } }));
-      void reload();
-      return;
-    }
-    setLocal((s) => ({
-      ...s,
-      [paper]: {
-        kind: "failed",
-        picked,
-        message: outcome.status === "failed" ? outcome.message : "GRIDGO is not taking papers in the app yet. Try again later.",
-      },
-    }));
-  }
 
   async function add(paper: HomePaper, title: string) {
     const how = await askPick({
@@ -146,7 +105,9 @@ export function HomeLevels({ home, firstRun = false }: { home: HomePrinterRead; 
   function stateOf(paper: HomePaper, done: boolean): PaperRowState {
     const mine = local[paper];
     if (mine?.kind === "sending") return { kind: "sending", progress: mine.progress };
-    if (mine?.kind === "failed") return { kind: "failed", message: mine.message };
+    if (mine?.kind === "failed") {
+      return { kind: "failed", message: mine.message, fileName: mine.picked.fileName, needsReplacement: mine.needsReplacement };
+    }
     if (done || onFile.has(paper)) return { kind: "checking", sentAt: mine?.kind === "sent" ? mine.at : null };
     return { kind: "missing" };
   }
@@ -257,6 +218,7 @@ export function HomeLevels({ home, firstRun = false }: { home: HomePrinterRead; 
                     definition={definition}
                     state={stateOf(definition.paper, steps.find((step) => step.id === definition.paper)?.done ?? false)}
                     onAdd={() => void add(definition.paper, definition.title)}
+                    onCancel={() => cancel(definition.paper)}
                     onRetry={() => {
                       const mine = local[definition.paper];
                       if (mine?.kind === "failed") void send(definition.paper, mine.picked);
@@ -292,6 +254,7 @@ export function HomeLevels({ home, firstRun = false }: { home: HomePrinterRead; 
                     definition={definition}
                     state={stateOf(definition.paper, false)}
                     onAdd={() => void add(definition.paper, definition.title)}
+                    onCancel={() => cancel(definition.paper)}
                     onRetry={() => {
                       const mine = local[definition.paper];
                       if (mine?.kind === "failed") void send(definition.paper, mine.picked);

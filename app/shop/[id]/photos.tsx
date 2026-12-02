@@ -322,6 +322,8 @@ export default function SamplePhotosScreen() {
             items={uploads.items}
             onRetry={(key) => void uploads.retry(key)}
             onRemove={uploads.remove}
+            onCancel={uploads.cancel}
+            onReplace={(key) => void uploads.replace(key)}
             emptyHint="Nothing is being sent right now."
           />
           {full ? (

@@ -1,9 +1,10 @@
-import { FileCheck, FileWarning, ImageOff, Paperclip, RotateCcw, Trash2 } from "lucide-react-native";
+import { FileCheck, FileWarning, ImageOff, Paperclip } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { FlatList, Image, Pressable, Text, View } from "react-native";
 
 import { SamplePhotoViewer } from "@/components/SamplePhotoViewer";
 import { SecondaryButton } from "@/components/SecondaryButton";
+import { UploadRowAnnouncement, UploadRowControls, type UploadRowActions } from "@/components/UploadRowDetails";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { useSignedLink } from "@/hooks/useSignedLink";
 import { useThemeColors } from "@/hooks/useTheme";
@@ -226,32 +227,28 @@ function Unavailable({ alt }: { alt: string }) {
   );
 }
 
-type QueueProps = {
-  items: UploadItem[];
-  onRetry: (key: string) => void;
-  onRemove: (key: string) => void;
-};
+type QueueProps = UploadRowActions & { items: UploadItem[] };
 
 /**
  * Photos on their way, one row each: its own picture, its own progress and
  * its own reason when it fails. A failed photo keeps its place and its retry;
  * the rest carry on.
  */
-export function ProofQueue({ items, onRetry, onRemove }: QueueProps) {
+export function ProofQueue({ items, ...actions }: QueueProps) {
   const colors = useThemeColors();
   if (!items.length) return null;
   return (
     <View className="gap-2" accessibilityRole="list">
       {items.map((item) => {
-        const photograph = isProofImage(item) && Boolean(item.uri);
+        const photograph = isProofImage(item) && Boolean(item.uri) && !item.needsReplacement;
         const failed = item.stage === "failed" || Boolean(item.error);
-        const moving = item.stage === "uploading" || item.stage === "processing";
         return (
           <View
             key={item.key}
             testID="proof-queue-item"
             className="flex-row items-center gap-3 rounded-field border border-outline bg-surface p-2"
           >
+            <UploadRowAnnouncement item={item} />
             <View className="h-14 w-14 items-center justify-center overflow-hidden rounded-field bg-surface-variant">
               {photograph ? (
                 <Image
@@ -287,36 +284,17 @@ export function ProofQueue({ items, onRetry, onRemove }: QueueProps) {
                   className="h-1 w-full overflow-hidden rounded-pill bg-outline"
                   accessibilityRole="progressbar"
                   accessibilityLabel={`Sending ${item.fileName}`}
-                  accessibilityValue={{ min: 0, max: 100, now: Math.round(item.progress * 100) }}
+                  accessibilityValue={{ min: 0, max: 100, now: Math.floor(item.progress * 100) }}
                 >
                   <View
                     className="h-1 rounded-pill bg-accent"
-                    style={{ width: `${Math.max(2, Math.round(item.progress * 100))}%` }}
+                    style={{ width: `${Math.max(2, Math.floor(item.progress * 100))}%` }}
                   />
                 </View>
               ) : null}
             </View>
 
-            {item.stage === "failed" && item.uri ? (
-              <Pressable
-                onPress={() => onRetry(item.key)}
-                accessibilityRole="button"
-                accessibilityLabel={`Send ${item.fileName} again`}
-                className="gg-touch items-center justify-center"
-              >
-                <RotateCcw size={20} color={colors.textPrimary} strokeWidth={2} />
-              </Pressable>
-            ) : null}
-            {moving ? null : (
-              <Pressable
-                onPress={() => onRemove(item.key)}
-                accessibilityRole="button"
-                accessibilityLabel={`Remove ${item.fileName}`}
-                className="gg-touch items-center justify-center"
-              >
-                <Trash2 size={20} color={colors.textMuted} strokeWidth={2} />
-              </Pressable>
-            )}
+            <UploadRowControls item={item} {...actions} />
           </View>
         );
       })}

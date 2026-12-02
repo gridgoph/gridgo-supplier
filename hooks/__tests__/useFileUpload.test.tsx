@@ -1,3 +1,4 @@
+import { getInfoAsync } from "expo-file-system/legacy";
 import { act, renderHook } from "@testing-library/react-native";
 import * as ImagePicker from "expo-image-picker";
 import * as DocumentPicker from "expo-document-picker";
@@ -5,6 +6,11 @@ import * as DocumentPicker from "expo-document-picker";
 import { useFileUpload } from "@/hooks/useFileUpload";
 import { uploadFile } from "@/lib/files";
 
+jest.mock("expo-crypto", () => {
+  let nextId = 0;
+  return { randomUUID: () => `test-upload-${++nextId}` };
+});
+jest.mock("expo-file-system/legacy", () => ({ getInfoAsync: jest.fn() }));
 jest.mock("expo-image-picker", () => ({
   launchImageLibraryAsync: jest.fn(),
   launchCameraAsync: jest.fn(),
@@ -82,4 +88,51 @@ it("does nothing when the gallery is closed", async () => {
   const { result } = await renderHook(() => useFileUpload("fulfilment_proof"));
   await act(async () => { await result.current.pickImages(); });
   expect(result.current.items).toEqual([]);
+});
+
+it("stats missing picker sizes and leaves catalogue refusals on their own rows", async () => {
+  const mib = 1024 * 1024;
+  jest.mocked(getInfoAsync).mockResolvedValue({
+    exists: true, isDirectory: false, uri: "file:///too-large.jpg", size: 15 * mib + 1, modificationTime: 0,
+  });
+  const unknown = { ...asset("too-large.jpg"), fileSize: undefined };
+  jest.mocked(ImagePicker.launchImageLibraryAsync).mockResolvedValue({
+    canceled: false, assets: [unknown, asset("empty.jpg", 0), asset("exact.jpg", 15 * mib)],
+  });
+  jest.mocked(uploadFile).mockResolvedValue({ ok: true, fileId: "file_exact" });
+  const { result } = await renderHook(() => useFileUpload("catalog_item_photo"));
+
+  await act(async () => { await result.current.pickImages(); });
+
+  expect(getInfoAsync).toHaveBeenCalledWith("file:///too-large.jpg");
+  expect(uploadFile).toHaveBeenCalledTimes(1);
+  expect(result.current.items[0]).toMatchObject({ stage: "failed", needsReplacement: true, sizeBytes: 15 * mib + 1 });
+  expect(result.current.items[1]).toMatchObject({ stage: "failed", needsReplacement: true });
+  expect(result.current.items[2]).toMatchObject({ stage: "stored" });
+});
+
+it("retries the same selection, and replaces refused bytes with a new upload", async () => {
+  jest.mocked(ImagePicker.launchImageLibraryAsync)
+    .mockResolvedValueOnce({ canceled: false, assets: [asset("original.jpg")] })
+    .mockResolvedValueOnce({ canceled: true, assets: null })
+    .mockResolvedValueOnce({ canceled: false, assets: [asset("smaller.jpg")] });
+  jest.mocked(uploadFile)
+    .mockResolvedValueOnce({ ok: false, error: "Connection dropped" })
+    .mockResolvedValueOnce({ ok: false, code: "file_too_large", error: "This file is too large." })
+    .mockResolvedValueOnce({ ok: true, fileId: "file_smaller" });
+  const { result } = await renderHook(() => useFileUpload("catalog_item_photo"));
+
+  await act(async () => { await result.current.pickImage(); });
+  const original = result.current.items[0];
+  await act(async () => { await result.current.retry(original.key); });
+  expect(jest.mocked(uploadFile).mock.calls[1][0].uploadKey).toBe(original.uploadKey);
+  expect(result.current.items[0]).toMatchObject({ needsReplacement: true, uri: original.uri });
+
+  await act(async () => { await result.current.replace(original.key); });
+  expect(result.current.items[0].uri).toBe(original.uri);
+
+  await act(async () => { await result.current.replace(original.key); });
+  expect(result.current.items).toHaveLength(1);
+  expect(result.current.items[0]).toMatchObject({ stage: "stored", fileName: "smaller.jpg" });
+  expect(result.current.items[0].uploadKey).not.toBe(original.uploadKey);
 });

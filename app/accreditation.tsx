@@ -83,8 +83,8 @@ export default function AccreditationScreen() {
     (definition) => entries[definition.kind]?.stage !== "sent",
   );
   const canSend = outstanding.some((definition) => {
-    const stage = entries[definition.kind]?.stage;
-    return stage === "queued" || stage === "failed";
+    const entry = entries[definition.kind];
+    return entry?.stage === "queued" || (entry?.stage === "failed" && !entry.needsReplacement);
   });
 
   function apply(kind: DocumentKind, outcome: PickOutcome) {
@@ -144,6 +144,8 @@ export default function AccreditationScreen() {
                 definition={definition}
                 picked={entry?.picked}
                 problem={pickProblems[definition.kind] ?? entry?.error}
+                progress={entry?.stage === "sending" ? entry.progress : undefined}
+                needsReplacement={entry?.needsReplacement}
                 onTakePhoto={() => void takePhoto().then((o) => apply(definition.kind, o))}
                 onChooseFile={() => void chooseFile().then((o) => apply(definition.kind, o))}
                 onRemove={() => removeDocument(definition.kind)}

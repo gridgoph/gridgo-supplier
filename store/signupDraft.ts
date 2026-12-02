@@ -28,6 +28,7 @@ export type PickedDocument = {
   fileName: string;
   mimeType: string | null;
   sizeBytes: number | null;
+  uploadKey?: string;
   /** Browser `File` from the web picker. Required for `FormData` on web. */
   file?: File;
 };

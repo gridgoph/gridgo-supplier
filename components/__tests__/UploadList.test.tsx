@@ -94,3 +94,24 @@ it.each(["stored", "attached"] as const)("shows a generic-MIME image as pixels w
   await render(<UploadList items={[item({ mimeType: "application/octet-stream", stage, fileId: "proof" })]} onRetry={jest.fn()} onRemove={jest.fn()} emptyHint="" />);
   expect(screen.getByLabelText("run.jpg").props.source).toEqual({ uri: "file:///run.jpg" });
 });
+
+it("offers cancellation during checking and replacement for a size refusal", async () => {
+  const onCancel = jest.fn();
+  const onReplace = jest.fn();
+  const { rerender } = await render(
+    <UploadList items={[item({ stage: "processing", progress: 1 })]} onCancel={onCancel}
+      onReplace={onReplace} onRetry={jest.fn()} onRemove={jest.fn()} emptyHint="" />,
+  );
+  expect(screen.getByText("Checking file…")).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "Cancel upload of run.jpg" }));
+  expect(onCancel).toHaveBeenCalledWith("up_1");
+
+  await rerender(
+    <UploadList items={[item({ stage: "failed", needsReplacement: true, error: "This file is 42 MiB. The limit for this upload is 20 MiB." })]}
+      onCancel={onCancel} onReplace={onReplace} onRetry={jest.fn()} onRemove={jest.fn()} emptyHint="" />,
+  );
+  expect(screen.getByText("This file is 42 MiB. The limit for this upload is 20 MiB.")).toBeTruthy();
+  expect(screen.queryByLabelText("Send run.jpg again")).toBeNull();
+  await fireEvent.press(screen.getByRole("button", { name: "Replace run.jpg" }));
+  expect(onReplace).toHaveBeenCalledWith("up_1");
+});

@@ -1,18 +1,19 @@
-import {
-  createUploadTask,
-  FileSystemUploadType,
-} from "expo-file-system/legacy";
+import { getRandomBytes, randomUUID } from "expo-crypto";
 import { Platform } from "react-native";
 
 import * as api from "@/lib/api";
+import { sendMultipart, TRANSFER_MESSAGES, type TransferCode } from "@/lib/fileTransfer";
+import { resolveFileSize, sizeFailure, tooLargeMessage, type UploadSource } from "@/lib/fileUploadPolicy";
+import { liveGeneration } from "@/lib/live";
+
+export { MAX_PROOF_BYTES, tooLargeMessage } from "@/lib/fileUploadPolicy";
 
 /**
  * Uploading a file to GRIDGO, told truthfully.
  *
  * Two things have to happen and they are not the same thing: the bytes leave
  * the phone, then the API confirms MinIO stored them and returns a `fileId`.
- * Progress reaching 100% is not success — only that id is. Nothing here ever
- * invents or reuses one.
+ * A matching replay confirms the same stored file after a lost response.
  *
  * See `docs/STORAGE_API.md` in gridgo-api for the contract this implements.
  */
@@ -25,44 +26,36 @@ export type UploadStage =
   | "attached"
   | "failed";
 
-export type UploadItem = {
-  /** Local id, stable for the whole attempt. */
+export type UploadItem = UploadSource & {
+  /** Local row identity. */
   key: string;
-  /** Device file URI. Streamed, never read into memory. */
-  uri: string;
-  fileName: string;
-  /** iOS reports this unreliably; the server decides from magic bytes. */
-  mimeType: string | null;
-  sizeBytes: number | null;
+  /** Idempotency key for the selected file, reused on retry. */
+  uploadKey?: string;
   stage: UploadStage;
-  /** 0–1 while bytes are moving. */
   progress: number;
-  /** Server-issued id. Only set from a 201 response. */
+  /** Set only once the server confirms storage. */
   fileId: string | null;
-  /** Names what went wrong and how to fix it. */
   error: string | null;
-  /** Browser `File` from the web picker. Required for `FormData` on web. */
-  file?: File;
+  /** The selected bytes need replacing before they can be sent. */
+  needsReplacement?: boolean;
 };
 
-export function newUploadItem(input: {
-  key: string;
-  uri: string;
-  fileName: string;
-  mimeType: string | null;
-  sizeBytes: number | null;
-  file?: File;
-}): UploadItem {
-  return { ...input, stage: "idle", progress: 0, fileId: null, error: null };
+const generatedKeys = new WeakMap<UploadSource, string>();
+
+export function uploadKeyFor(source: UploadSource & { uploadKey?: string }): string {
+  if (source.uploadKey) return source.uploadKey;
+  const existing = generatedKeys.get(source);
+  if (existing) return existing;
+  // The LAN development web app can use getRandomValues, even on HTTP.
+  const key = Platform.OS === "web"
+    ? Array.from(getRandomBytes(16), (byte) => byte.toString(16).padStart(2, "0")).join("")
+    : randomUUID();
+  generatedKeys.set(source, key);
+  return key;
 }
 
-/** `fulfilment_proof` and `artwork` share this ceiling; delivery photos are smaller. */
-export const MAX_PROOF_BYTES = 200 * 1024 * 1024;
-
-export function tooLargeMessage(sizeBytes: number, maxBytes = MAX_PROOF_BYTES): string {
-  const mb = (sizeBytes / (1024 * 1024)).toFixed(1);
-  const limit = Math.round(maxBytes / (1024 * 1024));
-  return `This file is ${mb} MB and the limit is ${limit} MB. Export it smaller and send it again.`;
+export function newUploadItem(input: UploadSource & { key: string; uploadKey?: string }): UploadItem {
+  return { ...input, uploadKey: uploadKeyFor(input), stage: "idle", progress: 0, fileId: null, error: null };
 }
 
 export function isUploadBusy(items: UploadItem[]): boolean {
@@ -105,9 +98,9 @@ export function proofDocumentKind(item: { mimeType: string | null; fileName: str
 export function uploadStageLabel(item: UploadItem, wording: "proof" | "photo" = "proof"): string {
   switch (item.stage) {
     case "uploading":
-      return `Sending ${Math.round(item.progress * 100)}%`;
+      return `Sending ${Math.floor(item.progress * 100)}%`;
     case "processing":
-      return "Sent — GRIDGO is still saving it";
+      return "Checking file…";
     case "stored":
       return wording === "photo" ? "Saved. Ready to send to the job" : "Saved. Ready to file";
     case "attached":
@@ -129,6 +122,9 @@ const UPLOAD_MESSAGES: Record<string, string> = {
   filename_required:
     "That file has no name GRIDGO can read. Save it with a name ending in .jpg, .png or .pdf and try again.",
   file_too_large: "That file is over GRIDGO's size limit. Export it smaller and send it again.",
+  upload_in_progress: "GRIDGO is still checking this file. Wait a moment, then try again.",
+  idempotency_key_conflict: "This file changed since the first try. Choose it again.",
+  idempotency_file_unavailable: "The previous upload is no longer available. Choose the file again.",
   request_body_too_large: "That request was too large. Try again with a smaller file.",
   multipart_required: "The file did not arrive intact. Choose it again and resend.",
   content_type_not_allowed:
@@ -173,166 +169,125 @@ const PHOTO_ONLY_MESSAGES: Record<string, string> = {
 
 export type UploadResult =
   | { ok: true; fileId: string }
-  | {
-      ok: false;
-      error: string;
-      /**
-       * The API's own failure code, for the one caller that has to tell two
-       * failures apart rather than only show a sentence: a purpose the platform
-       * does not know yet is a route that has not landed, not a bad file.
-       * Never shown on screen.
-       */
-      code?: string;
-    };
+  | { ok: false; error: string; code?: string; maxBytes?: number };
 
-/**
- * Stream one file to `POST /files`.
- *
- * The native uploader sends straight from the device URI, so a 200 MB proof is
- * never read into JavaScript memory — that is what crashes mid-range Android
- * phones. Only `purpose` and `file` are sent; the contract rejects any other
- * form field.
- */
+export function uploadNeedsReplacement(code?: string): boolean {
+  return code === "file_too_large" || code === "request_body_too_large"
+    || code === "upload_request_too_large" || code === "file_empty" || code === "file_unreadable"
+    || code === "idempotency_key_conflict" || code === "idempotency_file_unavailable";
+}
+
+function transferFailure(code: TransferCode): UploadResult {
+  return { ok: false, code, error: TRANSFER_MESSAGES[code] };
+}
+
+/** Stream native device URIs without reading the file into JavaScript. */
 export async function uploadFile(
   item: UploadItem,
   purpose: api.StoredFile["purpose"],
   onProgress: (fraction: number) => void,
+  { signal }: { signal?: AbortSignal } = {},
 ): Promise<UploadResult> {
-  let token: string | null;
-  try {
-    token = await api.getAuthToken();
-  } catch {
-    return {
-      ok: false,
-      error: "The file could not be sent. Check this device's connection and try again.",
-    };
-  }
-  if (!token) {
-    return { ok: false, error: "Your session ended. Sign in again to send this file." };
-  }
-
-  // The shop-phone turn this upload belongs to, captured once (report F315793B).
+  // Capture the shared-phone turn before stat, token refresh or retry can yield.
   const turn = api.currentWorkerToken();
-
-  if (item.file || Platform.OS === "web") {
-    return uploadFileOnWeb(item, purpose, token, onProgress, turn);
-  }
+  const generation = liveGeneration();
+  const stopped = () => signal?.aborted || turn !== api.currentWorkerToken() || generation !== liveGeneration();
+  const uploadKey = uploadKeyFor(item);
 
   try {
-    const task = createUploadTask(
-      `${api.getApiBase()}/files`,
-      item.uri,
-      {
-        httpMethod: "POST",
-        uploadType: FileSystemUploadType.MULTIPART,
-        fieldName: "file",
-        // Left as reported. The API decides from magic bytes, and iOS is
-        // routinely wrong here.
-        mimeType: item.mimeType ?? undefined,
-        parameters: { purpose },
-        headers: { Authorization: `Bearer ${token}`, Accept: "application/json", ...workerHeader(turn) },
-      },
-      (data) => {
-        if (!data.totalBytesExpectedToSend) return;
-        onProgress(Math.min(1, data.totalBytesSent / data.totalBytesExpectedToSend));
-      },
-    );
-
-    const response = await task.uploadAsync();
-    if (!response) {
-      return { ok: false, error: "The upload stopped before it finished. Send the file again." };
+    if (stopped()) return transferFailure("upload_cancelled");
+    let file = item.file;
+    if (!file && Platform.OS === "web") {
+      // Restored verification documents may only have a browser object URL.
+      const blob = await fetch(item.uri, { signal })
+        .then((response) => response.ok ? response.blob() : null)
+        .catch(() => null);
+      if (stopped()) return transferFailure("upload_cancelled");
+      if (!blob) return { ok: false, code: "file_unreadable", error: "Choose this file again to send it." };
+      file = new File([blob], item.fileName, { type: item.mimeType || blob.type });
     }
+    const sizeBytes = await resolveFileSize({ ...item, file });
+    const invalid = sizeFailure({ ...item, file, sizeBytes }, purpose);
+    if (stopped()) return transferFailure("upload_cancelled");
+    if (invalid) return invalid;
+    if (sizeBytes == null) return transferFailure("upload_network_error");
 
-    const body = parseJson(response.body);
-    noteRefusal(response.status, body, turn);
-    if (response.status === 201) {
-      const fileId = readFileId(body);
-      if (!fileId) {
-        // A 201 without an id means nothing is provably stored.
-        return {
-          ok: false,
-          error: "GRIDGO did not confirm it saved the file. Send it again.",
-        };
+    const url = `${api.getApiBase()}/files`;
+    for (let attempt = 0; ; attempt++) {
+      const token = await api.getAuthToken();
+      if (stopped()) return transferFailure("upload_cancelled");
+      if (!token) return { ok: false, error: "Your session ended. Sign in again to send this file." };
+
+      const response = await sendMultipart({
+        source: { ...item, file, sizeBytes },
+        url,
+        purpose,
+        headers: {
+          Authorization: `Bearer ${token}`,
+          Accept: "application/json",
+          "Idempotency-Key": uploadKey,
+          ...workerHeader(turn),
+        },
+        onProgress,
+        signal,
+      });
+      if (typeof response === "string") return transferFailure(response);
+
+      const { status } = response;
+      const body = parseJson(response.text);
+      noteRefusal(status, body, turn);
+      if (status === 201 || status === 200) {
+        if (stopped()) return transferFailure("upload_cancelled");
+        const fileId = readFileId(body, status === 200 ? purpose : undefined);
+        if (fileId) return { ok: true, fileId };
+        return { ok: false, error: "GRIDGO did not confirm it saved the file. Try again." };
       }
-      return { ok: true, fileId };
-    }
 
-    return {
-      ok: false,
-      error: messageFor(body, response.status, purpose),
-      code: typeof body?.error === "string" ? body.error : undefined,
-    };
+      const code = typeof body?.error === "string" ? body.error : undefined;
+      if (status === 409 && code === "upload_in_progress" && attempt === 0 && !stopped()) {
+        onProgress(1);
+        await waitForRetry(response.retryAfter, signal);
+        if (stopped()) return transferFailure("upload_cancelled");
+        onProgress(0);
+        continue;
+      }
+      if (status === 413) {
+        const maxBytes = body?.maxBytes;
+        if (typeof maxBytes === "number" && Number.isSafeInteger(maxBytes) && maxBytes > 0) {
+          return { ok: false, code: "file_too_large", maxBytes, error: tooLargeMessage(sizeBytes, maxBytes) };
+        }
+        if (!code) {
+          return {
+            ok: false,
+            code: "upload_request_too_large",
+            error: "This file is too large for the upload connection. Choose a smaller file.",
+          };
+        }
+      }
+      if (status === 524) return transferFailure("upload_check_timeout");
+      return { ok: false, error: messageFor(body, status, purpose), code };
+    }
   } catch {
-    return {
-      ok: false,
-      error: "The file could not be sent. Check this device's connection and try again.",
-    };
+    return transferFailure(stopped() ? "upload_cancelled" : "upload_network_error");
   }
 }
 
-async function uploadFileOnWeb(
-  item: UploadItem,
-  purpose: api.StoredFile["purpose"],
-  token: string,
-  onProgress: (fraction: number) => void,
-  turn: string | null,
-): Promise<UploadResult> {
-  try {
-    const form = new FormData();
-    form.append("purpose", purpose);
-    if (item.file) {
-      form.append("file", item.file, item.fileName);
-    } else {
-      const response = await fetch(item.uri);
-      const blob = await response.blob();
-      form.append(
-        "file",
-        new File([blob], item.fileName, {
-          type: item.mimeType || blob.type || "application/octet-stream",
-        }),
-      );
+function waitForRetry(header: string | null | undefined, signal?: AbortSignal): Promise<void> {
+  const value = header?.trim() ?? "";
+  const ms = /^\d+$/.test(value) ? Number(value) * 1000 : Date.parse(value) - Date.now();
+  return new Promise((resolve) => {
+    if (signal?.aborted) {
+      resolve();
+      return;
     }
-
-    const body = await new Promise<{ status: number; text: string }>((resolve, reject) => {
-      const xhr = new XMLHttpRequest();
-      xhr.open("POST", `${api.getApiBase()}/files`);
-      xhr.responseType = "text";
-      xhr.setRequestHeader("Accept", "application/json");
-      xhr.setRequestHeader("Authorization", `Bearer ${token}`);
-      for (const [name, value] of Object.entries(workerHeader(turn))) xhr.setRequestHeader(name, value);
-      if (xhr.upload) {
-        xhr.upload.onprogress = (event: ProgressEvent) => {
-          if (!event.lengthComputable || event.total <= 0) return;
-          onProgress(Math.min(1, event.loaded / event.total));
-        };
-      }
-      xhr.onload = () =>
-        resolve({ status: xhr.status, text: typeof xhr.response === "string" ? xhr.response : "" });
-      xhr.onerror = () => reject(new Error("Network request failed"));
-      xhr.ontimeout = () => reject(new Error("Upload timeout"));
-      xhr.send(form);
-    });
-
-    const parsed = parseJson(body.text);
-    noteRefusal(body.status, parsed, turn);
-    if (body.status === 201) {
-      const fileId = readFileId(parsed);
-      if (!fileId) {
-        return { ok: false, error: "GRIDGO did not confirm it saved the file. Send it again." };
-      }
-      return { ok: true, fileId };
+    const timer = setTimeout(done, Number.isFinite(ms) ? Math.max(ms, 0) : 1000);
+    function done() {
+      clearTimeout(timer);
+      signal?.removeEventListener("abort", done);
+      resolve();
     }
-    return {
-      ok: false,
-      error: messageFor(parsed, body.status, purpose),
-      code: typeof parsed?.error === "string" ? parsed.error : undefined,
-    };
-  } catch {
-    return {
-      ok: false,
-      error: "The file could not be sent. Check this device's connection and try again.",
-    };
-  }
+    signal?.addEventListener("abort", done, { once: true });
+  });
 }
 
 /** Turn a file-route failure into a sentence naming the fix. */
@@ -373,13 +328,11 @@ function parseJson(text: string | undefined): Record<string, unknown> | null {
   }
 }
 
-function readFileId(body: Record<string, unknown> | null): string | null {
-  const file = body?.file;
-  if (typeof file === "object" && file && "fileId" in file) {
-    const id = (file as { fileId: unknown }).fileId;
-    if (typeof id === "string" && id) return id;
-  }
-  return null;
+function readFileId(body: Record<string, unknown> | null, replayPurpose?: api.StoredFile["purpose"]): string | null {
+  if (typeof body?.file !== "object" || !body.file) return null;
+  const file = body.file as Partial<api.StoredFile>;
+  if (replayPurpose && (file.purpose !== replayPurpose || file.state !== "ready")) return null;
+  return typeof file.fileId === "string" && file.fileId ? file.fileId : null;
 }
 
 export type StorageAvailability = "checking" | "available" | "unavailable";
