@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.548 (Fix)
+
+- Larger uploads show when GRIDGO is checking the file and let you retry a dropped connection without choosing it again.
+
 ## 1.0.543 (Fix)
 
 - Job alerts are more reliable after you reopen GRIDGO on iPhone.
