@@ -30,6 +30,12 @@ type Props = {
   footer?: ReactNode;
   /** Show the agreed spec under the title. */
   showSpec?: boolean;
+  /**
+   * Under "Needs you", the chip names what the shop has to do ("Photo
+   * needed") instead of the job's state, which there can read "Completed"
+   * (UX review S-05). Null or absent keeps the state chip.
+   */
+  needsTag?: string | null;
 };
 
 /**
@@ -44,8 +50,10 @@ type Props = {
  * Yellow never repeats across a list of cards — the CTA lives on the job
  * workspace.
  */
-export function JobCard({ job, onPress, footer, showSpec = true }: Props) {
-  const status = presentJobStatus(job);
+export function JobCard({ job, onPress, footer, showSpec = true, needsTag = null }: Props) {
+  const status = needsTag
+    ? ({ label: needsTag, tone: "warning", icon: "square-pen" } as const)
+    : presentJobStatus(job);
   // Staff work the order; what the shop earns on it is the Owner's.
   const staff = useSession((s) => isShopStaff(s.user));
   // Keep the answer clock separate from the production date.

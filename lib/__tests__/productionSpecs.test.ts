@@ -1,5 +1,5 @@
 import type { ProductionItem } from "@/lib/api";
-import { orderProductionItems, productionSpecRows } from "@/lib/productionSpecs";
+import { orderProductionItems, orderSpecSummary, productionSpecRows } from "@/lib/productionSpecs";
 const item: ProductionItem = { id: "line1", itemName: "Banner", quantity: 2, pricingUnit: "per_sqft", packageQty: null, measurement: { widthMilli: 2500, heightMilli: 4000, unit: "ft" }, structuredSpec: { material: "mesh_banner", finish: "hem_grommet", priceMinor: 20000 }, options: [{ groupName: "Print sides", label: "Both sides" }], artworkFileId: "file1", mockupFileId: null };
 it("shows quantity, all measured dimensions, readable spec and selected options without money", () => {
   const rows = productionSpecRows(item);
@@ -29,4 +29,14 @@ it("labels all-page selections and preserves older page-only orders", () => {
   expect(productionSpecRows({ ...item, documentPages: { total: 10, range: null, printed: 10 } }))
     .toContainEqual({ label: "Pages to print", value: "All pages" });
   expect(productionSpecRows({ ...item, measurement: { pages: 4 } })).toContainEqual({ label: "Pages", value: "4" });
+});
+
+it("writes the card spec once, not as a code and then a name (UX review S-05)", () => {
+  const card: ProductionItem = {
+    ...item, quantity: 1, pricingUnit: "per_pack", measurement: null,
+    structuredSpec: { size: "standard", material: "matte_150gsm" },
+    options: [{ groupName: "Size", label: "Standard" }],
+  };
+  expect(orderSpecSummary({ id: "o1", title: "Cards", quantity: 1, size: "", material: "", productionItems: [card] }))
+    .toBe("1 × Standard · matte 150gsm");
 });

@@ -27,7 +27,7 @@ import {
   jobStageCounts,
   type JobBoardQuery,
 } from "@/lib/jobBoard";
-import { needsSupplierAction } from "@/lib/jobState";
+import { needsSupplierAction, needsYouTag } from "@/lib/jobState";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useThemeColors } from "@/hooks/useTheme";
 import { isShopStaff, useSession } from "@/store/session";
@@ -182,6 +182,7 @@ export default function JobsScreen() {
                 <JobCard
                   key={job.id}
                   job={job}
+                  needsTag={needsYouTag(job)}
                   onPress={() => router.push({ pathname: "/job/[id]", params: { id: job.id } })}
                 />
               ))}
