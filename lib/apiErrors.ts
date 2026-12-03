@@ -814,7 +814,6 @@ export function approvalProofError(error: unknown): string {
   return "Could not load the client's approval. Check your connection and try again.";
 }
 
-/** A refusal of the shop's chat extras (`lib/expressExtras.ts`), as a sentence. */
 /**
  * Discuss price and the agreed-price card (`lib/priceDiscussion.ts`). GRIDGO's
  * own sentence is used only for an unpayable total, where it names the limit.
@@ -853,6 +852,7 @@ export function priceDiscussionError(error: unknown, action: "start" | "send"): 
   }
 }
 
+/** A refusal of the shop's chat extras (`lib/expressExtras.ts`), as a sentence. */
 export function expressExtrasError(error: unknown): string {
   switch (apiErrorCode(error)) {
     case "express_extras_stale":

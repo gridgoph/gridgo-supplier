@@ -33,10 +33,9 @@ export function PriceDiscussionBar({
     return (
       <View
         className="flex-row items-center gap-3 border-b border-action-yellow bg-action-yellow-soft px-4 py-3"
-        accessibilityLiveRegion="polite"
         testID="price-discussion-bar"
       >
-        <Text className="min-w-0 flex-1 text-body-lg text-text-primary">
+        <Text className="min-w-0 flex-1 text-body-lg text-text-primary" accessibilityLiveRegion="polite">
           <Text className="font-bold">Discussing price</Text>
           {listed ? ` · ${listed}` : discussion.status === "price_sent" ? " · Price sent" : ""}
         </Text>

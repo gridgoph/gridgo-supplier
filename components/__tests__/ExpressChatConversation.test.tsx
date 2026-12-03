@@ -199,4 +199,18 @@ describe("price discussion (report 14BC3220)", () => {
     expect(screen.getByTestId("price-discussion-bar")).not.toHaveTextContent(/₱/);
     expect(screen.queryByTestId("express-chat-send-price")).toBeNull();
   });
+
+  it("Staff read the sent card's reason and status, never its amounts", async () => {
+    useSession.setState({ user: { id: "u2", email: "j@example.test", name: "Jo", role: "supplier", supplierName: "Sample Print Hub", shopRole: "staff", shopStatus: "active", shopId: "shop" } as api.User });
+    jest.mocked(api.getClientChat).mockResolvedValue({
+      chat: { ...chat, priceDiscussion: discussion({ status: "price_sent", offer: sentOffer }) },
+      messages: [opening, { ...base, id: "p2", senderLabel: "Print shop" as const, senderFirstName: "Bea", systemEvent: "price_offer" as const, priceOffer: sentOffer, body: "The shop sent an agreed price for you to review.", createdAt: "2026-12-03T00:02:00.000Z" }],
+      nextAfter: null,
+    });
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} />);
+    const card = await screen.findByTestId("price-offer-card");
+    expect(card).toHaveTextContent(/Heavy ink or photos/);
+    expect(card).not.toHaveTextContent(/₱/);
+    expect(screen.queryByTestId("price-offer-new")).toBeNull();
+  });
 });

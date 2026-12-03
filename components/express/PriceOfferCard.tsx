@@ -14,18 +14,22 @@ import {
  * (report 14BC3220, P1-R4 from the other side). The same card the client
  * reads — reason and note, printing old struck through and new, per unit old
  * → new — without the client's buttons, GRIDGO's fee or the client's total:
- * those are the client's money, never the shop's screen.
+ * those are the client's money, never the shop's screen. Staff and Managers
+ * never see a figure of the shop's money, so for them the card keeps the
+ * reason, the note and where it stands, and drops every amount.
  */
 export function PriceOfferCard({
   offer,
   product,
   shopName,
   status,
+  staff = false,
 }: {
   offer: PriceOffer;
   product: ExpressProduct | null;
   shopName: string;
   status: PriceDiscussionStatus | null;
+  staff?: boolean;
 }) {
   const reason = reasonLabel(offer.reason);
   const count = unitCountLine(product);
@@ -44,22 +48,24 @@ export function PriceOfferCard({
           {offer.note ? `${reason ? " " : ""}“${offer.note}”` : null}
         </Text>
       ) : null}
-      <View className="flex-row items-start justify-between gap-3">
-        <Text className="text-body-lg text-text-primary">{count ? `Printing · ${count}` : "Printing"}</Text>
-        <View className="flex-row items-baseline gap-2">
-          <Text
-            className="text-body text-text-muted"
-            style={{ textDecorationLine: "line-through" }}
-            accessibilityLabel={`was ${formatPhp(oldPrice.printingMinor)}`}
-          >
-            {formatPhp(oldPrice.printingMinor)}
-          </Text>
-          <Text className="text-body-lg font-bold text-text-primary" testID="price-offer-new">
-            {formatPhp(newPrice.printingMinor)}
-          </Text>
+      {staff ? null : (
+        <View className="flex-row items-start justify-between gap-3">
+          <Text className="text-body-lg text-text-primary">{count ? `Printing · ${count}` : "Printing"}</Text>
+          <View className="flex-row items-baseline gap-2">
+            <Text
+              className="text-body text-text-muted"
+              style={{ textDecorationLine: "line-through" }}
+              accessibilityLabel={`was ${formatPhp(oldPrice.printingMinor)}`}
+            >
+              {formatPhp(oldPrice.printingMinor)}
+            </Text>
+            <Text className="text-body-lg font-bold text-text-primary" testID="price-offer-new">
+              {formatPhp(newPrice.printingMinor)}
+            </Text>
+          </View>
         </View>
-      </View>
-      {perUnit ? <Text className="text-body text-text-muted">{perUnit}</Text> : null}
+      )}
+      {perUnit && !staff ? <Text className="text-body text-text-muted">{perUnit}</Text> : null}
       <View className="gg-divider" />
       <Text className="text-body text-text-secondary" testID="price-offer-status">
         {STATUS_LINE[status ?? "price_sent"] ?? STATUS_LINE.price_sent}

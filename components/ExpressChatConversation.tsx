@@ -341,6 +341,7 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
                     me={me}
                     shopName={shopName}
                     discussion={discussion}
+                    staff={staff}
                     reported={reported.has(message.id)}
                     onLongPress={() => void report(message)}
                   />
@@ -450,6 +451,7 @@ function ChatLine({
   me,
   shopName,
   discussion,
+  staff,
   reported,
   onLongPress,
 }: {
@@ -457,6 +459,7 @@ function ChatLine({
   me: string;
   shopName: string;
   discussion: PriceDiscussion | null;
+  staff: boolean;
   reported: boolean;
   onLongPress: () => void;
 }) {
@@ -472,6 +475,7 @@ function ChatLine({
           product={discussion?.product ?? null}
           shopName={shopName}
           status={discussion?.offer?.id === offer.id ? discussion.status : null}
+          staff={staff}
         />
       );
     }

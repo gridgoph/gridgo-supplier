@@ -110,10 +110,11 @@ export default function ExpressOfferScreen() {
   // which is also how a tapped "No deal" notice opens on its result.
   const { discussion: heldDiscussion, reload: reloadDiscussion } = usePriceDiscussion(
     orderId || undefined,
-    Boolean(priceDiscussionOf(job)) || (!loading && !live),
+    !loading && !live,
   );
   const discussion = live ? priceDiscussionOf(live) : (heldDiscussion ?? priceDiscussionOf(job));
-  const discussing = isDiscussing(discussion) && job?.state === "supplier_assigned";
+  // Only a live read says a discussion is still running; a held job may be stale.
+  const discussing = isDiscussing(discussion) && live?.state === "supplier_assigned";
   const result = discussing ? null : discussionResult(discussion);
 
   // Already answered — by this phone or by someone else on the team — gone to
@@ -404,10 +405,9 @@ export default function ExpressOfferScreen() {
         {discussing && discussion ? (
           <View
             className="flex-row items-center gap-3 rounded-card border border-action-yellow bg-action-yellow-soft p-4"
-            accessibilityLiveRegion="polite"
             testID="express-alert-discussing"
           >
-            <View className="min-w-0 flex-1 gap-1">
+            <View className="min-w-0 flex-1 gap-1" accessibilityLiveRegion="polite">
               <Text className="text-body-lg font-bold text-text-primary">Discussing price</Text>
               <Text className="text-body text-text-secondary">
                 {discussion.status === "price_sent"
