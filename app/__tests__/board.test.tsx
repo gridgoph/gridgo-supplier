@@ -96,6 +96,11 @@ function page(listings: Listing[], nextCursor: string | null = null, total = lis
   return { status: "ok" as const, value: { listings, nextCursor, total } };
 }
 
+/** A board of 12: big enough for the hunt, filters and toggle (UX review S-08). */
+function bigPage(listings: Listing[]) {
+  return page(listings, null, 12);
+}
+
 /** What the wall last asked GRIDGO for. */
 function lastAsk(): CatalogListQuery {
   const calls = (loadBoard as jest.Mock).mock.calls;
@@ -230,7 +235,7 @@ describe("the shop's board", () => {
   });
 
   it("flips to a list of quotes with the wait, the peso, and how it is sold", async () => {
-    (loadBoard as jest.Mock).mockResolvedValue(page([listing]));
+    (loadBoard as jest.Mock).mockResolvedValue(bigPage([listing]));
 
     const view = await render(<BoardScreen />);
 
@@ -254,7 +259,7 @@ describe("the shop's board", () => {
       onTheBoard: true,
     };
     (loadBoardKinds as jest.Mock).mockResolvedValue([listing, flyers]);
-    (loadBoard as jest.Mock).mockResolvedValue(page([listing, flyers]));
+    (loadBoard as jest.Mock).mockResolvedValue(bigPage([listing, flyers]));
     (askPick as jest.Mock).mockResolvedValueOnce("flyers");
 
     const view = await render(<BoardScreen />);
@@ -270,7 +275,7 @@ describe("the shop's board", () => {
 
   it("toggles to listings that are on the board", async () => {
     const hidden: Listing = { ...listing, id: "item_h", name: "Hidden cards", onTheBoard: false };
-    (loadBoard as jest.Mock).mockResolvedValue(page([listing, hidden]));
+    (loadBoard as jest.Mock).mockResolvedValue(bigPage([listing, hidden]));
 
     const view = await render(<BoardScreen />);
 
@@ -287,7 +292,7 @@ describe("the shop's board", () => {
   it("hands the sort to GRIDGO rather than reordering the page here", async () => {
     const zebra: Listing = { ...listing, id: "item_z", name: "Zebra tarp", sortOrder: 0 };
     const alpha: Listing = { ...listing, id: "item_a", name: "Alpha tarp", sortOrder: 1 };
-    (loadBoard as jest.Mock).mockResolvedValue(page([zebra, alpha]));
+    (loadBoard as jest.Mock).mockResolvedValue(bigPage([zebra, alpha]));
     (askPick as jest.Mock).mockResolvedValueOnce("name");
 
     const view = await render(<BoardScreen />);
@@ -342,6 +347,16 @@ describe("the shop's board", () => {
    * at the foot of a long form, under whatever the platform draws over the
    * bottom of the screen — so the wall offers it too, on the tile itself.
    */
+  it("gives a small board the list and the plus, not the tools for a big one (UX review S-08)", async () => {
+    (loadBoard as jest.Mock).mockResolvedValue(page([listing]));
+    await render(<BoardScreen />);
+
+    expect(await screen.findByLabelText("Add a listing")).toBeTruthy();
+    expect(screen.queryByLabelText("Find a sample on your board")).toBeNull();
+    expect(screen.queryByLabelText("How to show listings")).toBeNull();
+    expect(screen.queryByLabelText(/^Sort:/)).toBeNull();
+  });
+
   it("removes a listing from the wall, after asking", async () => {
     (loadBoard as jest.Mock)
       .mockResolvedValueOnce(page([listing]))
@@ -439,7 +454,7 @@ describe("hunting the board", () => {
     await AsyncStorage.clear();
     (askConfirm as jest.Mock).mockResolvedValue(true);
     (loadBoardKinds as jest.Mock).mockResolvedValue([listing, flyers]);
-    (loadBoard as jest.Mock).mockResolvedValue(page([listing, flyers]));
+    (loadBoard as jest.Mock).mockResolvedValue(bigPage([listing, flyers]));
     useSession.setState({
       user: approvedShop,
       loading: false,

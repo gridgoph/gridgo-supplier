@@ -23,6 +23,7 @@ import { useTour } from "@/store/tour";
 import { EMPTY_BOARD_BODY, EMPTY_BOARD_TITLE, type Listing } from "@/lib/listings";
 import { productHref } from "@/lib/productTemplates";
 import {
+  boardToolsShown,
   CATALOGUE_SORTS,
   DEFAULT_BOARD_QUERY,
   EMPTY_CUT_SENTENCE,
@@ -189,6 +190,11 @@ export default function BoardScreen() {
    * is the record of that, topped up by every page loaded.
    */
   const hasBoard = kindSource.length > 0 || total > 0;
+  // A small board gets the list and the add button, not the tools for a big one.
+  // Unnarrowed, GRIDGO's total is the whole board; narrowed, the tools stay anyway.
+  const tools = boardToolsShown({ listingCount: total, query });
+  // With no toggle on screen, the wall is the view; a list chosen earlier comes back with the tools.
+  const shownView = tools ? view : "wall";
 
   // The tour lights the add control and the wall, so it waits for the board.
   useTourScreen("catalogue", !firstLoad);
@@ -307,8 +313,9 @@ export default function BoardScreen() {
           <View className="mt-8 gap-3">
             <BoardRail
               count={total}
-              view={view}
+              view={shownView}
               onViewChange={setView}
+              tools={tools}
               kinds={kinds}
               query={query}
               onHunt={(value) => ask({ q: value })}
@@ -384,7 +391,7 @@ export default function BoardScreen() {
                   <TourTarget step="catalogue.edit">
                     <Wall
                       listings={listings}
-                      view={view}
+                      view={shownView}
                       hunt={query.q}
                       catalog={catalog}
                       services={services}

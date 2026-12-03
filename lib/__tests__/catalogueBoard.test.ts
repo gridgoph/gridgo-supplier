@@ -1,4 +1,6 @@
 import {
+  BOARD_TOOLS_FROM,
+  boardToolsShown,
   DEFAULT_BOARD_QUERY,
   isHunting,
   kindsWithListings,
@@ -131,5 +133,17 @@ describe("the question the shop asks its board", () => {
     expect(pageWindow(5, 36)).toEqual({ from: 33, to: 36, pageCount: 5 });
     // A hunt that found nothing has no window to describe.
     expect(pageWindow(1, 0)).toEqual({ from: 0, to: 0, pageCount: 1 });
+  });
+});
+
+describe("tools for a board big enough to need them (UX review S-08)", () => {
+  it("shows the hunt, filters and toggle from ten listings up", () => {
+    expect(boardToolsShown({ listingCount: 3, query: DEFAULT_BOARD_QUERY })).toBe(false);
+    expect(boardToolsShown({ listingCount: BOARD_TOOLS_FROM, query: DEFAULT_BOARD_QUERY })).toBe(true);
+  });
+
+  it("keeps them while a hunt or a filter is narrowing, so nothing set is hidden", () => {
+    expect(boardToolsShown({ listingCount: 0, query: { ...DEFAULT_BOARD_QUERY, q: "tarp" } })).toBe(true);
+    expect(boardToolsShown({ listingCount: 2, query: { ...DEFAULT_BOARD_QUERY, onBoard: "hidden" } })).toBe(true);
   });
 });

@@ -172,3 +172,16 @@ export const HUNTING_LABEL = "Hunting your board";
 export function listingNeedsWork(listing: Listing, services: ServiceLine[]): boolean {
   return gridgoNeeds(listing, boardContextFor(listing, services)).length > 0;
 }
+
+/**
+ * A board this small is read at a glance, so the rail draws only the count
+ * and the add button: no hunt field, filters, sort or wall/list toggle (UX
+ * review S-08). Those tools pushed three listings below the fold. A hunt or a
+ * filter already narrowing keeps the full rail, so nothing is left set where
+ * the shop cannot see it.
+ */
+export const BOARD_TOOLS_FROM = 10;
+
+export function boardToolsShown(input: { listingCount: number; query: BoardQuery }): boolean {
+  return input.listingCount >= BOARD_TOOLS_FROM || isHunting(input.query) || narrowingCount(input.query) > 0;
+}
