@@ -1,5 +1,6 @@
 import { MIN_PASSWORD_LENGTH } from "@/lib/signup";
 import { RECEIPT_SCAN_NEEDED } from "@/lib/receiptScan";
+import { EXPRESS_LAYOUT_REQUIRED } from "@/lib/express";
 
 /** Shared with the transport without importing it back into its error helpers. */
 export class ApiError extends Error {
@@ -296,6 +297,7 @@ const MESSAGES: Record<string, string> = {
   invalid_change_line: "That item is no longer on this job. Refresh the job and pick it again.",
   invalid_change_amount: "Enter the extra as an amount in pesos, or leave it empty for no extra.",
   invalid_print_layouts: "GRIDGO did not recognise one of the print layouts. Refresh the listing and mark them again.",
+  express_requires_print_layout: EXPRESS_LAYOUT_REQUIRED,
   // Colour pricing (gridgo-api docs/COLOUR_PRICING_API.md). Same words as the web dashboard.
   invalid_colour_pricing:
     "GRIDGO could not read your colour prices. Name each paper size once, like A3 or 20x30, and enter prices in pesos or leave a tier blank.",

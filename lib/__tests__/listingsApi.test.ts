@@ -102,6 +102,29 @@ function step(id: string, sortOrder: number): PrepStep {
 }
 
 describe("what the board sends GRIDGO", () => {
+  it("names the required print layout when GRIDGO refuses an Express save", async () => {
+    jest.spyOn(global, "fetch").mockResolvedValueOnce(answered(400, { error: "express_requires_print_layout" }));
+
+    expect(await saveListing(listing, { express: true, printLayouts: ["fit_to_paper"] })).toEqual({
+      status: "failed",
+      message: "Express orders need at least one print layout",
+    });
+  });
+
+  it("restores Express under the new version after saving production time", async () => {
+    const express = { express: true, printLayouts: ["fit_to_paper"] as Listing["printLayouts"] };
+    const productionTime = { mode: "same_day", hours: 2 } as const;
+    const documents = { ...listing, subcategoryCode: "document_printing", pricingUnit: "per_page" } as const;
+    const fetch = jest.spyOn(global, "fetch")
+      .mockResolvedValueOnce(answered(200, { item: { ...documents, ...express, express: false, version: 8 } }))
+      .mockResolvedValueOnce(answered(200, { item: { ...documents, ...express, version: 9 } }));
+
+    expect(await saveListing(documents, { ...express, productionTime })).toMatchObject({
+      status: "ok", value: { express: true, printLayouts: ["fit_to_paper"] },
+    });
+    expect(sent(fetch, 0).body).toEqual({ printLayouts: ["fit_to_paper"], productionTime, expectedVersion: 7 });
+    expect(sent(fetch, 1).body).toEqual({ express: true, expectedVersion: 8 });
+  });
   afterEach(() => {
     jest.restoreAllMocks();
   });

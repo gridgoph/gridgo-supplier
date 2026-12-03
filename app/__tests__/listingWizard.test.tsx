@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
   router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() },
@@ -38,6 +38,7 @@ import NewListingScreen from "@/app/shop/new";
 import { useBoard, useListing } from "@/hooks/useBoard";
 import type { Listing } from "@/lib/listings";
 import { addGroup, loadStarters, saveListing, setFileFormats } from "@/lib/listingsApi";
+import { PRINT_LAYOUT_CODES, PRINT_LAYOUT_LABEL } from "@/lib/printLayout";
 import { useListingWizard } from "@/store/listingWizard";
 import { usePhotoPolicy } from "@/store/photoPolicy";
 import { settlePhotoPolicy, useSheets } from "@/store/sheets";
@@ -169,6 +170,31 @@ beforeEach(() => {
 });
 
 describe("Add a listing — later steps", () => {
+  it("lets a document listing proceed with Express only after a layout is selected", async () => {
+    openAt("price", listingWith({
+      subcategoryCode: "document_printing",
+      pricingUnit: "per_page",
+      basePriceMinor: 200,
+      express: false,
+    }));
+    await render(<NewListingScreen />);
+    await fireEvent.press(await screen.findByRole("switch", { name: "Take Express orders" }));
+
+    const field = within(screen.getByTestId("express-field"));
+    for (const code of PRINT_LAYOUT_CODES) {
+      await fireEvent.press(field.getByRole("checkbox", { name: PRINT_LAYOUT_LABEL[code], checked: true }));
+    }
+    expect(field.getByText("Express orders need at least one print layout")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Proceed" }));
+    expect(saveListing).not.toHaveBeenCalled();
+
+    await fireEvent.press(field.getByRole("checkbox", { name: "Fit to paper", checked: false }));
+    await fireEvent.press(screen.getByRole("button", { name: "Proceed" }));
+    expect(saveListing).toHaveBeenCalledWith(
+      expect.objectContaining({ express: false }),
+      expect.objectContaining({ express: true, printLayouts: ["fit_to_paper"] }),
+    );
+  });
   it("blocks About Proceed without a photo and names the photo", async () => {
     openAt("about", listingWith({ photos: [], name: "Flyers" }));
     await render(<NewListingScreen />);

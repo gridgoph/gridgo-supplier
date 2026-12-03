@@ -5,6 +5,7 @@ import { HuntedName } from "@/components/HuntedName";
 import { SamplePhoto } from "@/components/SamplePhoto";
 import { StatusChip } from "@/components/StatusChip";
 import { StandingChips, standingCaption } from "@/components/listing/StandingChips";
+import { expressLayoutNotice } from "@/lib/express";
 import { formatPhp } from "@/lib/api";
 import {
   boardContextFor,
@@ -63,6 +64,7 @@ export function ListingRow({
   const first = listing.photos[0];
   const money = formatPhp(fromPriceMinor(listing));
   const checkTime = listing.productionTimeReview?.required === true;
+  const expressNotice = expressLayoutNotice(listing);
 
   return (
     <View
@@ -82,7 +84,7 @@ export function ListingRow({
         onPress={onPress}
         onLongPress={onRemove}
         accessibilityRole="button"
-        accessibilityLabel={`${listing.name || "Untitled listing"}. ${priceLine(listing)}.${checkTime ? ` ${PRODUCTION_TIME_REVIEW_TITLE}.` : ""} ${standing.label}.${standing.revision ? ` ${standing.revision.label}.` : ""}`}
+        accessibilityLabel={`${listing.name || "Untitled listing"}. ${priceLine(listing)}.${checkTime ? ` ${PRODUCTION_TIME_REVIEW_TITLE}.` : ""}${expressNotice ? ` ${expressNotice}.` : ""} ${standing.label}.${standing.revision ? ` ${standing.revision.label}.` : ""}`}
         accessibilityHint={onRemove ? "Press and hold to remove this listing." : undefined}
         accessibilityActions={onRemove ? [{ name: "remove", label: "Remove this listing" }] : undefined}
         onAccessibilityAction={(event) => {
@@ -107,6 +109,11 @@ export function ListingRow({
           {checkTime ? (
             <View className="flex-row">
               <StatusChip tone="warning" icon="triangle-alert" label={PRODUCTION_TIME_REVIEW_TITLE} wrap />
+            </View>
+          ) : null}
+          {expressNotice ? (
+            <View className="flex-row">
+              <StatusChip tone="warning" icon="triangle-alert" label={expressNotice} wrap />
             </View>
           ) : null}
           <View className="mt-0.5">

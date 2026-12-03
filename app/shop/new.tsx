@@ -14,6 +14,7 @@ import { ReviewStep } from "@/components/listing/wizard/ReviewStep";
 import { SpeedStep } from "@/components/listing/wizard/SpeedStep";
 import { StepsStep } from "@/components/listing/wizard/StepsStep";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
+import { EXPRESS_LAYOUT_REQUIRED, expressNeedsPrintLayouts } from "@/lib/express";
 import {
   applyDraft,
   draftEdits,
@@ -153,6 +154,7 @@ export default function NewListingScreen() {
   const baseline = listing;
   // Only the fields the shop changed are held (see the listing editor).
   const working = listing ? withEdits(listing, edits) : null;
+  const expressBlocked = working != null && expressNeedsPrintLayouts(working);
   const dirty = Boolean(baseline && working && !sameDraft(working, draftFrom(baseline)));
   useLayoutEffect(() => {
     dirtyRef.current = dirty;
@@ -323,6 +325,10 @@ export default function NewListingScreen() {
   const persist = useCallback(
     async (onTheBoard?: boolean): Promise<boolean> => {
       if (!baseline || !working) return false;
+      if (expressBlocked) {
+        setActionError(EXPRESS_LAYOUT_REQUIRED);
+        return false;
+      }
       const money = parseMoney(working.price);
       if (!money.ok) {
         setActionError(money.error);
@@ -359,11 +365,13 @@ export default function NewListingScreen() {
       setActionError(null);
       setNotOpenOnSave(null);
       try {
-        const saved = await saveListing(
-          baseline,
-          listingSavePatch(toSave, money.minor ?? 0, onTheBoard, baseline),
-        );
+        const patch = listingSavePatch(toSave, money.minor ?? 0, onTheBoard, baseline);
+        const saved = await saveListing(baseline, patch);
         if (saved.status !== "ok") {
+          if (patch.productionTime) {
+            if (toSave.express) storeEdits((current) => ({ ...current, express: true }));
+            await reload();
+          }
           if (saved.status === "not_open_yet") setNotOpenOnSave(BOARD_NOT_OPEN_YET);
           else setActionError(saved.message);
           return false;
@@ -392,7 +400,7 @@ export default function NewListingScreen() {
         setBusy(false);
       }
     },
-    [baseline, context?.inheritedTurnaround, reload, step, working],
+    [baseline, context?.inheritedTurnaround, expressBlocked, reload, step, working],
   );
 
   const persistThen = useCallback(
@@ -427,6 +435,10 @@ export default function NewListingScreen() {
         printerMaxWidthFeet: needsPrinterCap(subcategoryCode) ? printerMaxWidthFeet : null,
       };
       setDraft(next);
+      if (expressNeedsPrintLayouts(next)) {
+        setActionError(EXPRESS_LAYOUT_REQUIRED);
+        return null;
+      }
       const money = parseMoney(next.price);
       if (!money.ok) {
         setActionError(money.error);
@@ -618,7 +630,8 @@ export default function NewListingScreen() {
 
   function onSelectStep(next: WizardStepId) {
     if (wizardStepIndex(next) < wizardStepIndex(step)) {
-      void persistThen(() => goTo(next));
+      if (expressBlocked && next === "price") goTo(next);
+      else void persistThen(() => goTo(next));
       return;
     }
     void proceed();
@@ -627,6 +640,7 @@ export default function NewListingScreen() {
   const currentCanProceed = (() => {
     if (step === "pick") return pickIsReady;
     if (!listing || !working || !context) return false;
+    if (expressBlocked) return false;
     if (step === "about") return aboutBlocker(listing, working.name) == null;
     if (step === "price") return priceBlocker(working) == null;
     if (step === "speed") return speedReady(listing, working, context);
@@ -742,9 +756,10 @@ export default function NewListingScreen() {
   const rightDisabled =
     busy ||
     creating ||
+    (expressBlocked && (step === "price" || step === "artwork")) ||
     (step === "pick" && !pickIsReady) ||
     (step === "review" && blockers.length > 0);
-  const leftDisabled = leftIsCancel ? busy : busy || !dirty;
+  const leftDisabled = leftIsCancel ? busy : busy || !dirty || expressBlocked;
   const showPreview =
     listing &&
     merged &&
@@ -760,7 +775,8 @@ export default function NewListingScreen() {
       error={
         error && step === "pick"
           ? error
-          : (actionError ?? (loaded && listingError ? listingRefreshFailed(listingError) : null))
+          : ((step === "price" && actionError === EXPRESS_LAYOUT_REQUIRED ? null : actionError) ??
+            (loaded && listingError ? listingRefreshFailed(listingError) : null))
       }
       onRetryError={
         error && step === "pick"
@@ -873,7 +889,16 @@ export default function NewListingScreen() {
       ) : null}
 
       {step === "price" && listing && working ? (
-        <PriceStep listing={listing} working={working} onChange={setDraft} />
+        <PriceStep
+          listing={listing}
+          working={working}
+          busy={busy}
+          expressError={actionError === EXPRESS_LAYOUT_REQUIRED ? actionError : null}
+          onChange={(next) => {
+            if (actionError === EXPRESS_LAYOUT_REQUIRED) setActionError(null);
+            setDraft(next);
+          }}
+        />
       ) : null}
 
       {step === "speed" && listing && working && context ? (

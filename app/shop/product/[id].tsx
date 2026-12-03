@@ -19,6 +19,13 @@ import { PriceTable } from "@/components/templates/PriceTable";
 import { ReadyTimeChips } from "@/components/templates/ReadyTimeChips";
 import { spacing } from "@/constants/theme";
 import { useThemeColors } from "@/hooks/useTheme";
+import {
+  EXPRESS_LAYOUT_FIX,
+  EXPRESS_LAYOUT_REQUIRED,
+  expressNeedsPrintLayouts,
+  expressSettingsHref,
+  offersExpressSwitch,
+} from "@/lib/express";
 import { firstPhotoUrl, isPrinterCapSet, needsPrinterCap, type Listing } from "@/lib/listings";
 import {
   draftRows,
@@ -332,6 +339,14 @@ export default function TemplateProductScreen() {
         </View>
 
         <View className="mt-6">
+          {offersExpressSwitch(listing) ? (
+            <LinkRow
+              title={expressNeedsPrintLayouts(listing) ? EXPRESS_LAYOUT_FIX : "Express orders"}
+              detail={expressNeedsPrintLayouts(listing) ? EXPRESS_LAYOUT_REQUIRED : listing.express ? "On" : "Off"}
+              onPress={() => router.push(expressSettingsHref(listing.id))}
+              color={colors.textMuted}
+            />
+          ) : null}
           <MoreOptions
             value={form.more}
             onChange={(more) => setForm({ ...form, more })}

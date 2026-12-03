@@ -75,7 +75,7 @@ function listing(id: string, overrides: Partial<Listing> = {}): Listing {
     minimumHeightMilli: null,
     minimumLengthMilli: null,
     printerMaxWidthFeet: null,
-    printLayouts: [],
+    printLayouts: ["fit_to_paper"],
     express: true,
     minimumOrderQuantity: null,
     priceTiers: [],
@@ -148,6 +148,37 @@ describe("expressDocumentsStanding", () => {
       expressDocumentsStanding([listing("a", { onTheBoard: false })], [], true, null),
     ).toEqual({ label: "Hidden by you", live: false });
   });
+
+  it("does not count a listing with no layouts as live on Express", () => {
+    expect(expressDocumentsStanding([listing("a", { printLayouts: [] })], [], true, null)).toBeNull();
+  });
+});
+
+it("takes the shop from the Express repair prompt straight to the layout choices", async () => {
+  board([listing("item_d", { printLayouts: [] })]);
+  const view = await render(<HomeScreen />);
+
+  const fix = await screen.findByRole("button", { name: "Choose print layouts for Express" });
+  expect(screen.queryByTestId("more-orders-documents-standing")).toBeNull();
+  await fireEvent.press(fix);
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: "/shop/[id]",
+    params: { id: "item_d", full: "1", focus: "express" },
+  });
+  await view.unmount();
+});
+
+it("shows when saved layouts still need approval", async () => {
+  board([listing("item_d", {
+    reviewStatus: "pending",
+    expressUnavailableReason: "express_requires_print_layout",
+  })]);
+  const view = await render(<HomeScreen />);
+
+  expect(await screen.findByText("Express layouts awaiting review")).toBeTruthy();
+  expect(screen.queryByTestId("more-orders-documents-standing")).toBeNull();
+  expect(screen.queryByRole("button", { name: "Choose print layouts for Express" })).toBeNull();
+  await view.unmount();
 });
 
 it("shows the nudge without invented numbers to a shop with only Express documents", async () => {

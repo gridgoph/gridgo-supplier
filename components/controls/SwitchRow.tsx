@@ -26,6 +26,7 @@ export function SwitchRow({ value, onChange, label, hint, disabled = false }: Pr
       onPress={() => onChange(!value)}
       disabled={disabled}
       accessibilityRole="switch"
+      aria-checked={value}
       accessibilityState={{ checked: value, disabled }}
       accessibilityLabel={label}
       className={disabled ? "gg-touch gg-disabled flex-row items-center gap-3 py-2" : "gg-touch flex-row items-center gap-3 py-2"}

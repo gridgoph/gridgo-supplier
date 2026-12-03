@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from "@testing-librar
 
 import ListingScreen from "@/app/shop/[id]/index";
 import { router } from "expo-router";
+import { PRINT_LAYOUT_CODES, PRINT_LAYOUT_LABEL } from "@/lib/printLayout";
 import type { Listing } from "@/lib/listings";
 import {
   addGroup,
@@ -168,6 +169,56 @@ describe("the listing editor", () => {
     expect(screen.queryByRole("button", { name: "Proceed" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Place on Board" })).toBeNull();
     expect(screen.queryByLabelText("Add a listing steps")).toBeNull();
+  });
+
+  it("selects all layouts before saving Express and blocks saving when they are all cleared", async () => {
+    (loadListing as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: listingWith({
+        subcategoryCode: "document_printing",
+        pricingUnit: "per_page",
+        onTheBoard: true,
+        express: false,
+      }),
+    });
+    view = await render(<ListingScreen />);
+
+    const toggle = await screen.findByRole("switch", { name: "Take Express orders" });
+    await fireEvent.press(toggle);
+    const field = within(screen.getByTestId("express-field"));
+    expect(field.getByText("Express orders need at least one print layout")).toBeTruthy();
+    for (const code of PRINT_LAYOUT_CODES) {
+      const layout = field.getByRole("checkbox", { name: PRINT_LAYOUT_LABEL[code], checked: true });
+      await fireEvent.press(layout);
+    }
+    await fireEvent.press(screen.getByRole("button", { name: "Save changes" }));
+    expect(saveListing).not.toHaveBeenCalled();
+
+    await fireEvent.press(field.getByRole("checkbox", { name: "Fit to paper", checked: false }));
+    await fireEvent.press(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(saveListing).toHaveBeenCalledWith(
+      expect.objectContaining({ express: false }),
+      expect.objectContaining({ express: true, printLayouts: ["fit_to_paper"] }),
+    ));
+  });
+
+  it("shows a rejected Express save next to the switch and keeps the choices available", async () => {
+    (loadListing as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: listingWith({ subcategoryCode: "document_printing", pricingUnit: "per_page", onTheBoard: true }),
+    });
+    (saveListing as jest.Mock).mockResolvedValueOnce({
+      status: "failed",
+      message: "Express orders need at least one print layout",
+    });
+    view = await render(<ListingScreen />);
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Take Express orders" }));
+    await fireEvent.press(screen.getByRole("button", { name: "Save changes" }));
+
+    const field = within(screen.getByTestId("express-field"));
+    expect(field.getByRole("alert")).toBeTruthy();
+    expect(field.getAllByRole("checkbox", { checked: true })).toHaveLength(3);
   });
 
   /**

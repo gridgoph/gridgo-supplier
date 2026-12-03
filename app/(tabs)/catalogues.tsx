@@ -12,6 +12,7 @@ import { ErrorNotice } from "@/components/ErrorNotice";
 import { FormScrollView } from "@/components/FormScrollView";
 import { ListingCard } from "@/components/ListingCard";
 import { ListingRow } from "@/components/ListingRow";
+import { expressLayoutNotice, expressSettingsHref } from "@/lib/express";
 import { ChatButton } from "@/components/ChatButton";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { SecondaryButton } from "@/components/SecondaryButton";
@@ -450,7 +451,7 @@ function Wall({
             shopApproved={shopApproved}
             readiness={listingReadinessFor(readiness, listing.id)}
             hunt={hunt}
-            onPress={() => router.push(productHref(listing))}
+            onPress={() => router.push(expressLayoutNotice(listing) ? expressSettingsHref(listing.id) : productHref(listing))}
             onRemove={onRemove ? () => onRemove(listing) : undefined}
           />
         ))}
@@ -469,7 +470,7 @@ function Wall({
             shopApproved={shopApproved}
             readiness={listingReadinessFor(readiness, listing.id)}
             hunt={hunt}
-            onPress={() => router.push(productHref(listing))}
+            onPress={() => router.push(expressLayoutNotice(listing) ? expressSettingsHref(listing.id) : productHref(listing))}
             onRemove={onRemove ? () => onRemove(listing) : undefined}
           />
         </View>
