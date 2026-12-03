@@ -21,6 +21,11 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.554 (Fix)
+
+- Choose print layouts when you turn on Express for documents. Jobs shows any listing that still needs layouts.
+- Proof uploads show the 100 MB limit as soon as you choose a file that's too large.
+
 ## 1.0.548 (Fix)
 
 - Larger uploads show when GRIDGO is checking the file and let you retry a dropped connection without choosing it again.
