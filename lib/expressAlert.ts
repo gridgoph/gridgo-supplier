@@ -98,7 +98,13 @@ export function expressAlertSummary(
 }
 
 /** One file in the alert's "To print" card: its name and its own settings. */
-export type ExpressPrintRow = { key: string; name: string; specs: string };
+export type ExpressPrintRow = {
+  key: string;
+  name: string;
+  specs: string;
+  /** "8 pages full colour": GRIDGO's own measure, never called photos. Null when not sent. */
+  colour: string | null;
+};
 
 /**
  * The "To print" card (report 14BC3220, P1-R1): one row per file, each with
@@ -123,7 +129,9 @@ export function expressPrintRows(
     ]
       .filter(Boolean)
       .join(" · ");
-    return { key: `${print.fileId ?? "file"}-${index}`, name, specs };
+    const full = print.colour === "bw" ? null : print.fullColourPages;
+    const colour = full == null ? null : `${full === 1 ? "1 page" : `${full} pages`} full colour`;
+    return { key: `${print.fileId ?? "file"}-${index}`, name, specs, colour };
   });
 }
 

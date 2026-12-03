@@ -1,6 +1,6 @@
 import type { Order } from "@/lib/api";
 import { acceptWindow } from "@/lib/acceptWindow";
-import { expressAlertPath, expressAlertSummary, initialOf } from "@/lib/expressAlert";
+import { expressAlertPath, expressAlertSummary, expressPrintRows, initialOf } from "@/lib/expressAlert";
 import { isAcceptFirstExpress } from "@/lib/expressOrder";
 import { parsePushData, pushTargetRoute } from "@/lib/push";
 
@@ -98,5 +98,32 @@ describe("Express money", () => {
     expect(formatPhpShort(10800)).toBe("₱108");
     expect(formatPhpShort(4350)).toBe("₱43.50");
     expect(formatPhpShort(123400)).toBe("₱1,234");
+  });
+});
+
+describe("expressPrintRows: the full-colour line (report 14BC3220, image 4)", () => {
+  const colourOrder = (print: Record<string, unknown>) =>
+    ({
+      title: "Express print",
+      orderType: "express",
+      expressOrder: {
+        printSettings: [{ fileId: "f1", pages: { total: 12, range: null, printed: 12 }, copies: 2, colour: "colour", paper: "a4", ...print }],
+      },
+    }) as unknown as Order;
+
+  it("counts GRIDGO's Full pages once per page, never per copy, and never calls them photos", () => {
+    const [row] = expressPrintRows(colourOrder({ pagePricing: { counts: { bw: 1, light: 3, full: 8 }, pages: [] } }));
+    expect(row.colour).toBe("8 pages full colour");
+    expect(row.specs).toBe("12 pages · A4 · Colour · 2 copies");
+  });
+
+  it("reads Staff's page mix the same way, with no money in it", () => {
+    expect(expressPrintRows(colourOrder({ pageMix: { counts: { bw: 11, light: 0, full: 1 }, pages: [] } }))[0].colour).toBe("1 page full colour");
+  });
+
+  it("draws nothing when GRIDGO sent no tiers, none is Full, or the file prints B&W", () => {
+    expect(expressPrintRows(colourOrder({}))[0].colour).toBeNull();
+    expect(expressPrintRows(colourOrder({ pagePricing: { counts: { bw: 4, light: 8, full: 0 } } }))[0].colour).toBeNull();
+    expect(expressPrintRows(colourOrder({ colour: "bw", pagePricing: { counts: { full: 3 } } }))[0].colour).toBeNull();
   });
 });

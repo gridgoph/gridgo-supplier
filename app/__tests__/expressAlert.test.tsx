@@ -79,6 +79,26 @@ it("shows the clock, what the printing pays, the pages and the file (report 14BC
   await view.unmount();
 });
 
+it("says how many pages GRIDGO measured as full colour under the file (report 14BC3220, image 4)", async () => {
+  const order = offer();
+  const print = (order.expressOrder as unknown as { printSettings: Record<string, unknown>[] }).printSettings[0];
+  Object.assign(print, { colour: "colour", copies: 1, pagePricing: { counts: { bw: 1, light: 3, full: 8 }, pages: [] } });
+  (api.getOrder as jest.Mock).mockResolvedValue(order);
+  const view = await render(<ExpressOfferScreen />);
+  expect(await screen.findByText("12 pages · A4 · Colour · 1 copy")).toBeTruthy();
+  expect(screen.getByTestId("express-alert-colour")).toHaveTextContent("8 pages full colour");
+  expect(screen.queryByText(/photo/i)).toBeNull();
+  await view.unmount();
+});
+
+it("draws no colour line on a B&W file", async () => {
+  (api.getOrder as jest.Mock).mockResolvedValue(offer());
+  const view = await render(<ExpressOfferScreen />);
+  await screen.findByText("12 pages · A4 · B&W · 3 copies");
+  expect(screen.queryByTestId("express-alert-colour")).toBeNull();
+  await view.unmount();
+});
+
 it("staff accept for the shop without seeing its money", async () => {
   useSession.setState({ user: { ...owner, name: "Jo", shopRole: "staff", shopStatus: "active", shopId: "shop" } as api.User });
   (api.getOrder as jest.Mock).mockResolvedValue(offer());

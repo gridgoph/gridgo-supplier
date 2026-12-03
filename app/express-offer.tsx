@@ -382,6 +382,11 @@ export default function ExpressOfferScreen() {
                       <Text className="text-body text-text-secondary" testID="express-alert-specs">
                         {row.specs}
                       </Text>
+                      {row.colour ? (
+                        <Text className="text-body text-text-secondary" testID="express-alert-colour">
+                          {row.colour}
+                        </Text>
+                      ) : null}
                     </View>
                   </View>
                 ))
