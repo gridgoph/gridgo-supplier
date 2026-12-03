@@ -18,13 +18,15 @@ jest.mock("@/lib/api", () => ({
   getShopStatus: jest.fn(),
   updateShopStatus: jest.fn(),
   getShopHours: jest.fn(),
+  listCatalogItems: jest.fn(),
 }));
 
 import { router } from "expo-router";
 
 import ShopStatusSheet from "@/app/shop-status";
 import { openNotificationSettings, usePush } from "@/store/push";
-import { getShopHours, getShopStatus, updateShopStatus } from "@/lib/api";
+import { getShopHours, getShopStatus, listCatalogItems, updateShopStatus } from "@/lib/api";
+import { useExpressReach } from "@/store/expressReach";
 import { useSession } from "@/store/session";
 import { useShopStatus } from "@/store/shopStatus";
 
@@ -59,6 +61,8 @@ describe("the shop status sheet", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useShopStatus.getState().reset();
+    useExpressReach.getState().reset();
+    (listCatalogItems as jest.Mock).mockResolvedValue({ items: [], total: 0 });
     (getShopStatus as jest.Mock).mockResolvedValue(body(2));
     (getShopHours as jest.Mock).mockResolvedValue({ hours: body(2).hours });
     useSession.setState({ user: owner });
@@ -115,6 +119,56 @@ describe("the shop status sheet", () => {
     view = await render(<ShopStatusSheet />);
     await screen.findByRole("switch", { name: "Express jobs" });
     expect(screen.queryByTestId("pings-off-note")).toBeNull();
+  });
+
+  it("says Express reaches nobody while no product takes it, with the one fix (UX review S-02)", async () => {
+    (listCatalogItems as jest.Mock).mockResolvedValue({
+      items: [
+        {
+          id: "sci_docs",
+          supplierServiceId: "svc_1",
+          name: "Document printing",
+          subcategoryCode: "document_printing",
+          pricingUnit: "per_page",
+          basePriceMinor: 300,
+          printLayouts: ["fit_to_paper"],
+          express: false,
+          version: 1,
+        },
+      ],
+      total: 1,
+    });
+    view = await render(<ShopStatusSheet />);
+
+    expect(await screen.findByText("No product takes Express yet")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Take Express on Document printing" }));
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: "/shop/[id]",
+      params: { id: "sci_docs", full: "1", focus: "express" },
+    });
+  });
+
+  it("says nothing extra while a product takes Express", async () => {
+    (listCatalogItems as jest.Mock).mockResolvedValue({
+      items: [
+        {
+          id: "sci_docs",
+          supplierServiceId: "svc_1",
+          name: "Document printing",
+          subcategoryCode: "document_printing",
+          pricingUnit: "per_page",
+          basePriceMinor: 300,
+          printLayouts: ["fit_to_paper"],
+          express: true,
+          version: 1,
+        },
+      ],
+      total: 1,
+    });
+    view = await render(<ShopStatusSheet />);
+    await screen.findByRole("switch", { name: "Express jobs" });
+    await waitFor(() => expect(listCatalogItems).toHaveBeenCalled());
+    expect(screen.queryByTestId("express-no-product")).toBeNull();
   });
 
   it("sets night jobs until 11 PM from the segmented choice", async () => {

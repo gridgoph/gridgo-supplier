@@ -60,6 +60,7 @@ import { router } from "expo-router";
 import { askConfirm } from "@/store/sheets";
 import { useSession } from "@/store/session";
 import { useShopStatus } from "@/store/shopStatus";
+import { useExpressReach } from "@/store/expressReach";
 
 const owner = {
   id: "u1",
@@ -108,6 +109,7 @@ describe("My shop hub", () => {
     (getTaxonomy as jest.Mock).mockRejectedValue(new Error("offline"));
     (getSupplierReadiness as jest.Mock).mockRejectedValue(new Error("offline"));
     useSession.setState({ user: owner, identity: { kind: "supplier" } });
+    useExpressReach.getState().reset();
   });
 
   afterEach(async () => {
@@ -121,7 +123,8 @@ describe("My shop hub", () => {
 
     expect(await screen.findByText("OPEN")).toBeTruthy();
     expect(screen.getByText("8 AM – 6 PM")).toBeTruthy();
-    expect(screen.getByText("Express on")).toBeTruthy();
+    // Its one product takes no Express, so the chip does not claim more (UX review S-02).
+    expect(await screen.findByText("Express on · no product takes it")).toBeTruthy();
     expect(screen.getByText("Night until 11 PM")).toBeTruthy();
 
     await fireEvent.press(screen.getByTestId("status-chips"));

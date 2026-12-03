@@ -37,7 +37,7 @@ import { quickAction, todoTitle } from "@/lib/todo";
 import { boardCountLine, boardPrompt, photoViewUrl, type Listing, type ServiceLine } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
 import { isTightBeforeAccepting } from "@/lib/scheduling";
-import { missedJobsPaused, statusPillLabel } from "@/lib/shopStatus";
+import { expressStalled, missedJobsPaused, statusPillLabel } from "@/lib/shopStatus";
 import { MissedJobsPaused } from "@/components/jobs/MissedJobsPaused";
 import { useAlertsStore } from "@/store/alerts";
 import { canRunShop, isMatchable, isShopOwner, isShopStaff, useSession } from "@/store/session";
@@ -65,6 +65,7 @@ import { useHomeLocationFixes } from "@/hooks/useHomeLocationFixes";
 import { useHomePrinter } from "@/store/homePrinter";
 import { usePlayOptIn } from "@/store/playOptIn";
 import { useShopStatus } from "@/store/shopStatus";
+import { useExpressReach } from "@/store/expressReach";
 import { loadServiceLines } from "@/hooks/useBoard";
 import { loadReadiness } from "@/hooks/useReadiness";
 import type { Readiness } from "@/lib/readiness";
@@ -212,7 +213,11 @@ export default function HomeScreen() {
 
   // The status pill's answer, shared with My shop and the status sheet.
   const shopStatus = useShopStatus((s) => s.status);
+  const expressReach = useExpressReach((s) => s.reach);
   const loadStatus = useCallback(async () => {
+    // Whether a product takes Express, so "Express on" is said only when true
+    // (UX review S-02). Only those who run the board read it; Staff see the plain pill.
+    if (canRunShop(useSession.getState().user)) void useExpressReach.getState().load();
     await useShopStatus.getState().load();
   }, []);
   useFocusEffect(
@@ -388,14 +393,24 @@ export default function HomeScreen() {
           <Pressable
             onPress={() => router.push("/shop-status" as Href)}
             accessibilityRole="button"
-            accessibilityLabel={`${statusPillLabel(shopStatus, new Date())}. Open shop status.`}
+            accessibilityLabel={`${statusPillLabel(shopStatus, new Date(), expressReach)}. Open shop status.`}
             className="gg-touch mb-4 flex-row items-center gap-1.5 self-start rounded-pill border border-outline bg-surface px-3"
             style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
             testID="shop-status-pill"
           >
-            <Zap size={14} color={shopStatus.expressEnabled ? colors.info : colors.textMuted} strokeWidth={2.25} />
+            <Zap
+              size={14}
+              color={
+                expressStalled(shopStatus, expressReach)
+                  ? colors.warning
+                  : shopStatus.expressEnabled
+                    ? colors.info
+                    : colors.textMuted
+              }
+              strokeWidth={2.25}
+            />
             <Text className="text-caption font-medium text-text-primary">
-              {statusPillLabel(shopStatus, new Date())}
+              {statusPillLabel(shopStatus, new Date(), expressReach)}
             </Text>
             <ChevronDown size={14} color={colors.textMuted} aria-hidden />
           </Pressable>

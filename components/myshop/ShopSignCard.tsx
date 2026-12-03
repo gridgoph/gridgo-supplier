@@ -6,7 +6,8 @@ import { router, type Href } from "expo-router";
 import { ShopPortrait } from "@/components/ShopPortrait";
 import { StatusChip } from "@/components/StatusChip";
 import { useThemeColors } from "@/hooks/useTheme";
-import { nightChipLabel, signOf, type ShopStatusRecord } from "@/lib/shopStatus";
+import { EXPRESS_NO_PRODUCT_LABEL, type ExpressReach } from "@/lib/expressReach";
+import { expressStalled, nightChipLabel, signOf, type ShopStatusRecord } from "@/lib/shopStatus";
 
 type Props = {
   shopName: string;
@@ -14,6 +15,8 @@ type Props = {
   /** One line under the name: the shop's place, or the person signed in. */
   subtitle: string;
   status: ShopStatusRecord | null;
+  /** Whether a product takes Express; "Express on" is said only when true (UX review S-02). */
+  expressReach?: ExpressReach;
   /** Owner only: the sign and the pencil act; for Staff they only say. */
   canChange: boolean;
   /** Called when the sign is tapped; the screen decides (confirm, open, resume). */
@@ -45,6 +48,7 @@ export function ShopSignCard({
   imageUrl,
   subtitle,
   status,
+  expressReach,
   canChange,
   onSignPress,
   verification,
@@ -53,6 +57,8 @@ export function ShopSignCard({
   const colors = useThemeColors();
   const sign = status ? signOf(status, new Date()) : null;
   const night = status ? nightChipLabel(status.nightJobs) : null;
+  const stalled = status ? expressStalled(status, expressReach) : false;
+  const expressLabel = stalled ? EXPRESS_NO_PRODUCT_LABEL : status?.expressEnabled ? "Express on" : "Express off";
 
   return (
     <View className="gg-card gap-4">
@@ -143,15 +149,16 @@ export function ShopSignCard({
           <Pressable
             onPress={() => router.push("/shop-status" as Href)}
             accessibilityRole="button"
-            accessibilityLabel={`${status.expressEnabled ? "Express on" : "Express off"}${night ? `, ${night}` : ""}. Open shop status.`}
+            accessibilityLabel={`${expressLabel}${night ? `, ${night}` : ""}. Open shop status.`}
             className="gg-touch flex-row flex-wrap content-center items-center gap-2"
             testID="status-chips"
             style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
           >
             <StatusChip
-              tone={status.expressEnabled ? "info" : "neutral"}
+              tone={stalled ? "warning" : status.expressEnabled ? "info" : "neutral"}
               icon="zap"
-              label={status.expressEnabled ? "Express on" : "Express off"}
+              label={expressLabel}
+              wrap
             />
             <StatusChip tone="neutral" icon="moon" label={night ?? "No night jobs"} />
           </Pressable>

@@ -1,4 +1,4 @@
-import { Bell, Moon, Pause, Zap } from "lucide-react-native";
+import { Bell, Moon, Pause, TriangleAlert, Zap } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { Pressable } from "@/components/Pressable";
@@ -6,13 +6,17 @@ import { router } from "expo-router";
 
 import { SegmentedControl } from "@/components/controls/SegmentedControl";
 import { SwitchRow } from "@/components/controls/SwitchRow";
+import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { SheetSurface } from "@/components/SheetSurface";
 import { useThemeColors } from "@/hooks/useTheme";
-import { isPaused, NIGHT_CHOICES, PAUSE_CHOICES, pauseLine, type NightJobs, type ShopStatusPatch } from "@/lib/shopStatus";
+import { EXPRESS_NO_PRODUCT_NOTICE, takeExpressLabel, type ExpressReach } from "@/lib/expressReach";
+import { expressSettingsHref } from "@/lib/express";
+import { expressStalled, isPaused, NIGHT_CHOICES, PAUSE_CHOICES, pauseLine, type NightJobs, type ShopStatusPatch } from "@/lib/shopStatus";
 import { phoneMissesPings } from "@/lib/push";
 import { openNotificationSettings, usePush } from "@/store/push";
-import { isShopStaff, useSession } from "@/store/session";
+import { canRunShop, isShopStaff, useSession } from "@/store/session";
+import { useExpressReach } from "@/store/expressReach";
 import { useShopStatus } from "@/store/shopStatus";
 
 /**
@@ -38,12 +42,15 @@ export default function ShopStatusSheet() {
   const load = useShopStatus((s) => s.load);
   const save = useShopStatus((s) => s.save);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const runsShop = useSession((s) => canRunShop(s.user));
+  const expressReach = useExpressReach((s) => s.reach);
   const pushSupported = usePush((s) => s.supported);
   const permission = usePush((s) => s.permission);
 
   useEffect(() => {
     void load();
-  }, [load]);
+    if (runsShop) void useExpressReach.getState().load();
+  }, [load, runsShop]);
 
   async function change(patch: ShopStatusPatch) {
     setFeedback(null);
@@ -89,6 +96,9 @@ export default function ShopStatusSheet() {
               disabled={locked}
               onChange={(next) => void change({ expressEnabled: next })}
             />
+            {expressStalled(status, expressReach) && expressReach.kind === "no_product" ? (
+              <ExpressNoProductNotice listing={expressReach.listing} />
+            ) : null}
           </SettingRow>
 
           <View className="gg-divider" />
@@ -160,6 +170,31 @@ export default function ShopStatusSheet() {
         </View>
       )}
     </SheetSurface>
+  );
+}
+
+/**
+ * Express is on but no product takes it, so no Express job can arrive (UX
+ * review S-02, top fix 1). The shop and product switches stay as they are;
+ * this says so, and its one action opens the product's own Express switch.
+ */
+function ExpressNoProductNotice({ listing }: { listing: Extract<ExpressReach, { kind: "no_product" }>["listing"] }) {
+  const colors = useThemeColors();
+  return (
+    <View className="mb-3 gap-3" testID="express-no-product">
+      <View className="gg-panel flex-row items-start gap-3 border border-warning">
+        <TriangleAlert size={18} color={colors.warning} aria-hidden style={{ marginTop: 2 }} />
+        <View className="min-w-0 flex-1 gap-1">
+          <Text className="text-body font-bold text-text-primary">{EXPRESS_NO_PRODUCT_NOTICE.title}</Text>
+          <Text className="text-body text-text-secondary">
+            {listing ? EXPRESS_NO_PRODUCT_NOTICE.body : `${EXPRESS_NO_PRODUCT_NOTICE.body} ${EXPRESS_NO_PRODUCT_NOTICE.noListing}`}
+          </Text>
+        </View>
+      </View>
+      {listing ? (
+        <PrimaryButton label={takeExpressLabel(listing)} onPress={() => router.replace(expressSettingsHref(listing.id))} />
+      ) : null}
+    </View>
   );
 }
 
