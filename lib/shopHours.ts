@@ -468,6 +468,13 @@ export type ShopStatus = {
   state: "open" | "closed" | "temporarily_closed" | "unreadable";
   title: string;
   detail: string;
+  /**
+   * The one line Shop hours leads with: "Open now · closes 6:00 PM". The chip,
+   * a title and a sentence used to say "open" three times over (UX review S-11).
+   */
+  headline: string;
+  /** A sentence under the headline, only when it adds something the headline cannot say. */
+  note: string | null;
 };
 
 function todayWindow(hours: ShopHours, clock: ManilaClock): WeekWindow | null {
@@ -496,6 +503,8 @@ export function shopStatus(hours: ShopHours, now: Date): ShopStatus {
       state: "temporarily_closed",
       title: "Temporarily closed",
       detail: "No reopening date is set. You reopen when you switch this off.",
+      headline: "Temporarily closed",
+      note: "No reopening date is set. You reopen when you switch this off.",
     };
   }
   if (!hours.calendarAvailable) {
@@ -503,6 +512,8 @@ export function shopStatus(hours: ShopHours, now: Date): ShopStatus {
       state: "unreadable",
       title: "Hours need setting",
       detail: "GRIDGO cannot read the hours saved for your shop. Set your open days and times below.",
+      headline: "Hours need setting",
+      note: "GRIDGO cannot read the hours saved for your shop. Set your open days and times below.",
     };
   }
   const clock = manilaClock(now);
@@ -515,6 +526,8 @@ export function shopStatus(hours: ShopHours, now: Date): ShopStatus {
       detail: close != null
         ? `Until ${timeLabel(close)} today${extension ? ", with your extension" : ""}.`
         : "Open on your usual hours.",
+      headline: close != null ? `Open now · closes ${timeLabel(close)}` : "Open now",
+      note: extension ? "Today runs late with your extension." : null,
     };
   }
   const next = hours.nextOpeningAt ? openingLabel(hours.nextOpeningAt, now) : null;
@@ -523,6 +536,12 @@ export function shopStatus(hours: ShopHours, now: Date): ShopStatus {
     state: "closed",
     title: "Closed now",
     detail: `${closureToday}${next ? `Opens ${next}.` : "No opening is set in the coming year. Add open days below."}`,
+    headline: next ? `Closed now · opens ${next}` : "Closed now",
+    note: next
+      ? closureToday
+        ? "Today is a closure date."
+        : null
+      : `${closureToday}No opening is set in the coming year. Add open days below.`,
   };
 }
 

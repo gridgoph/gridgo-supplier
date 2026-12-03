@@ -217,6 +217,29 @@ describe("open now", () => {
     expect(shopStatus(hours({ calendarAvailable: false }), at("2026-10-16T10:00")).state).toBe("unreadable");
   });
 
+  it("leads Shop hours with one line instead of saying open three times (UX review S-11)", () => {
+    expect(shopStatus(hours({ isOpenNow: true }), at("2026-10-16T10:00"))).toMatchObject({
+      headline: "Open now · closes 6:00 PM",
+      note: null,
+    });
+    expect(
+      shopStatus(
+        hours({ isOpenNow: true, todayExtension: { day: "2026-10-16", opensMinute: 1080, closesMinute: 1200 } }),
+        at("2026-10-16T17:00"),
+      ),
+    ).toMatchObject({ headline: "Open now · closes 8:00 PM", note: "Today runs late with your extension." });
+    expect(shopStatus(hours(), at("2026-10-16T00:40"))).toMatchObject({
+      headline: "Closed now · opens today at 8:00 AM",
+      note: null,
+    });
+    const closure = hours({ closures: [{ startDay: "2026-10-16", endDay: "2026-10-16" }], nextOpeningAt: "2026-10-17T00:00:00.000Z" });
+    expect(shopStatus(closure, at("2026-10-16T10:00"))).toMatchObject({
+      headline: "Closed now · opens tomorrow at 8:00 AM",
+      note: "Today is a closure date.",
+    });
+    expect(shopStatus(hours({ temporarilyClosed: true }), at("2026-10-16T10:00")).headline).toBe("Temporarily closed");
+  });
+
   it("sums the week up for the Account row", () => {
     expect(shopHoursSummary(hours({ isOpenNow: true }), at("2026-10-16T10:00"))).toBe("Open now · Mon–Sat, 8:00 AM–6:00 PM");
   });
