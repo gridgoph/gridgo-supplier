@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.570 (Improvement)
+
+- Clearer shop hours, job tags that say what you need to do, and Express that says when no product takes it.
+
 ## 1.0.560 (New feature)
 
 - Blueprint and plan listings can take Express. Price each plan type and size you print, per sheet.
