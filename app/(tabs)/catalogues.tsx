@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshControl, Text, View } from "react-native";
 import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 import { router, type Href } from "expo-router";
@@ -23,6 +23,7 @@ import { useTour } from "@/store/tour";
 import { EMPTY_BOARD_BODY, EMPTY_BOARD_TITLE, type Listing } from "@/lib/listings";
 import { productHref } from "@/lib/productTemplates";
 import {
+  boardToolsShown,
   CATALOGUE_SORTS,
   DEFAULT_BOARD_QUERY,
   EMPTY_CUT_SENTENCE,
@@ -189,6 +190,21 @@ export default function BoardScreen() {
    * is the record of that, topped up by every page loaded.
    */
   const hasBoard = kindSource.length > 0 || total > 0;
+  /**
+   * How many listings the whole board holds, from the last answer to an
+   * unnarrowed question. A hunt's total is its matches, and the answer still on
+   * screen while a cleared hunt reloads is the old hunt's, so neither may decide
+   * whether the tools are drawn: the field the shop just cleared would vanish
+   * under its thumb and take the focus with it (PR review 03).
+   */
+  const [boardSize, setBoardSize] = useState<number | null>(null);
+  useEffect(() => {
+    if (loaded && !loading && !stale && !isHunting(query) && narrowingCount(query) === 0) setBoardSize(total);
+  }, [loaded, loading, stale, query, total]);
+  // A small board gets the list and the add button, not the tools for a big one.
+  const tools = boardToolsShown({ listingCount: boardSize ?? total, query });
+  // With no toggle on screen, the wall is the view; a list chosen earlier comes back with the tools.
+  const shownView = tools ? view : "wall";
 
   // The tour lights the add control and the wall, so it waits for the board.
   useTourScreen("catalogue", !firstLoad);
@@ -307,8 +323,9 @@ export default function BoardScreen() {
           <View className="mt-8 gap-3">
             <BoardRail
               count={total}
-              view={view}
+              view={shownView}
               onViewChange={setView}
+              tools={tools}
               kinds={kinds}
               query={query}
               onHunt={(value) => ask({ q: value })}
@@ -384,7 +401,7 @@ export default function BoardScreen() {
                   <TourTarget step="catalogue.edit">
                     <Wall
                       listings={listings}
-                      view={view}
+                      view={shownView}
                       hunt={query.q}
                       catalog={catalog}
                       services={services}

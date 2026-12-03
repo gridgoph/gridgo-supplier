@@ -4,7 +4,9 @@ import { Platform, Text, View } from "react-native";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { useThemeColors } from "@/hooks/useTheme";
 import { pushOffer, pushOfferCopy } from "@/lib/push";
+import { explainerRecentlyOffered } from "@/lib/pushPrompt";
 import { openNotificationSettings, usePush } from "@/store/push";
+import { usePushPrompt } from "@/store/pushPrompt";
 import { isSignedIn, useSession } from "@/store/session";
 
 /**
@@ -19,8 +21,10 @@ import { isSignedIn, useSession } from "@/store/session";
  * Where it is drawn is this app's decision, and it is four places:
  *
  * - **Home**, the screen every signed-in launch lands on. The explainer opens
- *   there at most once a week; this card is what stays between those, so a
- *   shop that said "Not now" always has the way back in front of it.
+ *   there at most once a week. Home holds the ask (or, on a blocked phone, the
+ *   way to settings) back for the week after it (`quietAfterExplainer`, UX review S-07): a shop that just said
+ *   "Not now" is not asked again a few rows down. The way back stays on the
+ *   alerts list and on a waiting job.
  * - **The alerts list**, where a shop is already reading the things push would
  *   deliver.
  * - **A job waiting on somebody else** — a shop that has just accepted an offer
@@ -53,9 +57,16 @@ type Props = {
    * after the first tap. Neither screen it appears on is a gap container.
    */
   spacing?: "above" | "below";
+  /**
+   * Home only: hold the plain ask and the blocked phone's way to settings back
+   * for the week after the explainer opened, so "Not now" is not followed by
+   * the same question a few rows down (UX review S-07). Silent, muted and
+   * failed phones still see theirs; Shop status and Alerts keep the way back.
+   */
+  quietAfterExplainer?: boolean;
 };
 
-export function PushEnableCard({ spacing }: Props) {
+export function PushEnableCard({ spacing, quietAfterExplainer = false }: Props) {
   const colors = useThemeColors();
   const supported = usePush((s) => s.supported);
   const permission = usePush((s) => s.permission);
@@ -66,11 +77,21 @@ export function PushEnableCard({ spacing }: Props) {
   const channel = usePush((s) => s.channel);
   const openChannelSettings = usePush((s) => s.openChannelSettings);
   const signedIn = isSignedIn(useSession((s) => s.user));
+  const lastOfferedAt = usePushPrompt((s) => s.lastOfferedAt);
 
   const isIos = Platform.OS === "ios";
   const failed = Boolean(error) && (!isIos || permission === "granted");
   const offer = pushOffer({ supported, signedIn, permission, failed, channel });
   if (offer === "hidden") return null;
+  // The explainer offers both the ask and the way to settings, so "Not now"
+  // answers both for the week.
+  if (
+    quietAfterExplainer &&
+    (offer === "ask" || offer === "settings") &&
+    explainerRecentlyOffered(lastOfferedAt, Date.now())
+  ) {
+    return null;
+  }
 
   const copy = pushOfferCopy(offer, signedIn);
   const busyLabel = isIos && offer === "retry" ? "Trying again…" : "Asking…";

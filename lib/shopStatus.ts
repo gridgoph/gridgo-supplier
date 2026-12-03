@@ -1,4 +1,5 @@
 import { dayKeyDateLabel } from "@/lib/day";
+import { EXPRESS_NO_PRODUCT_LABEL, type ExpressReach } from "@/lib/expressReach";
 import {
   manilaClock,
   normalizeShopHours,
@@ -281,12 +282,19 @@ export function signOf(status: ShopStatusRecord, now: Date): Sign {
  * The To do status pill: a few words saying what clients can reach right now.
  * "Paused" and "Closed" win, because nothing else matters while they hold.
  */
-export function statusPillLabel(status: ShopStatusRecord, now: Date): string {
+export function statusPillLabel(status: ShopStatusRecord, now: Date, reach?: ExpressReach): string {
   if (isPaused(status, now) || status.moneyPaused || missedJobsPaused(status)) return "Paused";
   if (status.temporarilyClosed) return "Closed";
+  // "Express on" with no product taking it is the state that sent no job (UX review S-02).
+  if (expressStalled(status, reach)) return EXPRESS_NO_PRODUCT_LABEL;
   const express = status.expressEnabled ? "Express on" : "Express off";
   const night = status.nightJobs === "off" ? null : nightChipLabel(status.nightJobs)?.replace("Night: ", "Night ");
   return night ? `${express} · ${night.toLowerCase()}` : express;
+}
+
+/** Express is switched on for the shop, but no product takes it. */
+export function expressStalled(status: Pick<ShopStatusRecord, "expressEnabled">, reach?: ExpressReach): boolean {
+  return status.expressEnabled && reach?.kind === "no_product";
 }
 
 /** The sentence said after a change lands, so the shop knows it took. */

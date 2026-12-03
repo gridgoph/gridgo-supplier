@@ -10,6 +10,8 @@
 import type { Order } from "@/lib/api";
 import { shopDueAt } from "@/lib/dates";
 import { deadlineUrgency } from "@/lib/urgency";
+import { isFulfilmentFinished } from "@/lib/jobState";
+import { shopRelease } from "@/lib/shopRecovery";
 
 export type JobStageFilter =
   | "all"
@@ -77,13 +79,25 @@ export function jobMatchesFind(job: Pick<Order, "title">, q: string): boolean {
   return job.title.toLowerCase().includes(needle);
 }
 
+/** The fields that decide whether a job is still due, and so can be late. */
+type DueShape = Pick<Order, "state" | "readyBy" | "refundDisposition" | "shopAcceptance" | "shopRecovery">;
+
+/**
+ * Finished, cancelled, refunded or let-go work keeps its recorded date but is no
+ * longer due, so it is never late. The job card and the Late filter share this,
+ * so the count never holds a card that does not say Late (UX review S-05).
+ */
+export function stillDue(job: Omit<DueShape, "readyBy">): boolean {
+  return !shopRelease(job) && !isFulfilmentFinished(job);
+}
+
 export function jobMatchesStage(
-  job: Pick<Order, "state" | "readyBy">,
+  job: DueShape,
   stage: JobStageFilter,
   now: Date = new Date(),
 ): boolean {
   if (stage === "all") return true;
-  if (stage === "late") return deadlineUrgency(shopDueAt(job), now).level === "overdue";
+  if (stage === "late") return stillDue(job) && deadlineUrgency(shopDueAt(job), now).level === "overdue";
   if (stage === "on_press") {
     return job.state === "payment_authorized" || job.state === "production" || job.state === "supplier_self_qc";
   }
@@ -129,7 +143,7 @@ export function sortJobs<T extends Pick<Order, "readyBy" | "createdAt" | "title"
   return copy;
 }
 
-export function filterJobs<T extends Pick<Order, "title" | "state" | "readyBy" | "createdAt" | "id">>(
+export function filterJobs<T extends DueShape & Pick<Order, "title" | "createdAt" | "id">>(
   jobs: readonly T[],
   query: JobBoardQuery,
   now: Date = new Date(),
@@ -141,7 +155,7 @@ export function filterJobs<T extends Pick<Order, "title" | "state" | "readyBy" |
 }
 
 export function jobStageCounts(
-  jobs: readonly Pick<Order, "state" | "readyBy">[],
+  jobs: readonly DueShape[],
   now: Date = new Date(),
 ): Record<JobStageFilter, number> {
   const counts = {

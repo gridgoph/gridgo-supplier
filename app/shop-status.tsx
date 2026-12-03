@@ -1,4 +1,4 @@
-import { Bell, Moon, Pause, Zap } from "lucide-react-native";
+import { Bell, Moon, Pause, TriangleAlert, Zap } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { Pressable } from "@/components/Pressable";
@@ -6,11 +6,24 @@ import { router } from "expo-router";
 
 import { SegmentedControl } from "@/components/controls/SegmentedControl";
 import { SwitchRow } from "@/components/controls/SwitchRow";
+import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { SheetSurface } from "@/components/SheetSurface";
 import { useThemeColors } from "@/hooks/useTheme";
-import { isPaused, NIGHT_CHOICES, PAUSE_CHOICES, pauseLine, type NightJobs, type ShopStatusPatch } from "@/lib/shopStatus";
-import { isShopStaff, useSession } from "@/store/session";
+import {
+  EXPRESS_NO_PRODUCT_NOTICE,
+  EXPRESS_ON_NO_PRODUCT_SENTENCE,
+  EXPRESS_ON_SWITCH_ONLY_SENTENCE,
+  expressStepLine,
+  takeExpressLabel,
+  type ExpressReach,
+} from "@/lib/expressReach";
+import { expressSettingsHref } from "@/lib/express";
+import { expressStalled, isPaused, NIGHT_CHOICES, PAUSE_CHOICES, pauseLine, type NightJobs, type ShopStatusPatch } from "@/lib/shopStatus";
+import { pingsOff, type PingsOff } from "@/lib/push";
+import { openNotificationSettings, usePush } from "@/store/push";
+import { canRunShop, isShopStaff, useSession } from "@/store/session";
+import { useExpressReach } from "@/store/expressReach";
 import { useShopStatus } from "@/store/shopStatus";
 
 /**
@@ -35,16 +48,41 @@ export default function ShopStatusSheet() {
   const saving = useShopStatus((s) => s.saving);
   const load = useShopStatus((s) => s.load);
   const save = useShopStatus((s) => s.save);
-  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: "success" | "warning" | "error"; message: string } | null>(null);
+  const runsShop = useSession((s) => canRunShop(s.user));
+  const expressReach = useExpressReach((s) => s.reach);
+  const pushSupported = usePush((s) => s.supported);
+  const permission = usePush((s) => s.permission);
+  const channel = usePush((s) => s.channel);
+  const pingsOffReason = pingsOff({ supported: pushSupported, permission, channel });
 
   useEffect(() => {
     void load();
-  }, [load]);
+    if (runsShop) void useExpressReach.getState().load();
+  }, [load, runsShop]);
 
   async function change(patch: ShopStatusPatch) {
     setFeedback(null);
     const outcome = await save(patch);
-    if (outcome.message) setFeedback({ ok: outcome.ok, message: outcome.message });
+    if (!outcome.message) return;
+    if (!outcome.ok) {
+      setFeedback({ tone: "error", message: outcome.message });
+      return;
+    }
+    // "Clients can send you Express documents" only once the products confirm it:
+    // a save can land before the product read does (PR re-check 01).
+    if (patch.expressEnabled === true) {
+      const reach = useExpressReach.getState().reach.kind;
+      if (reach === "no_product") {
+        setFeedback({ tone: "warning", message: EXPRESS_ON_NO_PRODUCT_SENTENCE });
+        return;
+      }
+      if (reach !== "taking") {
+        setFeedback({ tone: "success", message: EXPRESS_ON_SWITCH_ONLY_SENTENCE });
+        return;
+      }
+    }
+    setFeedback({ tone: "success", message: outcome.message });
   }
 
   const locked = staff || saving || !status;
@@ -59,7 +97,7 @@ export default function ShopStatusSheet() {
     >
       {feedback ? (
         <Text
-          className={feedback.ok ? "mb-3 text-body text-success" : "mb-3 text-body text-error"}
+          className={`mb-3 text-body ${FEEDBACK_TONE[feedback.tone]}`}
           accessibilityLiveRegion="polite"
           testID="shop-status-feedback"
         >
@@ -85,6 +123,9 @@ export default function ShopStatusSheet() {
               disabled={locked}
               onChange={(next) => void change({ expressEnabled: next })}
             />
+            {expressStalled(status, expressReach) && expressReach.kind === "no_product" ? (
+              <ExpressNoProductNotice listing={expressReach.listing} />
+            ) : null}
           </SettingRow>
 
           <View className="gg-divider" />
@@ -117,6 +158,7 @@ export default function ShopStatusSheet() {
               disabled={locked}
               onChange={(next) => void change({ printerDemandPings: next })}
             />
+            {status.printerDemandPings && pingsOffReason ? <PingsOffNote reason={pingsOffReason} /> : null}
           </SettingRow>
 
           <View className="gg-divider" />
@@ -155,6 +197,73 @@ export default function ShopStatusSheet() {
     </SheetSurface>
   );
 }
+
+/**
+ * Express is on but no product takes it, so no Express job can arrive (UX
+ * review S-02, top fix 1). The shop and product switches stay as they are;
+ * this says so, and its one action opens the product's own Express switch.
+ */
+function ExpressNoProductNotice({ listing }: { listing: Extract<ExpressReach, { kind: "no_product" }>["listing"] }) {
+  const colors = useThemeColors();
+  return (
+    <View className="mb-3 gap-3" testID="express-no-product">
+      <View className="gg-panel flex-row items-start gap-3 border border-warning">
+        <TriangleAlert size={18} color={colors.warning} aria-hidden style={{ marginTop: 2 }} />
+        <View className="min-w-0 flex-1 gap-1">
+          <Text className="text-body font-bold text-text-primary">{EXPRESS_NO_PRODUCT_NOTICE.title}</Text>
+          <Text className="text-body text-text-secondary">
+            {listing ? EXPRESS_NO_PRODUCT_NOTICE.body : `${EXPRESS_NO_PRODUCT_NOTICE.body} ${EXPRESS_NO_PRODUCT_NOTICE.noListing}`}
+          </Text>
+          {listing && expressStepLine(listing) ? (
+            <Text className="text-body text-text-secondary">{expressStepLine(listing)}</Text>
+          ) : null}
+        </View>
+      </View>
+      {listing ? (
+        <PrimaryButton label={takeExpressLabel(listing)} onPress={() => router.replace(expressSettingsHref(listing.id))} />
+      ) : null}
+    </View>
+  );
+}
+
+/**
+ * "Ping me" is on, but this phone has notifications off, so no ping can arrive
+ * (UX review S-12). Turning them on goes through the explainer, which with the
+ * Home card is the only place allowed to raise the system dialog; a blocked
+ * phone goes to its own settings, the only place that can undo a refusal; and
+ * a phone that allowed notifications but switched GRIDGO's channel off goes to
+ * that channel's own settings.
+ */
+function PingsOffNote({ reason }: { reason: PingsOff }) {
+  return (
+    <View className="-mt-1 mb-2 flex-row flex-wrap items-center gap-x-2" testID="pings-off-note">
+      <Text className="text-caption text-warning">
+        {reason === "channel_off" ? "GRIDGO notifications are off on this phone" : "Notifications are off on this phone"}
+      </Text>
+      <Pressable
+        onPress={() => {
+          if (reason === "channel_off") {
+            void usePush.getState().openChannelSettings();
+            return;
+          }
+          if (reason === "blocked") {
+            void openNotificationSettings();
+            return;
+          }
+          router.replace("/push-prompt");
+        }}
+        accessibilityRole="button"
+        accessibilityLabel="Turn on notifications on this phone"
+        className="gg-touch justify-center"
+        style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+      >
+        <Text className="text-caption font-bold text-text-primary underline">Turn on</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+const FEEDBACK_TONE = { success: "text-success", warning: "text-warning", error: "text-error" } as const;
 
 function SettingRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (

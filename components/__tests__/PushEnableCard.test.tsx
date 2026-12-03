@@ -43,8 +43,8 @@ it("offers the ask, and says in one line what will arrive", async () => {
   signIn();
   await render(<PushEnableCard />);
 
-  expect(screen.getByText("Get these on your phone")).toBeTruthy();
-  expect(screen.getByText(/offers your shop work/i)).toBeTruthy();
+  expect(screen.getByText("Get job offers on this phone")).toBeTruthy();
+  expect(screen.getByText(/even with GRIDGO closed/i)).toBeTruthy();
   expect(screen.getByText("Turn on notifications")).toBeTruthy();
 });
 
@@ -53,7 +53,7 @@ it("draws nothing at all once permission is granted", async () => {
   usePush.setState({ permission: "granted" });
   await render(<PushEnableCard />);
 
-  expect(screen.queryByText("Get these on your phone")).toBeNull();
+  expect(screen.queryByText("Get job offers on this phone")).toBeNull();
 });
 
 it("asks at the door, promising only what an unclaimed phone actually gets", async () => {

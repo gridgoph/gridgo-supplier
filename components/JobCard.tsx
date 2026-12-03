@@ -11,14 +11,14 @@ import { StatusChip } from "@/components/StatusChip";
 import { paymentLine } from "@/lib/todo";
 import { formatDeadlineFull, shopDueAt } from "@/lib/dates";
 import { formatPhp, type Order } from "@/lib/api";
-import { isFulfilmentFinished, presentJobStatus } from "@/lib/jobState";
+import { presentJobStatus } from "@/lib/jobState";
+import { stillDue } from "@/lib/jobBoard";
 import { deadlineUrgency } from "@/lib/urgency";
 import { acceptWindow, acceptWindowLine } from "@/lib/acceptWindow";
 import { isExpressOrder } from "@/lib/express";
 import { SAMPLE_TAG_LABEL, sampleTagOf } from "@/lib/sampleFirst";
 import { isTightBeforeAccepting, sameDayReadyLine, TIGHT_DEADLINE_LABEL } from "@/lib/scheduling";
 import { orderSpecSummary } from "@/lib/productionSpecs";
-import { shopRelease } from "@/lib/shopRecovery";
 import { useNow } from "@/hooks/useNow";
 import { isShopStaff, useSession } from "@/store/session";
 import { expressGroup } from "@/lib/expressOrder";
@@ -30,6 +30,12 @@ type Props = {
   footer?: ReactNode;
   /** Show the agreed spec under the title. */
   showSpec?: boolean;
+  /**
+   * Under "Needs you", the chip names what the shop has to do ("Photo
+   * needed") instead of the job's state, which there can read "Completed"
+   * (UX review S-05). Null or absent keeps the state chip.
+   */
+  needsTag?: string | null;
 };
 
 /**
@@ -44,8 +50,10 @@ type Props = {
  * Yellow never repeats across a list of cards — the CTA lives on the job
  * workspace.
  */
-export function JobCard({ job, onPress, footer, showSpec = true }: Props) {
-  const status = presentJobStatus(job);
+export function JobCard({ job, onPress, footer, showSpec = true, needsTag = null }: Props) {
+  const status = needsTag
+    ? ({ label: needsTag, tone: "warning", icon: "square-pen" } as const)
+    : presentJobStatus(job);
   // Staff work the order; what the shop earns on it is the Owner's.
   const staff = useSession((s) => isShopStaff(s.user));
   // Keep the answer clock separate from the production date.
@@ -55,7 +63,7 @@ export function JobCard({ job, onPress, footer, showSpec = true }: Props) {
   const answerLine = acceptWindowLine(window, now);
   const dueAt = shopDueAt(job);
   // Keep the recorded date, but finished or released work is no longer due.
-  const urgency = deadlineUrgency(shopRelease(job) || isFulfilmentFinished(job) ? null : dueAt, now);
+  const urgency = deadlineUrgency(stillDue(job) ? dueAt : null, now);
   const spec = orderSpecSummary(job);
   const express = isExpressOrder(job);
   const group = expressGroup(job);

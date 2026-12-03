@@ -386,6 +386,27 @@ export function pushOffer(input: {
 }
 
 /**
+ * Why a setting that promises a ping is promising something this phone cannot
+ * deliver, or null when it can: push works here, but the shop has not turned
+ * notifications on (`ask`), has refused them (`blocked`), or allowed them and
+ * then switched GRIDGO's own Android channel off (`channel_off`). `unknown`
+ * is a permission or channel not read yet, so it says nothing.
+ */
+export type PingsOff = "ask" | "blocked" | "channel_off";
+
+export function pingsOff(input: {
+  supported: boolean;
+  permission: PushPermission;
+  channel?: ChannelAudibility;
+}): PingsOff | null {
+  if (!input.supported) return null;
+  if (input.permission === "undetermined") return "ask";
+  if (input.permission === "blocked") return "blocked";
+  if (input.permission === "granted" && input.channel === "off") return "channel_off";
+  return null;
+}
+
+/**
  * One line saying what will arrive, plus the verb on the button.
  *
  * A person deciding on a prompt they can only answer once deserves to know it
@@ -446,9 +467,11 @@ export function pushOfferCopy(
       action: "Open phone settings",
     };
   }
+  // One line, not a 60-word list (UX review S-07): the explainer sheet
+  // already carries the full list for a shop that wants it.
   return {
-    title: "Get these on your phone",
-    body: "We will notify this phone when GRIDGO offers your shop work, when a payout is waiting on your evidence, when a rider is at your counter, when your rider or Operations sends you a message, when a job pays, and for production reminders when a job on the press has not moved — even with GRIDGO closed.",
+    title: "Get job offers on this phone",
+    body: "Even with GRIDGO closed. Payouts, riders at your counter and messages come the same way.",
     action: "Turn on notifications",
   };
 }

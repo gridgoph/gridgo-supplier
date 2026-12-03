@@ -35,8 +35,9 @@ export function DayHoursRow({ long, short, isToday, hours, different, onToggle, 
         disabled={disabled}
         accessibilityRole="switch"
         accessibilityState={{ checked: different, disabled }}
-        accessibilityLabel={`${long}, different hours`}
-        accessibilityHint={different ? `${rangeLabel(hours)}. Tap to use your usual hours.` : `Usual hours, ${rangeLabel(hours)}.`}
+        // Say what the row shows (UX review S-11): "Monday, 8:00 AM–6:00 PM, usual hours".
+        accessibilityLabel={`${long}, ${rangeLabel(hours)}, ${different ? "own hours" : "usual hours"}`}
+        accessibilityHint={different ? "Tap to use your usual hours." : `Tap to give ${long} its own hours.`}
         className={disabled ? "gg-touch gg-disabled flex-row items-center gap-3" : "gg-touch flex-row items-center gap-3"}
         style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
       >

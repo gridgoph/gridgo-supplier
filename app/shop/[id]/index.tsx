@@ -1,6 +1,6 @@
-import { Link2 } from "lucide-react-native";
+import { CircleCheck, CircleDashed, Link2 } from "lucide-react-native";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { Pressable, Text, View } from "react-native";
 import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { useReducedMotion } from "react-native-reanimated";
 import { Stack, router, useLocalSearchParams } from "expo-router";
@@ -265,6 +265,10 @@ export default function ListingScreen() {
   const verdict = id ? listingReadinessFor(readiness, id) : null;
   const standing = merged && context ? boardStanding(merged, context, approved, verdict) : null;
   const foot = merged && context ? listingFoot(merged, context) : null;
+  // Taking a listing down is a choice made rarely and on purpose, so it sits
+  // with Remove at the end of the form, not beside Save (UX review S-09).
+  const takeOffOffered =
+    foot?.kind === "on_board" || (foot?.kind === "submit" && foot.onTheBoard && !foot.firstApproval);
   // Hidden is the foot's "Put on the board"; every other step is listed.
   const verdictSteps =
     verdict && !verdict.ready
@@ -1311,7 +1315,19 @@ export default function ListingScreen() {
           </View>
         ) : null}
 
-        <View className="mt-10">
+        <View className="mt-10 gap-4">
+          {takeOffOffered ? (
+            <Pressable
+              onPress={() => void takeOff()}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityState={{ disabled: busy }}
+              hitSlop={8}
+              className="min-h-11 justify-center self-start"
+            >
+              <Text className="text-button text-error">Take it off the board</Text>
+            </Pressable>
+          ) : null}
           <DangerButton label="Remove this listing" disabled={busy} onPress={() => void remove()} />
         </View>
       </FormScrollView>
@@ -1331,11 +1347,15 @@ export default function ListingScreen() {
             <Text className="text-caption text-text-muted">
               Your changes still save while GRIDGO has it taken down.
             </Text>
-            <SecondaryButton
-              label={busy ? "Saving…" : dirty ? "Save changes" : "Saved"}
-              disabled={busy || !dirty || expressBlocked}
-              onPress={() => void persist()}
-            />
+            {dirty || busy ? (
+              <SecondaryButton
+                label={busy ? "Saving…" : "Save changes"}
+                disabled={busy || expressBlocked}
+                onPress={() => void persist()}
+              />
+            ) : (
+              <SavedNote />
+            )}
           </View>
         ) : foot.kind === "submit" ? (
           <View className="gap-3">
@@ -1347,54 +1367,46 @@ export default function ListingScreen() {
             {foot.blocker ? (
               <Text className="text-caption text-text-muted">{foot.blocker}</Text>
             ) : null}
-            {foot.onTheBoard && !foot.firstApproval ? (
+            {foot.onTheBoard && !foot.firstApproval ? null : dirty || busy ? (
               <SecondaryButton
-                label="Take it off the board"
-                disabled={busy}
-                onPress={() => void takeOff()}
-              />
-            ) : (
-              <SecondaryButton
-                label={busy ? "Saving…" : dirty ? "Save draft" : "Draft saved"}
-                disabled={busy || !dirty || expressBlocked}
+                label={busy ? "Saving…" : "Save draft"}
+                disabled={busy || expressBlocked}
                 onPress={() => void persist()}
               />
+            ) : (
+              <SavedNote />
             )}
           </View>
-        ) : foot.kind === "in_review" ? (
-          <PrimaryButton
-            label={busy ? "Saving…" : dirty ? "Save changes" : "Saved"}
-            disabled={busy || !dirty || expressBlocked}
-            onPress={() => void persist()}
-          />
-        ) : foot.kind === "on_board" ? (
-          <View className="gap-3">
+        ) : foot.kind === "in_review" || foot.kind === "on_board" ? (
+          dirty || busy ? (
             <PrimaryButton
-              label={busy ? "Saving…" : dirty ? "Save changes" : "Saved"}
-              disabled={busy || !dirty || expressBlocked}
+              label={busy ? "Saving…" : "Save changes"}
+              disabled={busy || expressBlocked}
               onPress={() => void persist()}
             />
-            <SecondaryButton
-              label="Take it off the board"
-              disabled={busy}
-              onPress={() => void takeOff()}
-            />
-          </View>
+          ) : (
+            <SavedNote />
+          )
         ) : (
           <View className="gap-3">
-            <PrimaryButton
-              label={busy ? "Saving…" : "Put on the board"}
-              disabled={busy || blockers.length > 0 || expressBlocked}
-              onPress={() => void putOnBoard()}
-            />
             {blockers.length ? (
-              <Text className="text-caption text-text-muted">{blockers[0]}</Text>
-            ) : null}
-            <SecondaryButton
-              label={busy ? "Saving…" : dirty ? "Save draft" : "Draft saved"}
-              disabled={busy || !dirty || expressBlocked}
-              onPress={() => void persist()}
-            />
+              <StepBeforeBoard step={blockers[0]} />
+            ) : (
+              <PrimaryButton
+                label={busy ? "Saving…" : "Put on the board"}
+                disabled={busy || expressBlocked}
+                onPress={() => void putOnBoard()}
+              />
+            )}
+            {dirty || busy ? (
+              <SecondaryButton
+                label={busy ? "Saving…" : "Save draft"}
+                disabled={busy || expressBlocked}
+                onPress={() => void persist()}
+              />
+            ) : (
+              <SavedNote />
+            )}
           </View>
         )}
       </View>
@@ -1441,3 +1453,33 @@ function swap<T>(items: readonly T[], from: number, to: number): T[] {
   return next;
 }
 
+/**
+ * Nothing to save, said as a fact rather than drawn as a button that cannot be
+ * pressed (UX review S-09). It keeps a button's height so the foot does not
+ * jump when an edit brings Save back.
+ */
+function SavedNote() {
+  const colors = useThemeColors();
+  return (
+    <View className="h-11 flex-row items-center justify-center gap-2" accessibilityLiveRegion="polite">
+      <CircleCheck size={18} color={colors.success} strokeWidth={2} aria-hidden />
+      <Text className="text-body text-text-secondary">All changes saved</Text>
+    </View>
+  );
+}
+
+/**
+ * What still stands between a hidden listing and the board, in place of a
+ * yellow "Put on the board" that cannot be pressed: a disabled yellow button
+ * is not a state, and it read as a muddy block. The action comes back as soon
+ * as the step is done.
+ */
+function StepBeforeBoard({ step }: { step: string }) {
+  const colors = useThemeColors();
+  return (
+    <View className="min-h-11 flex-row items-center gap-3" testID="step-before-board">
+      <CircleDashed size={20} color={colors.textSecondary} strokeWidth={2} aria-hidden />
+      <Text className="min-w-0 flex-1 text-body text-text-primary">{step}</Text>
+    </View>
+  );
+}

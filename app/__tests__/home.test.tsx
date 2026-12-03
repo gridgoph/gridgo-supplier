@@ -55,6 +55,7 @@ import { useSession } from "@/store/session";
 import { loadServiceLines } from "@/hooks/useBoard";
 import { useAlertsStore } from "@/store/alerts";
 import { usePush } from "@/store/push";
+import { usePushPrompt } from "@/store/pushPrompt";
 
 const pendingShop: User = {
   id: "u1",
@@ -249,7 +250,7 @@ describe("phone notifications on Home", () => {
 
     const view = await render(<HomeScreen />);
 
-    expect(await screen.findByText("Get these on your phone")).toBeTruthy();
+    expect(await screen.findByText("Get job offers on this phone")).toBeTruthy();
     expect(screen.getByText("Turn on notifications")).toBeTruthy();
     await view.unmount();
   });
@@ -278,6 +279,19 @@ describe("phone notifications on Home", () => {
     await view.unmount();
   });
 
+  it("does not ask again in a card the week after Not now on the explainer (UX review S-07)", async () => {
+    usePush.setState({ supported: true, permission: "undetermined", error: null, busy: false });
+    usePushPrompt.setState({ lastOfferedAt: Date.now() - 60_000 });
+    signIn(approvedShop);
+
+    const view = await render(<HomeScreen />);
+
+    await screen.findByLabelText("Alerts");
+    expect(screen.queryByText("Get job offers on this phone")).toBeNull();
+    usePushPrompt.setState({ lastOfferedAt: null });
+    await view.unmount();
+  });
+
   it("points a blocked phone at its settings", async () => {
     usePush.setState({ supported: true, permission: "blocked", error: null, busy: false });
     signIn(approvedShop);
@@ -289,6 +303,19 @@ describe("phone notifications on Home", () => {
     await view.unmount();
   });
 
+  it("holds the blocked phone's settings card back too, the week after Not now (UX review S-07)", async () => {
+    usePush.setState({ supported: true, permission: "blocked", error: null, busy: false });
+    usePushPrompt.setState({ lastOfferedAt: Date.now() - 60_000 });
+    signIn(approvedShop);
+
+    const view = await render(<HomeScreen />);
+
+    await screen.findByLabelText("Alerts");
+    expect(screen.queryByText("Notifications are off for GRIDGO")).toBeNull();
+    usePushPrompt.setState({ lastOfferedAt: null });
+    await view.unmount();
+  });
+
   it("draws nothing once the phone allows them", async () => {
     usePush.setState({ supported: true, permission: "granted", error: null, busy: false });
     signIn(approvedShop);
@@ -296,7 +323,7 @@ describe("phone notifications on Home", () => {
     const view = await render(<HomeScreen />);
 
     await screen.findByLabelText("Alerts");
-    expect(screen.queryByText("Get these on your phone")).toBeNull();
+    expect(screen.queryByText("Get job offers on this phone")).toBeNull();
     expect(screen.queryByText("Turn on notifications")).toBeNull();
     await view.unmount();
   });

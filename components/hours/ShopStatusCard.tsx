@@ -1,20 +1,29 @@
+import { CircleCheck, CirclePause, Clock, TriangleAlert, type LucideIcon } from "lucide-react-native";
 import { Text, View } from "react-native";
 
 import { ShopDayRuler } from "@/components/ShopDayRuler";
-import { StatusChip, type StatusIconName, type StatusTone } from "@/components/StatusChip";
+import { useThemeColors } from "@/hooks/useTheme";
 import { closureOnDay, dayWindow, manilaClock, shopStatus, type ShopHours, type ShopStatus } from "@/lib/shopHours";
 
-const CHIP: Record<ShopStatus["state"], { tone: StatusTone; icon: StatusIconName; label: string }> = {
-  open: { tone: "success", icon: "circle-check", label: "Open" },
-  closed: { tone: "neutral", icon: "clock", label: "Closed" },
-  temporarily_closed: { tone: "warning", icon: "circle-pause", label: "Closed for now" },
-  unreadable: { tone: "warning", icon: "triangle-alert", label: "Needs your hours" },
+const MARK: Record<ShopStatus["state"], { icon: LucideIcon; token: "success" | "warning" | "textSecondary" }> = {
+  open: { icon: CircleCheck, token: "success" },
+  closed: { icon: Clock, token: "textSecondary" },
+  temporarily_closed: { icon: CirclePause, token: "warning" },
+  unreadable: { icon: TriangleAlert, token: "warning" },
 };
 
-/** Open now or not, what happens next, and today drawn as a bar. */
+/**
+ * Open now or not, and today drawn as a bar.
+ *
+ * One line says it — "Open now · closes 6:00 PM" — with the state's icon and
+ * colour beside it (UX review S-11): a chip, a title and a sentence used to say
+ * "open" three times before the bar said it a fourth.
+ */
 export function ShopStatusCard({ hours, now }: { hours: ShopHours; now: Date }) {
+  const colors = useThemeColors();
   const status = shopStatus(hours, now);
-  const chip = CHIP[status.state];
+  const mark = MARK[status.state];
+  const Icon = mark.icon;
   const clock = manilaClock(now);
   // Nothing is drawn open on a closure date or while closed for a while.
   const shut = hours.temporarilyClosed || closureOnDay(hours.closures, clock.dayKey) != null;
@@ -23,14 +32,14 @@ export function ShopStatusCard({ hours, now }: { hours: ShopHours; now: Date }) 
 
   return (
     <View className="gg-card gap-4" accessibilityLiveRegion="polite">
-      <View className="gap-2">
-        <View className="flex-row">
-          <StatusChip tone={chip.tone} icon={chip.icon} label={chip.label} />
+      <View className="gap-1">
+        <View className="flex-row items-center gap-2">
+          <Icon size={20} color={colors[mark.token]} strokeWidth={2} aria-hidden />
+          <Text className="min-w-0 flex-1 text-h3 text-text-primary" accessibilityRole="header" testID="shop-status-headline">
+            {status.headline}
+          </Text>
         </View>
-        <Text className="text-h2 text-text-primary" accessibilityRole="header">
-          {status.title}
-        </Text>
-        <Text className="text-body text-text-secondary">{status.detail}</Text>
+        {status.note ? <Text className="text-body text-text-secondary">{status.note}</Text> : null}
       </View>
       {status.state === "unreadable" ? null : (
         <ShopDayRuler

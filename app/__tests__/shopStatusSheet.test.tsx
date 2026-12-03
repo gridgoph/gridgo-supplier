@@ -1,7 +1,12 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
+}));
+
+jest.mock("@/store/push", () => ({
+  ...jest.requireActual("@/store/push"),
+  openNotificationSettings: jest.fn(async () => undefined),
 }));
 
 jest.mock("react-native-safe-area-context", () => ({
@@ -13,10 +18,15 @@ jest.mock("@/lib/api", () => ({
   getShopStatus: jest.fn(),
   updateShopStatus: jest.fn(),
   getShopHours: jest.fn(),
+  listCatalogItems: jest.fn(),
 }));
 
+import { router } from "expo-router";
+
 import ShopStatusSheet from "@/app/shop-status";
-import { getShopHours, getShopStatus, updateShopStatus } from "@/lib/api";
+import { openNotificationSettings, usePush } from "@/store/push";
+import { getShopHours, getShopStatus, listCatalogItems, updateShopStatus } from "@/lib/api";
+import { useExpressReach } from "@/store/expressReach";
 import { useSession } from "@/store/session";
 import { useShopStatus } from "@/store/shopStatus";
 
@@ -51,6 +61,8 @@ describe("the shop status sheet", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     useShopStatus.getState().reset();
+    useExpressReach.getState().reset();
+    (listCatalogItems as jest.Mock).mockResolvedValue({ items: [], total: 0 });
     (getShopStatus as jest.Mock).mockResolvedValue(body(2));
     (getShopHours as jest.Mock).mockResolvedValue({ hours: body(2).hours });
     useSession.setState({ user: owner });
@@ -71,6 +83,198 @@ describe("the shop status sheet", () => {
     expect(updateShopStatus).toHaveBeenCalledWith(2, { expressEnabled: false });
     expect(await screen.findByText(/Express is off/)).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Express jobs" }).props.accessibilityState.checked).toBe(false);
+  });
+
+  it("says when Ping me is on but this phone has notifications off (UX review S-12)", async () => {
+    usePush.setState({ supported: true, permission: "undetermined" });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));
+    view = await render(<ShopStatusSheet />);
+
+    expect(await screen.findByText("Notifications are off on this phone")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Turn on notifications on this phone" }));
+    expect(router.replace).toHaveBeenCalledWith("/push-prompt");
+  });
+
+  it("sends a blocked phone to its own settings instead", async () => {
+    usePush.setState({ supported: true, permission: "blocked" });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));
+    view = await render(<ShopStatusSheet />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Turn on notifications on this phone" }));
+    expect(openNotificationSettings).toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("says so when notifications are allowed but GRIDGO's channel is off, and opens that channel (PR review 04)", async () => {
+    const openChannelSettings = jest.fn(async () => {});
+    usePush.setState({ supported: true, permission: "granted", channel: "off", openChannelSettings });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));
+    view = await render(<ShopStatusSheet />);
+
+    expect(await screen.findByText("GRIDGO notifications are off on this phone")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Turn on notifications on this phone" }));
+    expect(openChannelSettings).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+    usePush.setState({ channel: "unknown" });
+  });
+
+  it("says nothing about notifications when they are on, or when Ping me is off", async () => {
+    usePush.setState({ supported: true, permission: "granted" });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));
+    view = await render(<ShopStatusSheet />);
+    await screen.findByRole("switch", { name: "Express jobs" });
+    expect(screen.queryByTestId("pings-off-note")).toBeNull();
+    await view.unmount();
+
+    usePush.setState({ supported: true, permission: "undetermined" });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: false }));
+    useShopStatus.getState().reset();
+    view = await render(<ShopStatusSheet />);
+    await screen.findByRole("switch", { name: "Express jobs" });
+    expect(screen.queryByTestId("pings-off-note")).toBeNull();
+  });
+
+  it("says Express reaches nobody while no product takes it, with the one fix (UX review S-02)", async () => {
+    (listCatalogItems as jest.Mock).mockResolvedValue({
+      items: [
+        {
+          id: "sci_docs",
+          supplierServiceId: "svc_1",
+          name: "Document printing",
+          subcategoryCode: "document_printing",
+          pricingUnit: "per_page",
+          basePriceMinor: 300,
+          printLayouts: ["fit_to_paper"],
+          express: false,
+          version: 1,
+        },
+      ],
+      total: 1,
+    });
+    view = await render(<ShopStatusSheet />);
+
+    expect(await screen.findByText("No product takes Express yet")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Take Express on Document printing" }));
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: "/shop/[id]",
+      params: { id: "sci_docs", full: "1", focus: "express" },
+    });
+  });
+
+  it("offers the live product over a hidden one, and never says clients can send Express while none can (PR review 01)", async () => {
+    const docsItem = (id: string, name: string, active: boolean) => ({
+      id,
+      supplierServiceId: "svc_1",
+      name,
+      subcategoryCode: "document_printing",
+      pricingUnit: "per_page",
+      basePriceMinor: 300,
+      printLayouts: ["fit_to_paper"],
+      express: false,
+      active,
+      version: 1,
+    });
+    (listCatalogItems as jest.Mock).mockResolvedValue({
+      items: [docsItem("sci_hidden", "Hidden docs", false), docsItem("sci_live", "Live docs", true)],
+      total: 2,
+    });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { expressEnabled: false }));
+    (updateShopStatus as jest.Mock).mockResolvedValue(body(3, { expressEnabled: true }));
+    view = await render(<ShopStatusSheet />);
+    await waitFor(() => expect(listCatalogItems).toHaveBeenCalled());
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Express jobs" }));
+
+    expect(await screen.findByText(/Express is on, but no product takes it yet/)).toBeTruthy();
+    expect(screen.queryByText(/Clients can send you Express documents/)).toBeNull();
+    await fireEvent.press(await screen.findByRole("button", { name: "Take Express on Live docs" }));
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: "/shop/[id]",
+      params: { id: "sci_live", full: "1", focus: "express" },
+    });
+  });
+
+  it("promises nothing past the switch when Express saves before the products are read (PR re-check 01)", async () => {
+    let answerProducts: (value: unknown) => void = () => undefined;
+    (listCatalogItems as jest.Mock).mockImplementation(() => new Promise((resolve) => (answerProducts = resolve)));
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { expressEnabled: false }));
+    (updateShopStatus as jest.Mock).mockResolvedValue(body(3, { expressEnabled: true }));
+    view = await render(<ShopStatusSheet />);
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Express jobs" }));
+    expect(await screen.findByText("Express is on.")).toBeTruthy();
+    expect(screen.queryByText(/Clients can send you Express documents/)).toBeNull();
+
+    // The read lands after the save: the notice explains, and nothing above it contradicts it.
+    await act(async () =>
+      answerProducts({
+        items: [
+          {
+            id: "sci_docs",
+            supplierServiceId: "svc_1",
+            name: "Document printing",
+            subcategoryCode: "document_printing",
+            pricingUnit: "per_page",
+            basePriceMinor: 300,
+            printLayouts: ["fit_to_paper"],
+            express: false,
+            version: 1,
+          },
+        ],
+        total: 1,
+      }),
+    );
+    expect(await screen.findByText("No product takes Express yet")).toBeTruthy();
+    expect(screen.queryByText(/Clients can send you Express documents/)).toBeNull();
+  });
+
+  it("says clients can send Express once a product is known to take it", async () => {
+    (listCatalogItems as jest.Mock).mockResolvedValue({
+      items: [
+        {
+          id: "sci_docs",
+          supplierServiceId: "svc_1",
+          name: "Document printing",
+          subcategoryCode: "document_printing",
+          pricingUnit: "per_page",
+          basePriceMinor: 300,
+          printLayouts: ["fit_to_paper"],
+          express: true,
+          version: 1,
+        },
+      ],
+      total: 1,
+    });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { expressEnabled: false }));
+    (updateShopStatus as jest.Mock).mockResolvedValue(body(3, { expressEnabled: true }));
+    view = await render(<ShopStatusSheet />);
+    await waitFor(() => expect(useExpressReach.getState().reach.kind).toBe("taking"));
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Express jobs" }));
+    expect(await screen.findByText(/Clients can send you Express documents/)).toBeTruthy();
+  });
+
+  it("says nothing extra while a product takes Express", async () => {
+    (listCatalogItems as jest.Mock).mockResolvedValue({
+      items: [
+        {
+          id: "sci_docs",
+          supplierServiceId: "svc_1",
+          name: "Document printing",
+          subcategoryCode: "document_printing",
+          pricingUnit: "per_page",
+          basePriceMinor: 300,
+          printLayouts: ["fit_to_paper"],
+          express: true,
+          version: 1,
+        },
+      ],
+      total: 1,
+    });
+    view = await render(<ShopStatusSheet />);
+    await screen.findByRole("switch", { name: "Express jobs" });
+    await waitFor(() => expect(listCatalogItems).toHaveBeenCalled());
+    expect(screen.queryByTestId("express-no-product")).toBeNull();
   });
 
   it("sets night jobs until 11 PM from the segmented choice", async () => {
