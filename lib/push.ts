@@ -455,9 +455,11 @@ export function pushOfferCopy(
       action: "Open phone settings",
     };
   }
+  // One line, not a 60-word list (UX review S-07): the explainer sheet
+  // already carries the full list for a shop that wants it.
   return {
-    title: "Get these on your phone",
-    body: "We will notify this phone when GRIDGO offers your shop work, when a payout is waiting on your evidence, when a rider is at your counter, when your rider or Operations sends you a message, when a job pays, and for production reminders when a job on the press has not moved — even with GRIDGO closed.",
+    title: "Get job offers on this phone",
+    body: "Even with GRIDGO closed. Payouts, riders at your counter and messages come the same way.",
     action: "Turn on notifications",
   };
 }

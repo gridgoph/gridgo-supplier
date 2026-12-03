@@ -471,7 +471,7 @@ export default function HomeScreen() {
               <ShopSetupGaps readiness={readiness} />
             </View>
             <HomePlayOptInCard />
-            <PushEnableCard spacing="above" />
+            <PushEnableCard spacing="above" quietAfterExplainer />
           </View>
         ) : null}
 
@@ -494,7 +494,7 @@ export default function HomeScreen() {
               with GRIDGO closed. Draws nothing once the phone allows them.
             */}
             <HomePlayOptInCard />
-            <PushEnableCard spacing="above" />
+            <PushEnableCard spacing="above" quietAfterExplainer />
           </View>
         ) : null}
 
@@ -693,7 +693,7 @@ export default function HomeScreen() {
               notifications for a shop that said "Not now" to the explainer.
               Draws nothing once the phone allows them.
             */}
-            <PushEnableCard spacing="above" />
+            <PushEnableCard spacing="above" quietAfterExplainer />
 
             {/*
               While "Clients cannot be matched with your shop yet" is up, it

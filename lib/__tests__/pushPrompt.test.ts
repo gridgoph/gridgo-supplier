@@ -1,4 +1,4 @@
-import { PUSH_PROMPT_REOFFER_MS, pushPromptCopy, shouldOfferPushPrompt } from "@/lib/pushPrompt";
+import { explainerRecentlyOffered, PUSH_PROMPT_REOFFER_MS, pushPromptCopy, shouldOfferPushPrompt } from "@/lib/pushPrompt";
 
 /**
  * When the notifications explainer opens by itself. It is the only path to the
@@ -64,5 +64,14 @@ describe("pushPromptCopy", () => {
     const copy = pushPromptCopy("blocked");
     expect(copy.action).toBe("Open phone settings");
     expect(copy.body).toMatch(/phone's settings/);
+  });
+});
+
+describe("Home's quiet week after the explainer (UX review S-07)", () => {
+  const now = 1_800_000_000_000;
+  it("holds the card back for a week after the explainer opened", () => {
+    expect(explainerRecentlyOffered(now - 60_000, now)).toBe(true);
+    expect(explainerRecentlyOffered(now - PUSH_PROMPT_REOFFER_MS, now)).toBe(false);
+    expect(explainerRecentlyOffered(null, now)).toBe(false);
   });
 });
