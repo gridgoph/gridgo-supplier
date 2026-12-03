@@ -164,9 +164,8 @@ describe("messageFor", () => {
 
 describe("tooLargeMessage", () => {
   it("says the size and the limit", () => {
-    const message = tooLargeMessage(250 * 1024 * 1024);
-    expect(message).toContain("250 MiB");
-    expect(message).toContain("200 MiB");
+    expect(tooLargeMessage(150_000_000))
+      .toBe("This file is 150 MB. The limit for this upload is 100 MB.");
   });
 });
 
@@ -270,6 +269,7 @@ describe("upload on a shared shop phone", () => {
 describe("large uploads", () => {
   const mib = 1024 * 1024;
   const native = createUploadTask;
+  const largeFileLimit = 99_000_000;
 
   beforeEach(() => {
     jest.useFakeTimers();
@@ -293,19 +293,35 @@ describe("large uploads", () => {
   });
 
   it.each([
-    ["catalog_item_photo", 15],
-    ["verification_document", 20],
-    ["packing_photo", 200],
-    ["production_photo", 200],
-    ["finished_product_photo", 200],
-    ["fulfilment_proof", 200],
+    ["catalog_item_photo", 15 * mib],
+    ["verification_document", 20 * mib],
+    ["artwork", largeFileLimit],
+    ["packing_photo", largeFileLimit],
+    ["production_photo", largeFileLimit],
+    ["finished_product_photo", largeFileLimit],
+    ["fulfilment_proof", largeFileLimit],
   ] as const)("accepts the exact %s limit and rejects one byte over", async (purpose, limit) => {
     task(async () => response());
-    await expect(uploadFile(item({ sizeBytes: limit * mib }), purpose, jest.fn()))
+    await expect(uploadFile(item({ sizeBytes: limit }), purpose, jest.fn()))
       .resolves.toEqual({ ok: true, fileId: "file_ready" });
-    await expect(uploadFile(item({ sizeBytes: limit * mib + 1 }), purpose, jest.fn()))
-      .resolves.toMatchObject({ ok: false, code: "file_too_large", maxBytes: limit * mib });
+    await expect(uploadFile(item({ sizeBytes: limit + 1 }), purpose, jest.fn()))
+      .resolves.toMatchObject({ ok: false, code: "file_too_large", maxBytes: limit });
     expect(native).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the DOCX artwork limit at 16 MiB", async () => {
+    task(async () => response());
+    const fileName = "artwork.docx";
+    const limit = 16 * mib;
+    await expect(uploadFile(item({ fileName, sizeBytes: limit }), "artwork", jest.fn()))
+      .resolves.toEqual({ ok: true, fileId: "file_ready" });
+    await expect(uploadFile(item({ fileName, sizeBytes: limit + 1 }), "artwork", jest.fn()))
+      .resolves.toMatchObject({ ok: false, code: "file_too_large", maxBytes: limit });
+    expect(native).toHaveBeenCalledTimes(1);
+  });
+
+  it("says when a proof is one byte over the 100 MB limit", () => {
+    expect(tooLargeMessage(largeFileLimit + 1)).toBe("This file is 1 byte over the 100 MB limit.");
   });
 
   it("refuses an empty file before starting a request", async () => {
@@ -341,7 +357,7 @@ describe("large uploads", () => {
 
   it("stops a stalled transfer but gives the server a separate checking window", async () => {
     const cancel = task(() => new Promise(() => {}));
-    const proof = item({ sizeBytes: 200 * mib });
+    const proof = item({ sizeBytes: largeFileLimit });
     const stalled = uploadFile(proof, "fulfilment_proof", jest.fn());
     await jest.advanceTimersByTimeAsync(46_000);
     await expect(stalled).resolves.toMatchObject({ ok: false, code: "upload_stalled" });
@@ -350,7 +366,7 @@ describe("large uploads", () => {
     const progress = jest.fn();
     const checking = uploadFile(proof, "fulfilment_proof", progress);
     await jest.advanceTimersByTimeAsync(0);
-    native.mock.lastCall?.[1]?.onProgress?.({ bytesSent: 200 * mib, totalBytes: 200 * mib });
+    native.mock.lastCall?.[1]?.onProgress?.({ bytesSent: largeFileLimit, totalBytes: largeFileLimit });
     expect(progress).toHaveBeenLastCalledWith(1);
     await jest.advanceTimersByTimeAsync(46_000);
     expect(cancel).toHaveBeenCalledTimes(1);
@@ -359,20 +375,20 @@ describe("large uploads", () => {
     expect(cancel).toHaveBeenCalledTimes(2);
   });
 
-  it("lets a paced 200 MiB transfer keep moving until the independent total budget", async () => {
+  it("lets a paced maximum-size transfer keep moving until the independent total budget", async () => {
     const cancel = task(() => new Promise(() => {}));
-    const proof = item({ sizeBytes: 200 * mib });
+    const proof = item({ sizeBytes: largeFileLimit });
     const onProgress = jest.fn();
     const result = uploadFile(proof, "fulfilment_proof", onProgress);
     await jest.advanceTimersByTimeAsync(0);
     const progress = native.mock.lastCall?.[1]?.onProgress;
-    for (let step = 1; step <= 21; step++) {
+    for (let step = 1; step <= 10; step++) {
       await jest.advanceTimersByTimeAsync(40_000);
-      progress?.({ bytesSent: step * 8 * mib, totalBytes: 200 * mib });
+      progress?.({ bytesSent: step * (largeFileLimit / 20), totalBytes: largeFileLimit });
     }
     expect(cancel).not.toHaveBeenCalled();
-    expect(onProgress).toHaveBeenLastCalledWith(0.84);
-    await jest.advanceTimersByTimeAsync(20_000);
+    expect(onProgress).toHaveBeenLastCalledWith(0.5);
+    await jest.advanceTimersByTimeAsync(40_000);
     await expect(result).resolves.toMatchObject({ ok: false, code: "upload_transfer_timeout" });
     expect(cancel).toHaveBeenCalledTimes(1);
   });
