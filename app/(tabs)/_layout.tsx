@@ -1,7 +1,9 @@
 import { router, Tabs, type Href } from "expo-router";
 import { useEffect } from "react";
+import { View } from "react-native";
 
 import { GridgoTabBar } from "@/components/GridgoTabBar";
+import { StatusBarScrim } from "@/components/StatusBarScrim";
 import { MANAGER_TABS, SECTION_TABS, STAFF_TABS, TABS, type TabName } from "@/constants/tabs";
 import { WorkerBar } from "@/components/team/WorkerBar";
 import { useShopInboxBadge } from "@/hooks/useShopInboxBadge";
@@ -38,45 +40,49 @@ export default function TabsLayout() {
   }, [owner, openTeam]);
 
   return (
-    <Tabs
-      initialRouteName="home"
-      backBehavior="history"
-      tabBar={(props) => (
-        <>
-          {/* Who the shared shop phone is acting as, on every place. */}
-          <WorkerBar />
-          <GridgoTabBar {...props} />
-        </>
-      )}
-      screenOptions={{
-        headerShown: false,
-        animation: "none",
-        sceneStyle: { backgroundColor: colors.canvas },
-        // A frozen tab whose photo tiles come down as a confirm sheet leaves
-        // crashed the Android project. The wall stays live underneath a sheet.
-        freezeOnBlur: false,
-      }}
-    >
-      {ROUTES.filter((name) => STAFF_TABS.includes(name)).map((name) => (
-        <Tabs.Screen key={name} name={name} options={{ title: titleOf(name) }} />
-      ))}
-      {/*
-        A Staff member's tabs are the work, its conversations and their own
-        account. The rest are guarded out, not just hidden, so a typed address
-        cannot reach them.
-      */}
-      {/* A Manager also changes the shop's hours and products. */}
-      <Tabs.Protected guard={runsShop}>
-        {ROUTES.filter((name) => !STAFF_TABS.includes(name) && MANAGER_TABS.includes(name)).map((name) => (
+    <View className="flex-1">
+      <Tabs
+        initialRouteName="home"
+        backBehavior="history"
+        tabBar={(props) => (
+          <>
+            {/* Who the shared shop phone is acting as, on every place. */}
+            <WorkerBar />
+            <GridgoTabBar {...props} />
+          </>
+        )}
+        screenOptions={{
+          headerShown: false,
+          animation: "none",
+          sceneStyle: { backgroundColor: colors.canvas },
+          // A frozen tab whose photo tiles come down as a confirm sheet leaves
+          // crashed the Android project. The wall stays live underneath a sheet.
+          freezeOnBlur: false,
+        }}
+      >
+        {ROUTES.filter((name) => STAFF_TABS.includes(name)).map((name) => (
           <Tabs.Screen key={name} name={name} options={{ title: titleOf(name) }} />
         ))}
-      </Tabs.Protected>
-      <Tabs.Protected guard={owner}>
-        {ROUTES.filter((name) => !STAFF_TABS.includes(name) && !MANAGER_TABS.includes(name)).map((name) => (
-          <Tabs.Screen key={name} name={name} options={{ title: titleOf(name) }} />
-        ))}
-      </Tabs.Protected>
-    </Tabs>
+        {/*
+          A Staff member's tabs are the work, its conversations and their own
+          account. The rest are guarded out, not just hidden, so a typed address
+          cannot reach them.
+        */}
+        {/* A Manager also changes the shop's hours and products. */}
+        <Tabs.Protected guard={runsShop}>
+          {ROUTES.filter((name) => !STAFF_TABS.includes(name) && MANAGER_TABS.includes(name)).map((name) => (
+            <Tabs.Screen key={name} name={name} options={{ title: titleOf(name) }} />
+          ))}
+        </Tabs.Protected>
+        <Tabs.Protected guard={owner}>
+          {ROUTES.filter((name) => !STAFF_TABS.includes(name) && !MANAGER_TABS.includes(name)).map((name) => (
+            <Tabs.Screen key={name} name={name} options={{ title: titleOf(name) }} />
+          ))}
+        </Tabs.Protected>
+      </Tabs>
+      {/* Scrolled content never runs under the clock (UX review S-06). */}
+      <StatusBarScrim />
+    </View>
   );
 }
 
