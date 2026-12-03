@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.560 (New feature)
+
+- Blueprint and plan listings can take Express. Price each plan type and size you print, per sheet.
+
 ## 1.0.554 (Fix)
 
 - Choose print layouts when you turn on Express for documents. Jobs shows any listing that still needs layouts.
