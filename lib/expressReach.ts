@@ -14,12 +14,19 @@ import { awaitsFirstApproval, isTakenDown, type BoardPage, type Listing } from "
  *   every product. Nothing extra is said rather than a guess.
  * - `taking`: at least one product takes Express.
  * - `no_product`: none does. `listing` is the product that could, for the one
- *   action ("Take Express on Document printing"), or null when the shop has none.
+ *   action, or null when the shop has none. A live product is offered before
+ *   one waiting for approval, and both before a hidden one, because turning
+ *   Express on in a hidden product still reaches nobody; `step` names what is
+ *   left, so the action never promises more than the switch does.
  */
+export type ExpressStep = "turn_on" | "awaits_approval" | "put_on_board";
+
+export type ExpressCandidate = Pick<Listing, "id" | "name"> & { step: ExpressStep };
+
 export type ExpressReach =
   | { kind: "unknown" }
   | { kind: "taking" }
-  | { kind: "no_product"; listing: Pick<Listing, "id" | "name"> | null };
+  | { kind: "no_product"; listing: ExpressCandidate | null };
 
 /** A product clients can send Express orders to right now. */
 export function takesExpress(listing: Listing): boolean {
@@ -38,9 +45,29 @@ export function expressReach(page: BoardPage | null): ExpressReach {
   if (page.listings.some(takesExpress)) return { kind: "taking" };
   // A later page could hold the one that takes it.
   if (page.nextCursor || page.total > page.listings.length) return { kind: "unknown" };
-  const open = page.listings.filter((listing) => offersAnyExpress(listing) && !isTakenDown(listing));
-  const listing = open.find(offersExpressSwitch) ?? open[0] ?? null;
-  return { kind: "no_product", listing: listing ? { id: listing.id, name: listing.name } : null };
+  const ranked = page.listings
+    .filter((listing) => offersAnyExpress(listing) && !isTakenDown(listing))
+    .map((listing, index) => ({ listing, index, step: expressStep(listing) }))
+    .sort(
+      (a, b) =>
+        STEP_ORDER[a.step] - STEP_ORDER[b.step] ||
+        Number(offersExpressSwitch(b.listing)) - Number(offersExpressSwitch(a.listing)) ||
+        a.index - b.index,
+    );
+  const best = ranked[0];
+  return {
+    kind: "no_product",
+    listing: best ? { id: best.listing.id, name: best.listing.name, step: best.step } : null,
+  };
+}
+
+const STEP_ORDER: Record<ExpressStep, number> = { turn_on: 0, awaits_approval: 1, put_on_board: 2 };
+
+/** What stands between this product and an Express job, besides its own switch. */
+function expressStep(listing: Listing): ExpressStep {
+  if (!listing.onTheBoard) return "put_on_board";
+  if (awaitsFirstApproval(listing)) return "awaits_approval";
+  return "turn_on";
 }
 
 /** The chip and pill: "Express on" only when it is true. */
@@ -54,6 +81,18 @@ export const EXPRESS_NO_PRODUCT_NOTICE = {
 } as const;
 
 /** The one action: open the product's Express section. */
-export function takeExpressLabel(listing: Pick<Listing, "name">): string {
-  return `Take Express on ${listing.name}`;
+export function takeExpressLabel(listing: Pick<ExpressCandidate, "name" | "step">): string {
+  return listing.step === "put_on_board" ? `Open ${listing.name}` : `Take Express on ${listing.name}`;
 }
+
+/** The step left after the switch, said under the notice; null when the switch is all it takes. */
+export function expressStepLine(listing: Pick<ExpressCandidate, "name" | "step">): string | null {
+  if (listing.step === "put_on_board") return `${listing.name} is hidden. Turn on Express in it, then put it on the board.`;
+  if (listing.step === "awaits_approval") {
+    return `${listing.name} is waiting for GRIDGO's approval. Turn on Express in it now; clients reach it once it is approved.`;
+  }
+  return null;
+}
+
+/** Said after the shop turns Express on, when no product takes it yet. */
+export const EXPRESS_ON_NO_PRODUCT_SENTENCE = "Express is on, but no product takes it yet. Clients cannot send you Express jobs until one does.";

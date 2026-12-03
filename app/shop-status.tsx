@@ -10,7 +10,13 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { SheetSurface } from "@/components/SheetSurface";
 import { useThemeColors } from "@/hooks/useTheme";
-import { EXPRESS_NO_PRODUCT_NOTICE, takeExpressLabel, type ExpressReach } from "@/lib/expressReach";
+import {
+  EXPRESS_NO_PRODUCT_NOTICE,
+  EXPRESS_ON_NO_PRODUCT_SENTENCE,
+  expressStepLine,
+  takeExpressLabel,
+  type ExpressReach,
+} from "@/lib/expressReach";
 import { expressSettingsHref } from "@/lib/express";
 import { expressStalled, isPaused, NIGHT_CHOICES, PAUSE_CHOICES, pauseLine, type NightJobs, type ShopStatusPatch } from "@/lib/shopStatus";
 import { phoneMissesPings } from "@/lib/push";
@@ -41,7 +47,7 @@ export default function ShopStatusSheet() {
   const saving = useShopStatus((s) => s.saving);
   const load = useShopStatus((s) => s.load);
   const save = useShopStatus((s) => s.save);
-  const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: "success" | "warning" | "error"; message: string } | null>(null);
   const runsShop = useSession((s) => canRunShop(s.user));
   const expressReach = useExpressReach((s) => s.reach);
   const pushSupported = usePush((s) => s.supported);
@@ -55,7 +61,17 @@ export default function ShopStatusSheet() {
   async function change(patch: ShopStatusPatch) {
     setFeedback(null);
     const outcome = await save(patch);
-    if (outcome.message) setFeedback({ ok: outcome.ok, message: outcome.message });
+    if (!outcome.message) return;
+    if (!outcome.ok) {
+      setFeedback({ tone: "error", message: outcome.message });
+      return;
+    }
+    // "Clients can send you Express documents" is not true while no product takes it.
+    if (patch.expressEnabled === true && useExpressReach.getState().reach.kind === "no_product") {
+      setFeedback({ tone: "warning", message: EXPRESS_ON_NO_PRODUCT_SENTENCE });
+      return;
+    }
+    setFeedback({ tone: "success", message: outcome.message });
   }
 
   const locked = staff || saving || !status;
@@ -70,7 +86,7 @@ export default function ShopStatusSheet() {
     >
       {feedback ? (
         <Text
-          className={feedback.ok ? "mb-3 text-body text-success" : "mb-3 text-body text-error"}
+          className={`mb-3 text-body ${FEEDBACK_TONE[feedback.tone]}`}
           accessibilityLiveRegion="polite"
           testID="shop-status-feedback"
         >
@@ -189,6 +205,9 @@ function ExpressNoProductNotice({ listing }: { listing: Extract<ExpressReach, { 
           <Text className="text-body text-text-secondary">
             {listing ? EXPRESS_NO_PRODUCT_NOTICE.body : `${EXPRESS_NO_PRODUCT_NOTICE.body} ${EXPRESS_NO_PRODUCT_NOTICE.noListing}`}
           </Text>
+          {listing && expressStepLine(listing) ? (
+            <Text className="text-body text-text-secondary">{expressStepLine(listing)}</Text>
+          ) : null}
         </View>
       </View>
       {listing ? (
@@ -226,6 +245,8 @@ function PingsOffNote({ blocked }: { blocked: boolean }) {
     </View>
   );
 }
+
+const FEEDBACK_TONE = { success: "text-success", warning: "text-warning", error: "text-error" } as const;
 
 function SettingRow({ icon, children }: { icon: ReactNode; children: ReactNode }) {
   return (

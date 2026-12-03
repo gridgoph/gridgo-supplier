@@ -148,6 +148,39 @@ describe("the shop status sheet", () => {
     });
   });
 
+  it("offers the live product over a hidden one, and never says clients can send Express while none can (PR review 01)", async () => {
+    const docsItem = (id: string, name: string, active: boolean) => ({
+      id,
+      supplierServiceId: "svc_1",
+      name,
+      subcategoryCode: "document_printing",
+      pricingUnit: "per_page",
+      basePriceMinor: 300,
+      printLayouts: ["fit_to_paper"],
+      express: false,
+      active,
+      version: 1,
+    });
+    (listCatalogItems as jest.Mock).mockResolvedValue({
+      items: [docsItem("sci_hidden", "Hidden docs", false), docsItem("sci_live", "Live docs", true)],
+      total: 2,
+    });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { expressEnabled: false }));
+    (updateShopStatus as jest.Mock).mockResolvedValue(body(3, { expressEnabled: true }));
+    view = await render(<ShopStatusSheet />);
+    await waitFor(() => expect(listCatalogItems).toHaveBeenCalled());
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Express jobs" }));
+
+    expect(await screen.findByText(/Express is on, but no product takes it yet/)).toBeTruthy();
+    expect(screen.queryByText(/Clients can send you Express documents/)).toBeNull();
+    await fireEvent.press(await screen.findByRole("button", { name: "Take Express on Live docs" }));
+    expect(router.replace).toHaveBeenCalledWith({
+      pathname: "/shop/[id]",
+      params: { id: "sci_live", full: "1", focus: "express" },
+    });
+  });
+
   it("says nothing extra while a product takes Express", async () => {
     (listCatalogItems as jest.Mock).mockResolvedValue({
       items: [

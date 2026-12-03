@@ -1,4 +1,4 @@
-import { expressReach, takesExpress, EXPRESS_NO_PRODUCT_LABEL } from "@/lib/expressReach";
+import { expressReach, expressStepLine, takeExpressLabel, takesExpress, EXPRESS_NO_PRODUCT_LABEL } from "@/lib/expressReach";
 import { normalizeListing, type BoardPage, type Listing } from "@/lib/listings";
 import { normalizeShopStatus, statusPillLabel } from "@/lib/shopStatus";
 
@@ -54,9 +54,44 @@ describe("whether Express reaches a client (UX review S-02)", () => {
   it("names the product that could take Express when none does", () => {
     expect(expressReach(page([flyers(), docs({ express: false })]))).toEqual({
       kind: "no_product",
-      listing: { id: "sci_docs", name: "Document printing" },
+      listing: { id: "sci_docs", name: "Document printing", step: "turn_on" },
     });
     expect(expressReach(page([flyers()]))).toEqual({ kind: "no_product", listing: null });
+  });
+
+  it("offers a live product before a hidden one listed ahead of it (PR review 01)", () => {
+    const hidden = docs({ id: "sci_hidden", name: "Hidden docs", express: false, active: false });
+    const live = docs({ id: "sci_live", name: "Live docs", express: false });
+    expect(expressReach(page([hidden, live]))).toEqual({
+      kind: "no_product",
+      listing: { id: "sci_live", name: "Live docs", step: "turn_on" },
+    });
+    expect(takeExpressLabel({ name: "Live docs", step: "turn_on" })).toBe("Take Express on Live docs");
+    expect(expressStepLine({ name: "Live docs", step: "turn_on" })).toBeNull();
+  });
+
+  it("names the step left when the only product is hidden or waiting for approval", () => {
+    const hidden = docs({ id: "sci_hidden", name: "Hidden docs", express: false, active: false });
+    expect(expressReach(page([hidden]))).toEqual({
+      kind: "no_product",
+      listing: { id: "sci_hidden", name: "Hidden docs", step: "put_on_board" },
+    });
+    expect(takeExpressLabel({ name: "Hidden docs", step: "put_on_board" })).toBe("Open Hidden docs");
+    expect(expressStepLine({ name: "Hidden docs", step: "put_on_board" })).toBe(
+      "Hidden docs is hidden. Turn on Express in it, then put it on the board.",
+    );
+
+    const inReview = docs({
+      id: "sci_review",
+      name: "New docs",
+      express: false,
+      reviewStatus: "pending",
+      hasApprovedVersion: false,
+    });
+    expect(expressReach(page([hidden, inReview]))).toEqual({
+      kind: "no_product",
+      listing: { id: "sci_review", name: "New docs", step: "awaits_approval" },
+    });
   });
 
   it("says nothing extra when it cannot see every product, or could not read them", () => {
