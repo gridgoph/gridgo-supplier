@@ -199,11 +199,16 @@ export function canDiscussPrice(
   return typeof order.supplierPriceMinor === "number" && order.supplierPriceMinor > 0;
 }
 
-/** Send agreed price: only while talking and before the one card is sent. */
+/**
+ * Send agreed price: only while talking, before the one card is sent, and
+ * before GRIDGO's deadline. A discussion whose deadline cannot be read is
+ * treated as closed — the screen reads it again rather than guess.
+ * `now` is GRIDGO's clock (`serverNow`).
+ */
 export function canSendPrice(discussion: PriceDiscussion | null | undefined, { staff, now = new Date() }: { staff: boolean; now?: Date }): boolean {
   if (staff || discussion?.status !== "discussing" || discussion.listedPrintingMinor == null) return false;
   const deadline = Date.parse(discussion.deadlineAt ?? "");
-  return Number.isNaN(deadline) || deadline > now.getTime();
+  return !Number.isNaN(deadline) && deadline > now.getTime();
 }
 
 /** The printing price per unit, rounded half-up to a centavo — GRIDGO's own rule. */
@@ -283,21 +288,27 @@ export function reasonLabel(reason: PriceReason | null): string | null {
   return PRICE_REASONS.find((item) => item.value === reason)?.label ?? null;
 }
 
-export type DiscussionResult = { title: string; line: string; tone: "success" | "neutral" };
+export type DiscussionResult = { title: string; line: string | null; tone: "success" | "neutral" };
 
 /**
  * What the shop is told when the discussion ends. Neither result counts
  * against the shop, so neither is said as a failure.
+ *
+ * Where the job went is GRIDGO's `destination`, never a guess: after no deal
+ * the client has a minute to choose (`null`) and may open the map (`map`), so
+ * "It went to another shop." is said only once GRIDGO says `another_shop`.
+ * Until then "No deal." stands alone.
  */
 export function discussionResult(discussion: PriceDiscussion | null | undefined): DiscussionResult | null {
+  const movedOn = discussion?.destination === "another_shop";
   switch (discussion?.status) {
     case "agreed":
       return { title: "Client agreed.", line: "It's on To do.", tone: "success" };
     case "disagreed":
     case "timed_out":
-      return { title: "No deal.", line: "It went to another shop.", tone: "neutral" };
+      return { title: "No deal.", line: movedOn ? "It went to another shop." : null, tone: "neutral" };
     case "declined":
-      return { title: "Declined.", line: "It went to the next shop.", tone: "neutral" };
+      return { title: "Declined.", line: movedOn ? "It went to another shop." : null, tone: "neutral" };
     case "cancelled":
       return { title: "The client cancelled.", line: "Nothing was charged.", tone: "neutral" };
     default:

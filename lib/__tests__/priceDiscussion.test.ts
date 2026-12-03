@@ -90,6 +90,12 @@ describe("one card per job", () => {
     expect(canSendPrice(discussing, { staff: false, now })).toBe(true);
   });
 
+  it("never while the deadline cannot be read", () => {
+    const noDeadline = parsePriceDiscussion({ ...sent, status: "discussing", offer: null, deadlineAt: "soon" });
+    expect(canSendPrice(noDeadline, { staff: false, now })).toBe(false);
+    expect(canSendPrice(parsePriceDiscussion({ ...sent, status: "discussing", offer: null, deadlineAt: null }), { staff: false, now })).toBe(false);
+  });
+
   it("and gone once the card is sent, the time is up, or for Staff", () => {
     const discussing = parsePriceDiscussion({ ...sent, status: "discussing", offer: null });
     expect(canSendPrice(parsePriceDiscussion(sent), { staff: false, now })).toBe(false);
@@ -141,9 +147,23 @@ describe("words", () => {
 
   it("both results, said without blame", () => {
     expect(discussionResult({ ...discussion, status: "agreed" })).toMatchObject({ title: "Client agreed.", line: "It's on To do." });
-    expect(discussionResult({ ...discussion, status: "disagreed" })).toMatchObject({ title: "No deal.", line: "It went to another shop." });
-    expect(discussionResult({ ...discussion, status: "timed_out" })).toMatchObject({ title: "No deal.", line: "It went to another shop." });
+    expect(discussionResult({ ...discussion, status: "disagreed", destination: "another_shop" })).toMatchObject({
+      title: "No deal.",
+      line: "It went to another shop.",
+    });
+    expect(discussionResult({ ...discussion, status: "timed_out", destination: "another_shop" })).toMatchObject({
+      title: "No deal.",
+      line: "It went to another shop.",
+    });
     expect(discussionResult(discussion)).toBeNull();
+  });
+
+  it("says another shop only once GRIDGO says so: not while the client chooses, not when the map opens", () => {
+    for (const status of ["disagreed", "timed_out", "declined"] as const) {
+      expect(discussionResult({ ...discussion, status, destination: null })?.line).toBeNull();
+      expect(discussionResult({ ...discussion, status, destination: "map" })?.line).toBeNull();
+    }
+    expect(discussionResult({ ...discussion, status: "disagreed", destination: "map" })?.title).toBe("No deal.");
   });
 });
 

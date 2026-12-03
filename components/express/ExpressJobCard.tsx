@@ -100,7 +100,6 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
         {discussing && discussion?.deadlineAt ? (
           <CountdownPill
             deadlineAt={discussion.deadlineAt}
-            windowMs={5 * 60_000}
             purpose="left to agree a price"
             onExpire={() => void reload()}
             testID="express-card-discussion-clock"

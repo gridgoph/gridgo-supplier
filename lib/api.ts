@@ -44,6 +44,7 @@ import type {
   TeamMember,
 } from "@/lib/shopTeam";
 import { readInvitePreview, readShopRole } from "@/lib/shopTeam";
+import { noteServerDate } from "@/lib/serverClock";
 import {
   readPinPerson,
   readShopTeam,
@@ -1243,11 +1244,13 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
       sentWorker = token ? (namedWorker ?? workerToken) : null;
       if (sentWorker) headers["X-GRIDGO-Worker-Token"] = sentWorker;
       else delete headers["X-GRIDGO-Worker-Token"];
+      const sentAt = Date.now();
       res = await Promise.race([fetch(`${getApiBase()}${path}`, {
         ...fetchInit,
         headers: { ...headers },
         signal: controller.signal,
       }), aborted]);
+      noteServerDate(res.headers?.get?.("date"), sentAt, Date.now());
       const text = await Promise.race([res.text(), aborted]);
       assertLiveGeneration(generation);
       data = null;
@@ -2057,12 +2060,23 @@ export async function getPriceDiscussion(orderId: string): Promise<PriceDiscussi
   return parsePriceDiscussion(result.priceDiscussion);
 }
 
-/** Pass an Express order on; GRIDGO moves it to the next nearest Express shop. */
-export async function declineExpress(orderId: string, reason: string): Promise<void> {
-  await request(`/orders/${orderId}/express/decline`, {
-    method: "POST",
-    body: JSON.stringify({ reason }),
-  });
+/**
+ * Pass an Express order on. GRIDGO moves a document order to the next nearest
+ * Express shop when one is free; A3, Plans and a request with no shop left go
+ * back to the client instead (`repickRequired`). The answer says which.
+ */
+export async function declineExpress(
+  orderId: string,
+  reason: string,
+): Promise<{ expressOrder?: { currentSupplierId?: string | null; repickRequired?: boolean } | null }> {
+  const result = await request<{ expressOrder?: { currentSupplierId?: string | null; repickRequired?: boolean } | null } | null>(
+    `/orders/${orderId}/express/decline`,
+    {
+      method: "POST",
+      body: JSON.stringify({ reason }),
+    },
+  );
+  return result ?? {};
 }
 
 /**

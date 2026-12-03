@@ -12,6 +12,15 @@ type Props = {
   children?: ReactNode;
   /** The actions. One primary, and the way out. */
   footer: ReactNode;
+  /** `large` for a sheet that is a commitment of its own (Send agreed price). */
+  titleSize?: "default" | "large";
+  /**
+   * What must stay in view over the scrim, just above the sheet — the price
+   * discussion's countdown. iOS and Android present the sheet over the screen
+   * that opened it, which already shows it; the web build draws the scrim,
+   * this row and the handle itself.
+   */
+  peek?: ReactNode;
 };
 
 /**
@@ -60,7 +69,7 @@ export function sheetListMaxHeight(
   return Math.max(176, Math.min(Math.round(windowHeight * 0.6), room));
 }
 
-export function SheetSurface({ title, body, children, footer }: Props) {
+export function SheetSurface({ title, body, children, footer, titleSize = "default", peek }: Props) {
   const insets = useSafeAreaInsets();
 
   const surface = (
@@ -72,14 +81,14 @@ export function SheetSurface({ title, body, children, footer }: Props) {
       // above the content. Everything else — radius, colour, spacing — is one
       // value on both.
       style={{
-        paddingTop: Platform.OS === "ios" ? 24 : 16,
+        paddingTop: Platform.OS === "ios" || (Platform.OS === "web" && peek) ? 24 : 16,
         paddingBottom: sheetBottomPadding(insets.bottom),
       }}
       accessibilityViewIsModal
       testID="sheet-surface"
     >
       <View className="gap-2">
-        <Text className="text-h3 text-text-primary" accessibilityRole="header">
+        <Text className={titleSize === "large" ? "text-h2 font-bold text-text-primary" : "text-h3 text-text-primary"} accessibilityRole="header">
           {title}
         </Text>
         {body ? <Text className="text-body text-text-secondary">{body}</Text> : null}
@@ -95,6 +104,20 @@ export function SheetSurface({ title, body, children, footer }: Props) {
   // the surface at the foot of the screen itself. On iOS and Android the
   // navigator owns that, and claiming the height here would break the sheet's
   // own content-sized detent.
+  if (Platform.OS === "web" && peek) {
+    return (
+      <View className="flex-1 justify-end bg-scrim" testID="sheet-scrim">
+        <View className="px-4 pb-3">{peek}</View>
+        <View>
+          <View className="absolute left-0 right-0 top-2 z-10 items-center" aria-hidden>
+            <View className="h-1 w-10 rounded-pill bg-outline" testID="sheet-handle" />
+          </View>
+          {surface}
+        </View>
+      </View>
+    );
+  }
+
   if (Platform.OS === "web") {
     return (
       <View className="flex-1 justify-end" style={{ backgroundColor: "transparent" }}>

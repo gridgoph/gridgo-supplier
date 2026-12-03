@@ -91,7 +91,7 @@ function ToastCard({ toast }: { toast: Toast }) {
       <Pressable
         onPress={open}
         accessibilityRole="button"
-        accessibilityLabel={`${toast.title}. ${toast.body}`}
+        accessibilityLabel={toast.body ? `${toast.title}. ${toast.body}` : toast.title}
         accessibilityHint={toast.orderId ? "Opens the job" : "Opens your alerts"}
         className="min-w-0 flex-1 gap-0.5"
         style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
@@ -99,9 +99,11 @@ function ToastCard({ toast }: { toast: Toast }) {
         <Text className="text-body font-medium text-text-primary" numberOfLines={1}>
           {toast.title}
         </Text>
-        <Text className="text-caption text-text-secondary" numberOfLines={2}>
-          {toast.body}
-        </Text>
+        {toast.body ? (
+          <Text className="text-caption text-text-secondary" numberOfLines={2}>
+            {toast.body}
+          </Text>
+        ) : null}
       </Pressable>
 
       {/* Dismissible by hand, not only by waiting. */}

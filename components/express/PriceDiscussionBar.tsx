@@ -5,14 +5,12 @@ import { CountdownPill } from "@/components/express/CountdownPill";
 import { useThemeColors } from "@/hooks/useTheme";
 import { discussionResult, isDiscussing, listedPriceLine, type PriceDiscussion } from "@/lib/priceDiscussion";
 
-const DISCUSSION_MS = 5 * 60_000;
-
 /**
  * The yellow bar at the top of the Express chat while the price is being
  * discussed (report 14BC3220, P1-R2): "Discussing price", the shop's listed
- * price in its unit, and the five minutes as a ring pill. When it ends the
- * same strip says how: "Client agreed. It's on To do." or "No deal. It went
- * to another shop." — neither counts against the shop.
+ * price in its unit, and the five minutes as a pill. When it ends the same
+ * strip says how: "Client agreed. It's on To do." or "No deal." (with "It went
+ * to another shop." once GRIDGO says so) — neither counts against the shop.
  *
  * Staff and Managers never see the shop's money, so for them the bar says
  * only that the price is being discussed.
@@ -35,14 +33,13 @@ export function PriceDiscussionBar({
         className="flex-row items-center gap-3 border-b border-action-yellow bg-action-yellow-soft px-4 py-3"
         testID="price-discussion-bar"
       >
-        <Text className="min-w-0 flex-1 text-body-lg text-text-primary" accessibilityLiveRegion="polite">
+        <Text className="min-w-0 flex-1 text-body text-text-primary" accessibilityLiveRegion="polite">
           <Text className="font-bold">Discussing price</Text>
           {listed ? ` · ${listed}` : discussion.status === "price_sent" ? " · Price sent" : ""}
         </Text>
         {discussion.deadlineAt ? (
           <CountdownPill
             deadlineAt={discussion.deadlineAt}
-            windowMs={DISCUSSION_MS}
             purpose="left to agree a price"
             onExpire={onExpire}
             testID="price-discussion-clock"
@@ -63,7 +60,8 @@ export function PriceDiscussionBar({
     >
       <Icon size={20} color={result.tone === "success" ? colors.success : colors.textMuted} strokeWidth={2} aria-hidden />
       <Text className="min-w-0 flex-1 text-body-lg text-text-primary">
-        <Text className="font-bold">{result.title}</Text> {result.line}
+        <Text className="font-bold">{result.title}</Text>
+        {result.line ? ` ${result.line}` : null}
       </Text>
     </View>
   );

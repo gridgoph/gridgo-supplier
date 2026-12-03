@@ -1,9 +1,10 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { router } from "expo-router";
 
 import ExpressOfferScreen from "@/app/express-offer";
 import SendPriceSheet from "@/app/express-price";
 import * as api from "@/lib/api";
+import { resetServerClock } from "@/lib/serverClock";
 import { useSession } from "@/store/session";
 import { useToasts } from "@/store/toasts";
 
@@ -13,11 +14,33 @@ import { useToasts } from "@/store/toasts";
  * clock while discussing, the agreed-price sheet, and both results.
  */
 
-jest.mock("expo-router", () => ({
-  router: { back: jest.fn(), navigate: jest.fn(), replace: jest.fn(), push: jest.fn(), canGoBack: jest.fn(() => true) },
-  useLocalSearchParams: () => ({ orderId: "ord_x", id: "ord_x" }),
-  useFocusEffect: (callback: () => void) => { jest.requireActual("react").useEffect(callback, [callback]); },
-}));
+/** Coming back to a screen: every focus effect runs again, as it does when the chat is closed. */
+const mockFocus = { listeners: new Set<() => void>() };
+async function refocus() {
+  await act(async () => {
+    mockFocus.listeners.forEach((listener) => listener());
+  });
+}
+
+jest.mock("expo-router", () => {
+  const React = jest.requireActual("react");
+  return {
+    router: { back: jest.fn(), navigate: jest.fn(), replace: jest.fn(), push: jest.fn(), canGoBack: jest.fn(() => true) },
+    useLocalSearchParams: () => ({ orderId: "ord_x", id: "ord_x" }),
+    useFocusEffect: (callback: () => void | (() => void)) => {
+      const [focus, setFocus] = React.useState(0);
+      React.useEffect(() => {
+        const again = () => setFocus((n: number) => n + 1);
+        mockFocus.listeners.add(again);
+        return () => {
+          mockFocus.listeners.delete(again);
+        };
+      }, []);
+      // eslint-disable-next-line react-hooks/exhaustive-deps
+      React.useEffect(callback, [callback, focus]);
+    },
+  };
+});
 jest.mock("react-native-keyboard-controller", () => {
   const { View } = require("react-native");
   return { KeyboardAvoidingView: (props: Record<string, unknown>) => <View {...props} /> };
@@ -82,6 +105,7 @@ beforeEach(() => {
   (api.getPriceDiscussion as jest.Mock).mockResolvedValue(null);
   useSession.setState({ user: owner });
   useToasts.getState().clear();
+  resetServerClock();
 });
 
 describe("New Express order", () => {
@@ -91,7 +115,7 @@ describe("New Express order", () => {
     expect(await screen.findByTestId("express-alert-discuss")).toBeTruthy();
     expect(screen.getByTestId("express-alert-discuss")).toHaveTextContent("Discuss price");
     expect(screen.getByTestId("express-alert-decline")).toBeTruthy();
-    expect(screen.getByText("Accept · ₱36")).toBeTruthy();
+    expect(screen.getByText("Accept · ₱36.00")).toBeTruthy();
     expect(screen.getByTestId("express-alert-discuss-tip")).toHaveTextContent(
       "File costs more to print than your listed price? Tap Discuss price to chat with the client. Your clock pauses for 5 minutes.",
     );
@@ -154,6 +178,58 @@ describe("New Express order", () => {
     await view.unmount();
   });
 
+  it("on GRIDGO's clock: a phone running fast still offers Discuss price inside the server's minute", async () => {
+    // The phone thinks the minute ended 10 seconds ago; GRIDGO's clock is a minute behind it.
+    const late = offer();
+    (late.shopAcceptance as { deadlineAt: string }).deadlineAt = new Date(Date.now() - 10_000).toISOString();
+    resetServerClock(-60_000);
+    (api.getOrder as jest.Mock).mockResolvedValue(late);
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByTestId("express-alert-discuss")).toBeTruthy();
+    expect(screen.getByTestId("express-alert-clock").props.children).toMatch(/^0:(49|50)$/);
+    await view.unmount();
+  });
+
+  it("back from the chat: reads the job again and holds every action until GRIDGO answers", async () => {
+    let answer: (order: api.Order) => void = () => undefined;
+    (api.getOrder as jest.Mock)
+      .mockResolvedValueOnce(offer({ status: "discussing", discussion: listedDiscussion({ status: "price_sent" }) }))
+      .mockImplementationOnce(() => new Promise((resolve) => (answer = resolve)));
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByTestId("express-alert-discussing")).toBeTruthy();
+    expect(screen.getByTestId("express-alert-decline")).toBeTruthy();
+
+    // The client agreed while the shop was in the chat.
+    await refocus();
+    expect(api.getOrder).toHaveBeenCalledTimes(2);
+    expect(screen.getByTestId("express-alert-confirming")).toBeTruthy();
+    expect(screen.queryByTestId("express-alert-decline")).toBeNull();
+    expect(screen.queryByTestId("express-alert-discussing")).toBeNull();
+
+    await act(async () =>
+      answer(offer({ state: "awaiting_initial_payment", status: "accepted", discussion: listedDiscussion({ status: "agreed" }) })),
+    );
+    expect(await screen.findByText("Client agreed.")).toBeTruthy();
+    expect(screen.queryByTestId("express-alert-confirming")).toBeNull();
+    expect(screen.queryByTestId("express-alert-decline")).toBeNull();
+    await view.unmount();
+  });
+
+  it("back from the chat after no deal: never the stale offer, and no next shop until GRIDGO names one", async () => {
+    (api.getOrder as jest.Mock)
+      .mockResolvedValueOnce(offer({ status: "discussing", discussion: listedDiscussion({ status: "price_sent" }) }))
+      .mockRejectedValue(new api.ApiError(403, { error: "forbidden" }));
+    (api.getPriceDiscussion as jest.Mock).mockResolvedValue(listedDiscussion({ status: "disagreed", destination: null }));
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByTestId("express-alert-discussing")).toBeTruthy();
+    await refocus();
+    expect(await screen.findByText("No deal.")).toBeTruthy();
+    expect(screen.queryByText("It went to another shop.")).toBeNull();
+    expect(screen.queryByTestId("express-alert-discussing")).toBeNull();
+    expect(screen.queryByTestId("express-alert-decline")).toBeNull();
+    await view.unmount();
+  });
+
   it("says no deal once the job has gone to another shop, read from the discussion route", async () => {
     // The five minutes have just run out on this phone; the next read finds the job gone.
     const ended = listedDiscussion({ status: "price_sent", deadlineAt: new Date(Date.now() - 1000).toISOString() });
@@ -174,7 +250,7 @@ describe("New Express order", () => {
 });
 
 describe("opened from a no-deal notice", () => {
-  it("says the result even though the job is already another shop's", async () => {
+  it("says the result even though the job is already another shop's — and no next shop when the client took the map", async () => {
     (api.getOrder as jest.Mock).mockRejectedValue(new api.ApiError(403, { error: "forbidden" }));
     (api.getPriceDiscussion as jest.Mock).mockResolvedValue({
       ...listedDiscussion({ status: "timed_out" }),
@@ -183,9 +259,31 @@ describe("opened from a no-deal notice", () => {
     });
     const view = await render(<ExpressOfferScreen />);
     expect(await screen.findByText("No deal.")).toBeTruthy();
-    expect(screen.getByText("It went to another shop.")).toBeTruthy();
+    expect(screen.queryByText("It went to another shop.")).toBeNull();
     expect(screen.queryByText(/not allowed|not open to your shop/)).toBeNull();
     expect(screen.getByText("Back to To do")).toBeTruthy();
+    await view.unmount();
+  });
+});
+
+describe("Decline", () => {
+  it("says the next shop only when GRIDGO's answer shows the job with another shop", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(offer({ status: "discussing", discussion: listedDiscussion() }));
+    (api.declineExpress as jest.Mock).mockResolvedValue({ expressOrder: { currentSupplierId: null, repickRequired: true } });
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.press(await screen.findByTestId("express-alert-decline"));
+    expect(useToasts.getState().toasts[0]).toMatchObject({ title: "Declined", body: "" });
+    await view.unmount();
+  });
+
+  it("and says it when GRIDGO moved it on", async () => {
+    const moving = offer();
+    (moving.expressOrder as { currentSupplierId?: string }).currentSupplierId = "shop";
+    (api.getOrder as jest.Mock).mockResolvedValue(moving);
+    (api.declineExpress as jest.Mock).mockResolvedValue({ expressOrder: { currentSupplierId: "shop_2", repickRequired: false } });
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.press(await screen.findByTestId("express-alert-decline"));
+    expect(useToasts.getState().toasts[0]).toMatchObject({ title: "Declined", body: "It went to the next shop." });
     await view.unmount();
   });
 });
@@ -233,10 +331,11 @@ describe("Send agreed price", () => {
     await view.unmount();
   });
 
-  it("asks for the notes tick when the client wrote notes", async () => {
+  it("shows the client's notes, then asks for the tick that they were read", async () => {
     (api.getOrder as jest.Mock).mockResolvedValue(offer({ status: "discussing", discussion: listedDiscussion(), note: "Staple it" }));
     (api.sendPriceOffer as jest.Mock).mockResolvedValue(undefined);
     const view = await render(<SendPriceSheet />);
+    expect(await screen.findByText(/Staple it/)).toBeTruthy();
     await fireEvent.changeText(await screen.findByLabelText("New printing price (you get)"), "54");
     await fireEvent.press(screen.getByText("Special paper"));
     await fireEvent.press(screen.getByTestId("express-price-send"));
@@ -244,6 +343,43 @@ describe("Send agreed price", () => {
     await fireEvent.press(screen.getByText("I've read the client's notes"));
     await fireEvent.press(screen.getByTestId("express-price-send"));
     expect(api.sendPriceOffer).toHaveBeenCalledWith("ord_x", { printingMinor: 5400, reason: "special_paper", specialInstructionsRead: true });
+    await view.unmount();
+  });
+
+  it("takes Send away at the deadline with nobody touching it, and reads the job again", async () => {
+    const soon = offer({ status: "discussing", discussion: listedDiscussion({ deadlineAt: new Date(Date.now() + 1200).toISOString() }) });
+    (api.getOrder as jest.Mock).mockResolvedValue(soon);
+    const view = await render(<SendPriceSheet />);
+    expect(await screen.findByTestId("express-price-send")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("express-price-send")).toBeNull(), { timeout: 3000 });
+    expect(screen.getByText("The five minutes are up.")).toBeTruthy();
+    await waitFor(() => expect((api.getOrder as jest.Mock).mock.calls.length).toBeGreaterThan(1));
+    await view.unmount();
+  });
+
+  it("offers no Send while the deadline cannot be read", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(offer({ status: "discussing", discussion: listedDiscussion({ deadlineAt: null }) }));
+    const view = await render(<SendPriceSheet />);
+    expect(await screen.findByTestId("express-price-closed")).toBeTruthy();
+    expect(screen.queryByTestId("express-price-send")).toBeNull();
+    await view.unmount();
+  });
+
+  it("names a money refusal and a discount that needs a new quote, instead of blaming the connection", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(discussing());
+    (api.sendPriceOffer as jest.Mock)
+      .mockRejectedValueOnce(new api.ApiError(400, { error: "invalid_money" }))
+      .mockRejectedValueOnce(new api.ApiError(409, { error: "express_extra_discount_requote_required" }));
+    const view = await render(<SendPriceSheet />);
+    await fireEvent.changeText(await screen.findByLabelText("New printing price (you get)"), "54");
+    await fireEvent.press(screen.getByText("Other"));
+    await fireEvent.press(screen.getByTestId("express-price-send"));
+    expect(await screen.findByText("Enter the price in pesos and centavos, like 54.00.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("express-price-send"));
+    expect(
+      await screen.findByText("The client's discount would not cover this price. Ask them to send the order again, or decline."),
+    ).toBeTruthy();
+    expect(screen.queryByText(/connection/)).toBeNull();
     await view.unmount();
   });
 

@@ -7,10 +7,12 @@ import { ClientChatConversation } from "@/components/ClientChatConversation";
 import { ExpressChatConversation } from "@/components/ExpressChatConversation";
 import { PersonCircle } from "@/components/PersonCircle";
 import { useJob } from "@/hooks/useJob";
+import { useUploadedNames } from "@/hooks/useUploadedNames";
 import { usePriceDiscussion } from "@/hooks/usePriceDiscussion";
 import { useThemeColors } from "@/hooks/useTheme";
 import { expressAlertSummary } from "@/lib/expressAlert";
-import { isExpressDocumentOrder } from "@/lib/expressOrder";
+import { expressView, isExpressDocumentOrder } from "@/lib/expressOrder";
+import { priceDiscussionOf, unitCountLine } from "@/lib/priceDiscussion";
 import { orderReference } from "@/lib/orderReference";
 import { chatStatusLabel } from "@/lib/shopInbox";
 import { useSession } from "@/store/session";
@@ -24,7 +26,9 @@ import { useViewing } from "@/store/toasts";
  * An Express job's chat is the shop's shared thread (report 2F969819 screen
  * S6): the client and the order in the header, the status beside them, and
  * every teammate's name on their replies. A regular job keeps its own
- * conversation screen.
+ * conversation screen. While a price is being discussed, or after no deal,
+ * the header is report 14BC3220's (P1-R2): "Client · Express order" over the
+ * file and its page count.
  */
 export default function ClientChatScreen() {
   const { id, client } = useLocalSearchParams<{ id: string; client?: string }>();
@@ -36,6 +40,10 @@ export default function ClientChatScreen() {
   // its read is refused, but this shop may still read the chat and the result.
   const { discussion } = usePriceDiscussion(id, !job && !loading);
   const shopName = useSession((s) => s.user?.supplierName?.trim() || "your shop");
+  const fileIds = (job ? (expressView(job)?.prints ?? []) : [])
+    .map((print) => print.fileId)
+    .filter((fileId): fileId is string => Boolean(fileId));
+  const names = useUploadedNames(fileIds);
 
   // A message about this job is already on screen; it must not toast over it.
   useFocusEffect(
@@ -76,6 +84,33 @@ export default function ClientChatScreen() {
     const specs = job ? expressAlertSummary(job).specs : null;
     const status = job ? chatStatusLabel(job.state) : null;
     const ready = status === "Ready";
+    const held = priceDiscussionOf(job) ?? discussion;
+    const priceMode = held != null && held.status !== "agreed";
+    if (priceMode) {
+      const file = job ? expressAlertSummary(job, names).title : null;
+      const subtitle = [file, unitCountLine(held.product)].filter(Boolean).join(" · ") || `Order ${number}`;
+      return (
+        <>
+          <Stack.Screen
+            options={{
+              ...escape,
+              headerTitle: () => (
+                <View className="min-w-0" style={{ maxWidth: Math.max(160, width - TITLE_RESERVE) }} testID="express-chat-header">
+                  <Text className="text-h3 font-bold text-text-primary" numberOfLines={1}>
+                    {`${name} · Express order`}
+                  </Text>
+                  <Text className="text-body text-text-secondary" numberOfLines={1} testID="express-chat-subtitle">
+                    {subtitle}
+                  </Text>
+                </View>
+              ),
+              headerRight: () => null,
+            }}
+          />
+          <ExpressChatConversation orderId={id} shopName={shopName} onOpenJob={openJob} />
+        </>
+      );
+    }
     return (
       <>
         <Stack.Screen

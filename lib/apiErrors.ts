@@ -825,7 +825,7 @@ export function priceDiscussionError(error: unknown, action: "start" | "send"): 
     case "express_price_offer_used":
       return "You already sent a price on this job.";
     case "shop_acceptance_expired":
-      return "Time's up. It went to the next shop.";
+      return "Time's up. The minute to answer has ended.";
     case "express_price_discussion_expired":
     case "express_price_discussion_closed":
       return "The 5 minutes are over. The price can't change now.";
@@ -844,8 +844,24 @@ export function priceDiscussionError(error: unknown, action: "start" | "send"): 
     case "special_instructions_acknowledgement_required":
       return "Read the client's notes on the job first.";
     case "invalid_express_price_offer":
+    case "invalid_request":
       return "Check the price, the reason and the note.";
+    case "invalid_money":
+      return "Enter the price in pesos and centavos, like 54.00.";
+    case "express_extra_discount_requote_required":
+      return "The client's discount would not cover this price. Ask them to send the order again, or decline.";
+    case "express_price_offer_not_current":
+    case "express_price_discussion_active":
+      return "This chat changed just now. Check it and try again.";
+    case "express_price_choice_expired":
+      return "The client's time to choose is over. GRIDGO has moved the job on.";
     default:
+      // GRIDGO answered with something this app does not name: not a connection problem.
+      if (error instanceof ApiError) {
+        return action === "start"
+          ? "GRIDGO could not start the price chat. Accept or decline the job."
+          : "GRIDGO could not take this price. Check the chat and try again.";
+      }
       return action === "start"
         ? "Could not start the price chat. Check your connection and try again."
         : "Could not send the price. Check your connection and try again.";

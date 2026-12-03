@@ -57,19 +57,21 @@ beforeEach(() => {
   useToasts.getState().clear();
 });
 
-it("shows the person, the shop, the 60-second clock, the job and what the printing pays", async () => {
+it("shows the clock, what the printing pays, the pages and the file (report 14BC3220, P1-R1)", async () => {
   (api.getOrder as jest.Mock).mockResolvedValue(offer());
   const view = await render(<ExpressOfferScreen />);
-  expect(await screen.findByText("Sample-Quotation.pdf")).toBeTruthy();
-  expect(screen.getByText("D", { includeHiddenElements: true })).toBeTruthy();
-  expect(screen.getByText("Sample Print Hub")).toBeTruthy();
+  expect(await screen.findByLabelText("Sample-Quotation.pdf")).toBeTruthy();
   expect(screen.getByText("New Express order")).toBeTruthy();
+  expect(screen.getByTestId("express-alert-back")).toBeTruthy();
+  expect(screen.getByText("Answer within")).toBeTruthy();
   expect(screen.getByTestId("express-alert-clock").props.children).toMatch(/^0:(3[01])$/);
-  expect(screen.getByText("CLIENT · PICK UP")).toBeTruthy();
+  expect(screen.getByText("Next shop at 0:00")).toBeTruthy();
+  expect(screen.getByText("You earn")).toBeTruthy();
+  expect(screen.getByText("₱108.00")).toBeTruthy();
+  expect(screen.getByTestId("express-alert-pages")).toHaveTextContent(/^Pages\d+Client picks up here$/);
+  expect(screen.getByText("TO PRINT")).toBeTruthy();
   expect(screen.getByText("12 pages · A4 · B&W · 3 copies")).toBeTruthy();
-  expect(screen.getByText("Printing (you get)")).toBeTruthy();
-  expect(screen.getByText("₱108")).toBeTruthy();
-  expect(screen.getByText("Accept · ₱108")).toBeTruthy();
+  expect(screen.getByText("Accept · ₱108.00")).toBeTruthy();
   // An Owner on an accept-first offer also gets Discuss price (report 14BC3220).
   expect(screen.getByTestId("express-alert-discuss")).toBeTruthy();
   // The client's total never reaches the shop's screen.
@@ -82,9 +84,9 @@ it("staff accept for the shop without seeing its money", async () => {
   (api.getOrder as jest.Mock).mockResolvedValue(offer());
   const view = await render(<ExpressOfferScreen />);
   expect(await screen.findByText("Accept")).toBeTruthy();
-  expect(screen.getByText("J", { includeHiddenElements: true })).toBeTruthy();
-  expect(screen.queryByText("Printing (you get)")).toBeNull();
-  expect(screen.queryByText("₱108")).toBeNull();
+  expect(screen.queryByText("You earn")).toBeNull();
+  expect(screen.queryByText(/₱/)).toBeNull();
+  expect(screen.getByTestId("express-alert-pages")).toBeTruthy();
   await view.unmount();
 });
 

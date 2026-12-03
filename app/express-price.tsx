@@ -1,24 +1,29 @@
-import { useState } from "react";
-import { Text, View } from "react-native";
+import { useEffect, useState } from "react";
+import { ScrollView, Text, View, useWindowDimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router, useLocalSearchParams } from "expo-router";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
 import { MoneyField } from "@/components/controls/MoneyField";
 import { TextField } from "@/components/controls/TextField";
+import { CountdownPill } from "@/components/express/CountdownPill";
 import { Pressable } from "@/components/Pressable";
-import { SheetSurface } from "@/components/SheetSurface";
+import { SheetSurface, sheetListMaxHeight } from "@/components/SheetSurface";
+import { SpecialInstructionsPanel } from "@/components/SpecialInstructionsPanel";
 import { useJob } from "@/hooks/useJob";
+import { useServerNow } from "@/hooks/useNow";
 import * as api from "@/lib/api";
 import { priceDiscussionError } from "@/lib/apiErrors";
 import { formatPhp, moneyInputValue } from "@/lib/money";
-import { hasSpecialInstructions } from "@/lib/orderChanges";
+import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
 import {
   PRICE_NOTE_MAX,
   PRICE_REASONS,
   SEND_PRICE_NOTE,
   canSendPrice,
   clampNote,
+  isDiscussing,
   listedSummary,
   priceChangeLine,
   priceDiscussionOf,
@@ -33,17 +38,34 @@ import { isShopStaff, useSession } from "@/store/session";
  * price the shop gets, live "₱4.50 per page · +₱18.00 from your listed price",
  * why (the client sees it), and an optional short note. The price only goes
  * up and has no ceiling; one card per job, so it closes once sent.
+ *
+ * The countdown stays in view above the sheet, and the sheet keeps time on
+ * GRIDGO's clock: at the deadline Send goes away and the job is read again,
+ * even if nobody touches the form. The client's notes, when the job has any,
+ * are shown in full before the tick that says they were read.
  */
 export default function SendPriceSheet() {
   const params = useLocalSearchParams<{ orderId?: string }>();
   const orderId = typeof params.orderId === "string" ? params.orderId : "";
-  const { job } = useJob(orderId || undefined);
+  const { job, reload } = useJob(orderId || undefined);
+  const { height } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
   const staff = isShopStaff(useSession((s) => s.user));
   const discussion = priceDiscussionOf(job);
   const listed = discussion?.listedPrintingMinor ?? null;
   const product = discussion?.product ?? null;
-  const open = canSendPrice(discussion, { staff });
+  const talking = isDiscussing(discussion);
+  const now = useServerNow(talking ? 1000 : null);
+  const open = canSendPrice(discussion, { staff, now });
   const needsTick = job ? hasSpecialInstructions(job) : false;
+  const notes = job && needsTick ? itemInstructions(job) : [];
+
+  // Out of time, or a deadline that cannot be read: GRIDGO says what happens next.
+  const deadline = Date.parse(discussion?.deadlineAt ?? "");
+  const lapsed = talking && (Number.isNaN(deadline) || deadline <= now.getTime());
+  useEffect(() => {
+    if (lapsed) void reload();
+  }, [lapsed, reload]);
 
   const [price, setPrice] = useState("");
   const [reason, setReason] = useState<PriceReason | null>(null);
@@ -76,6 +98,8 @@ export default function SendPriceSheet() {
       router.back();
     } catch (e) {
       setError(priceDiscussionError(e, "send"));
+      // The refusal may be stale state (time up, a card already sent): read again.
+      void reload();
     } finally {
       setBusy(false);
     }
@@ -90,7 +114,21 @@ export default function SendPriceSheet() {
   return (
     <SheetSurface
       title="Send agreed price"
+      titleSize="large"
       body={listed != null ? listedSummary(listed, product) : undefined}
+      peek={
+        talking && discussion?.deadlineAt ? (
+          <View className="flex-row items-center justify-between gap-3" testID="express-price-peek">
+            <Text className="text-body-lg text-white">Discussing price</Text>
+            <CountdownPill
+              deadlineAt={discussion.deadlineAt}
+              purpose="left to agree a price"
+              onExpire={() => void reload()}
+              testID="express-price-clock"
+            />
+          </View>
+        ) : null
+      }
       footer={
         <>
           {open ? (
@@ -100,11 +138,15 @@ export default function SendPriceSheet() {
               accessibilityRole="button"
               accessibilityLabel={sendLabel}
               accessibilityState={{ disabled: busy }}
-              className={busy ? "gg-btn gg-disabled h-14 bg-accent" : "gg-btn h-14 bg-accent"}
+              className={
+                busy
+                  ? "gg-disabled min-h-14 flex-row items-center justify-center rounded-card bg-accent px-4"
+                  : "min-h-14 flex-row items-center justify-center rounded-card bg-accent px-4"
+              }
               style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
               testID="express-price-send"
             >
-              <Text className="text-body-lg font-bold text-accent-on">{sendLabel}</Text>
+              <Text className="text-h3 font-bold text-accent-on">{sendLabel}</Text>
             </Pressable>
           ) : null}
           <Pressable
@@ -114,15 +156,26 @@ export default function SendPriceSheet() {
             style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
             testID="express-price-back"
           >
-            <Text className="text-body-lg font-medium text-text-primary underline">Back</Text>
+            <Text className="text-body-lg font-bold text-text-primary underline">Back</Text>
           </Pressable>
         </>
       }
     >
       <KeyboardAvoidingView behavior="padding">
+        {/* Held below the screen, so Send and Back stay reachable with the notes and the keys up. */}
+        <ScrollView
+          style={{ maxHeight: sheetListMaxHeight(height, insets) }}
+          keyboardShouldPersistTaps="handled"
+          keyboardDismissMode="interactive"
+          showsVerticalScrollIndicator={false}
+        >
         {job && !open ? (
           <Text className="text-body text-text-secondary" testID="express-price-closed">
-            {discussion?.offer ? "You already sent a price on this job." : "The price can't change now."}
+            {discussion?.offer
+              ? "You already sent a price on this job."
+              : lapsed
+                ? "The five minutes are up."
+                : "The price can't change now."}
           </Text>
         ) : (
           <View className="gap-4">
@@ -135,6 +188,7 @@ export default function SendPriceSheet() {
                   setError(null);
                 }}
                 accessibilityLabel="New printing price (you get)"
+                size="large"
                 placeholder={listed != null ? moneyInputValue(listed) : "0.00"}
               />
               {draft?.minor != null && !priceError && listed != null ? (
@@ -191,7 +245,8 @@ export default function SendPriceSheet() {
             </View>
 
             {needsTick ? (
-              <View className="gap-1">
+              <View className="gap-2">
+                <SpecialInstructionsPanel notes={notes} readAt={null} offer={false} />
                 <CheckboxRow checked={read} onChange={setRead} label="I've read the client's notes" />
                 {showErrors && !read ? (
                   <Text className="text-body text-error" accessibilityRole="alert">
@@ -202,7 +257,7 @@ export default function SendPriceSheet() {
             ) : null}
 
             <View className="rounded-card bg-surface-variant p-4">
-              <Text className="text-body-lg text-text-secondary">{SEND_PRICE_NOTE}</Text>
+              <Text className="text-body text-text-secondary">{SEND_PRICE_NOTE}</Text>
             </View>
 
             {error ? (
@@ -212,6 +267,7 @@ export default function SendPriceSheet() {
             ) : null}
           </View>
         )}
+        </ScrollView>
       </KeyboardAvoidingView>
     </SheetSurface>
   );
