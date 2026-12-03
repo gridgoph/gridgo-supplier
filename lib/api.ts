@@ -17,6 +17,7 @@ import {
   type ReportReason,
 } from "@/lib/clientChat";
 import { shopExtrasOf, type ShopExtraInput, type ShopExtras } from "@/lib/expressExtras";
+import { parsePriceDiscussion, type PriceDiscussion, type PriceReason } from "@/lib/priceDiscussion";
 import { parseShopInbox, type ShopInbox, type ShopInboxFilter } from "@/lib/shopInbox";
 import { parseRiderApproach, type RiderApproach } from "@/lib/riderApproach";
 import { pushTokenProvider, type DevicePlatform, type PushTokenProvider } from "@/lib/push";
@@ -622,7 +623,8 @@ export type ShopAcceptance = {
    * plain seconds, 60, with no working minutes. Absent everywhere else.
    */
   windowSeconds?: number;
-  status: "pending" | "accepted" | ShopFailureKind;
+  /** `discussing` while an Express price discussion holds the clock (`lib/priceDiscussion.ts`). */
+  status: "pending" | "accepted" | "discussing" | ShopFailureKind;
   acceptedAt?: string | null;
 };
 
@@ -2018,6 +2020,41 @@ export async function acceptExpress(orderId: string, specialInstructionsRead: bo
     method: "POST",
     body: JSON.stringify(specialInstructionsRead ? { specialInstructionsRead: true } : {}),
   });
+}
+
+/**
+ * Discuss price on a new accept-first Express offer (gridgo-api
+ * `docs/EXPRESS_API.md`, "Price discussion"; `lib/priceDiscussion.ts`). GRIDGO
+ * pauses the minute, opens five minutes for both sides and writes the opening
+ * line in the Express chat.
+ */
+export async function startPriceDiscussion(orderId: string): Promise<void> {
+  await request(`/orders/${encodeURIComponent(orderId)}/express/price-discussion`, { method: "POST", body: "{}" });
+}
+
+/**
+ * The one agreed-price card. `printingMinor` is the new printing price (what
+ * the shop gets) and must be higher than the listed one.
+ */
+export async function sendPriceOffer(
+  orderId: string,
+  offer: { printingMinor: number; reason: PriceReason; note?: string; specialInstructionsRead?: boolean },
+): Promise<void> {
+  await request(`/orders/${encodeURIComponent(orderId)}/express/price-offer`, {
+    method: "POST",
+    body: JSON.stringify(offer),
+  });
+}
+
+/**
+ * The discussion on its own. The shop that started it can still read the
+ * result here after the job has moved to another shop.
+ */
+export async function getPriceDiscussion(orderId: string): Promise<PriceDiscussion | null> {
+  const result = await request<{ priceDiscussion?: unknown }>(
+    `/orders/${encodeURIComponent(orderId)}/express/price-discussion`,
+  );
+  return parsePriceDiscussion(result.priceDiscussion);
 }
 
 /** Pass an Express order on; GRIDGO moves it to the next nearest Express shop. */

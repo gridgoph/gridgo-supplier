@@ -815,6 +815,44 @@ export function approvalProofError(error: unknown): string {
 }
 
 /** A refusal of the shop's chat extras (`lib/expressExtras.ts`), as a sentence. */
+/**
+ * Discuss price and the agreed-price card (`lib/priceDiscussion.ts`). GRIDGO's
+ * own sentence is used only for an unpayable total, where it names the limit.
+ */
+export function priceDiscussionError(error: unknown, action: "start" | "send"): string {
+  switch (apiErrorCode(error)) {
+    case "express_price_discussion_used":
+      return "You already discussed the price on this job.";
+    case "express_price_offer_used":
+      return "You already sent a price on this job.";
+    case "shop_acceptance_expired":
+      return "Time's up. It went to the next shop.";
+    case "express_price_discussion_expired":
+    case "express_price_discussion_closed":
+      return "The 5 minutes are over. The price can't change now.";
+    case "express_price_discussion_unavailable":
+      return "This job can't take a different price. Accept or decline it.";
+    case "express_price_must_increase":
+      return "Make the new price higher than your listed price.";
+    case "express_price_unpayable": {
+      const body = error instanceof ApiError && error.body && typeof error.body === "object" ? (error.body as { message?: unknown }) : null;
+      return typeof body?.message === "string" && body.message.trim()
+        ? body.message.trim()
+        : "The client can't pay this total right now. Try a lower price.";
+    }
+    case "express_price_payment_started":
+      return "The client has started paying. The price can't change now.";
+    case "special_instructions_acknowledgement_required":
+      return "Read the client's notes on the job first.";
+    case "invalid_express_price_offer":
+      return "Check the price, the reason and the note.";
+    default:
+      return action === "start"
+        ? "Could not start the price chat. Check your connection and try again."
+        : "Could not send the price. Check your connection and try again.";
+  }
+}
+
 export function expressExtrasError(error: unknown): string {
   switch (apiErrorCode(error)) {
     case "express_extras_stale":

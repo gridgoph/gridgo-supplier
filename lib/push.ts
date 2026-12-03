@@ -54,6 +54,7 @@ import { Platform } from "react-native";
 import { CHAT_LIST_ROUTE, isChatThreadId } from "@/lib/chatThreads";
 import { EXPRESS_OFFER_TYPE, expressAlertPath } from "@/lib/expressAlert";
 import { PERFORMANCE_ALERT, PERFORMANCE_ROUTE } from "@/lib/performance";
+import { isPriceDiscussionNotice } from "@/lib/priceDiscussion";
 import { SHOP_HOURS_NOTICE, SHOP_HOURS_ROUTE } from "@/lib/shopHours";
 import { PLAY_OPTIN_PUSH_TYPE, PLAY_OPTIN_ROUTE } from "@/lib/playOptIn";
 
@@ -304,6 +305,9 @@ export function pushTargetRoute(data: PushData, threadId: string | null = null):
   // A new Express offer opens its alert: the clock, the job, Accept and
   // Decline (gridgo-supplier#304). An offer already answered or gone says so there.
   if (data.type === EXPRESS_OFFER_TYPE) return expressAlertPath(data.orderId);
+  // How an Express price discussion ended (report 14BC3220): the same screen
+  // says "Client agreed" or "No deal", even once the job is another shop's.
+  if (isPriceDiscussionNotice(data.type)) return expressAlertPath(data.orderId);
   return `/job/${data.orderId}`;
 }
 

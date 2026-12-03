@@ -54,6 +54,8 @@ export const colors = {
     actionYellowOn: "#1A1A1A",
     /** Recessive ink on the yellow field - the mark's "GO" and the launch line. */
     actionYellowOnMuted: "#5B5B5B",
+    /** A quiet yellow field: the Express price tip and the "Discussing price" bar. Never a button. */
+    actionYellowSoft: "#FFF6D1",
 
     /** Approved, completed */
     success: "#2E7D32",
@@ -102,6 +104,7 @@ export const colors = {
     actionYellowOn: "#1A1A1A",
     /** Recessive ink on the yellow field - the mark's "GO" and the launch line. */
     actionYellowOnMuted: "#5B5B5B",
+    actionYellowSoft: "#2B2610",
 
     success: "#66BB6A",
     error: "#EF5350",

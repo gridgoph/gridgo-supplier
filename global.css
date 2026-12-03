@@ -61,6 +61,8 @@
   --color-action-yellow: #ffde58;
   --color-action-yellow-on: #1a1a1a;
   --color-action-yellow-on-muted: #5b5b5b;
+  /* A quiet yellow field (the Express price tip and discussion bar). Not a button. */
+  --color-action-yellow-soft: #fff6d1;
 
   /* Semantic state — always paired with an icon and a label */
   --color-success: #2e7d32;
@@ -180,6 +182,7 @@
     --color-accent-on: #000000;
 
     --color-brand: #ffde58;
+    --color-action-yellow-soft: #2b2610;
 
     --color-success: #66bb6a;
     --color-error: #ef5350;

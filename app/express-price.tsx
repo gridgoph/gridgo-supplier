@@ -1,0 +1,218 @@
+import { useState } from "react";
+import { Text, View } from "react-native";
+import { router, useLocalSearchParams } from "expo-router";
+import { KeyboardAvoidingView } from "react-native-keyboard-controller";
+
+import { CheckboxRow } from "@/components/controls/CheckboxRow";
+import { MoneyField } from "@/components/controls/MoneyField";
+import { TextField } from "@/components/controls/TextField";
+import { Pressable } from "@/components/Pressable";
+import { SheetSurface } from "@/components/SheetSurface";
+import { useJob } from "@/hooks/useJob";
+import * as api from "@/lib/api";
+import { priceDiscussionError } from "@/lib/apiErrors";
+import { formatPhp, moneyInputValue } from "@/lib/money";
+import { hasSpecialInstructions } from "@/lib/orderChanges";
+import {
+  PRICE_NOTE_MAX,
+  PRICE_REASONS,
+  SEND_PRICE_NOTE,
+  canSendPrice,
+  clampNote,
+  listedSummary,
+  priceChangeLine,
+  priceDiscussionOf,
+  readPriceDraft,
+  type PriceReason,
+} from "@/lib/priceDiscussion";
+import { isShopStaff, useSession } from "@/store/session";
+
+/**
+ * Send agreed price (report 14BC3220, P1-R3): a bottom panel over the Express
+ * chat, so the five minutes stay in view. The listed price, the new printing
+ * price the shop gets, live "₱4.50 per page · +₱18.00 from your listed price",
+ * why (the client sees it), and an optional short note. The price only goes
+ * up and has no ceiling; one card per job, so it closes once sent.
+ */
+export default function SendPriceSheet() {
+  const params = useLocalSearchParams<{ orderId?: string }>();
+  const orderId = typeof params.orderId === "string" ? params.orderId : "";
+  const { job } = useJob(orderId || undefined);
+  const staff = isShopStaff(useSession((s) => s.user));
+  const discussion = priceDiscussionOf(job);
+  const listed = discussion?.listedPrintingMinor ?? null;
+  const product = discussion?.product ?? null;
+  const open = canSendPrice(discussion, { staff });
+  const needsTick = job ? hasSpecialInstructions(job) : false;
+
+  const [price, setPrice] = useState("");
+  const [reason, setReason] = useState<PriceReason | null>(null);
+  const [note, setNote] = useState("");
+  const [read, setRead] = useState(false);
+  const [showErrors, setShowErrors] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const draft = listed == null ? null : readPriceDraft(price, listed);
+  const priceError = draft?.error ?? null;
+  const ready = open && draft != null && !priceError && reason != null && (!needsTick || read);
+
+  async function send() {
+    if (busy || !job) return;
+    if (!ready || draft?.minor == null || !reason) {
+      setShowErrors(true);
+      return;
+    }
+    setBusy(true);
+    setError(null);
+    const trimmed = note.trim();
+    try {
+      await api.sendPriceOffer(job.id, {
+        printingMinor: draft.minor,
+        reason,
+        ...(trimmed ? { note: trimmed } : {}),
+        ...(needsTick ? { specialInstructionsRead: true } : {}),
+      });
+      router.back();
+    } catch (e) {
+      setError(priceDiscussionError(e, "send"));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const sendLabel = busy
+    ? "Sending…"
+    : draft?.minor != null && !priceError
+      ? `Send to client · ${formatPhp(draft.minor)}`
+      : "Send to client";
+
+  return (
+    <SheetSurface
+      title="Send agreed price"
+      body={listed != null ? listedSummary(listed, product) : undefined}
+      footer={
+        <>
+          {open ? (
+            <Pressable
+              onPress={() => void send()}
+              disabled={busy}
+              accessibilityRole="button"
+              accessibilityLabel={sendLabel}
+              accessibilityState={{ disabled: busy }}
+              className={busy ? "gg-btn gg-disabled h-14 bg-accent" : "gg-btn h-14 bg-accent"}
+              style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+              testID="express-price-send"
+            >
+              <Text className="text-body-lg font-bold text-accent-on">{sendLabel}</Text>
+            </Pressable>
+          ) : null}
+          <Pressable
+            onPress={() => router.back()}
+            accessibilityRole="button"
+            className="gg-touch items-center justify-center"
+            style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
+            testID="express-price-back"
+          >
+            <Text className="text-body-lg font-medium text-text-primary underline">Back</Text>
+          </Pressable>
+        </>
+      }
+    >
+      <KeyboardAvoidingView behavior="padding">
+        {job && !open ? (
+          <Text className="text-body text-text-secondary" testID="express-price-closed">
+            {discussion?.offer ? "You already sent a price on this job." : "The price can't change now."}
+          </Text>
+        ) : (
+          <View className="gap-4">
+            <View className="gap-2">
+              <Text className="text-body font-bold text-text-primary">New printing price (you get)</Text>
+              <MoneyField
+                value={price}
+                onChange={(value) => {
+                  setPrice(value);
+                  setError(null);
+                }}
+                accessibilityLabel="New printing price (you get)"
+                placeholder={listed != null ? moneyInputValue(listed) : "0.00"}
+              />
+              {draft?.minor != null && !priceError && listed != null ? (
+                <Text className="text-body font-medium text-success" accessibilityLiveRegion="polite" testID="express-price-change">
+                  {priceChangeLine(draft.minor, listed, product)}
+                </Text>
+              ) : priceError && (showErrors || price.trim()) ? (
+                <Text className="text-body text-error" accessibilityRole="alert" testID="express-price-error">
+                  {priceError}
+                </Text>
+              ) : null}
+            </View>
+
+            <View className="gap-2">
+              <Text className="text-body font-bold text-text-primary">Why? (the client sees this)</Text>
+              <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup">
+                {PRICE_REASONS.map((option) => {
+                  const selected = option.value === reason;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() => setReason(option.value)}
+                      accessibilityRole="radio"
+                      accessibilityState={{ selected, checked: selected }}
+                      className={
+                        selected
+                          ? "gg-touch justify-center rounded-pill bg-accent px-4"
+                          : "gg-touch justify-center rounded-pill border border-outline px-4"
+                      }
+                      testID={`express-price-reason-${option.value}`}
+                    >
+                      <Text className={selected ? "text-body-lg font-bold text-accent-on" : "text-body-lg text-text-primary"}>
+                        {option.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+              {showErrors && !reason ? (
+                <Text className="text-body text-error" accessibilityRole="alert">
+                  Pick why the price is higher.
+                </Text>
+              ) : null}
+            </View>
+
+            <View className="gap-2">
+              <Text className="text-body text-text-secondary">{`Short note (optional, ${PRICE_NOTE_MAX} characters)`}</Text>
+              <TextField
+                value={note}
+                onChange={(text) => setNote(clampNote(text))}
+                placeholder="e.g. 8 pages are full-page photos"
+                accessibilityLabel="Short note for the client"
+              />
+            </View>
+
+            {needsTick ? (
+              <View className="gap-1">
+                <CheckboxRow checked={read} onChange={setRead} label="I've read the client's notes" />
+                {showErrors && !read ? (
+                  <Text className="text-body text-error" accessibilityRole="alert">
+                    Tick that you read the notes to send.
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
+
+            <View className="rounded-card bg-surface-variant p-4">
+              <Text className="text-body-lg text-text-secondary">{SEND_PRICE_NOTE}</Text>
+            </View>
+
+            {error ? (
+              <Text className="text-body text-error" accessibilityRole="alert">
+                {error}
+              </Text>
+            ) : null}
+          </View>
+        )}
+      </KeyboardAvoidingView>
+    </SheetSurface>
+  );
+}

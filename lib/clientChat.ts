@@ -23,6 +23,8 @@
   so the job screen reads it from the shop's own unread notices.
 */
 
+import { parsePriceDiscussion, parsePriceOffer, type PriceDiscussion, type PriceOffer } from "@/lib/priceDiscussion";
+
 export type ClientChatStatus = "open" | "read_only" | "unavailable";
 
 export type ClientChatSummary = {
@@ -47,9 +49,14 @@ export type ClientChatThread = ClientChatSummary & {
   quickReplies: QuickReply[];
   /** Express: who else is writing, client or teammate. Never this person. */
   typing: ChatTyping[];
+  /** Express: the price discussion and its clock (`lib/priceDiscussion.ts`); null when there is none. */
+  priceDiscussion?: PriceDiscussion | null;
 };
 
 export type ClientChatSender = "Client" | "Print shop" | "GRIDGO";
+
+export type ChatSystemEvent = "accepted" | "ready" | "price_discussion_started" | "price_offer";
+const SYSTEM_EVENTS: readonly ChatSystemEvent[] = ["accepted", "ready", "price_discussion_started", "price_offer"];
 
 export type ClientChatAttachment = {
   fileId: string;
@@ -67,8 +74,13 @@ export type ClientChatMessage = {
    * did the thing a system line says. Null for the client and for GRIDGO.
    */
   senderFirstName: string | null;
-  /** Express: a line GRIDGO wrote when someone accepted or marked it ready. */
-  systemEvent: "accepted" | "ready" | null;
+  /**
+   * Express: a line GRIDGO wrote when someone accepted or marked it ready,
+   * started a price discussion, or sent the agreed-price card.
+   */
+  systemEvent: ChatSystemEvent | null;
+  /** Express: the agreed-price card this line carries (`lib/priceDiscussion.ts`). */
+  priceOffer?: PriceOffer | null;
   /** Express: files GRIDGO withheld because they carried a number or a payment code. */
   hiddenAttachments: number;
   /** As GRIDGO masked it. Empty when an attachment is the whole message. */
@@ -115,8 +127,10 @@ export function clientChatOf(order: { clientShopChat?: unknown } | null | undefi
 export function parseClientChatThread(raw: unknown): ClientChatThread | null {
   const summary = clientChatOf({ clientShopChat: raw });
   if (!summary) return null;
-  const { unread, warning, quickReplies, typing } = raw as Record<string, unknown>;
+  const { unread, warning, quickReplies, typing, priceDiscussion } = raw as Record<string, unknown>;
+  const discussion = parsePriceDiscussion(priceDiscussion);
   return {
+    ...(discussion ? { priceDiscussion: discussion } : {}),
     ...summary,
     unread: typeof unread === "number" && Number.isFinite(unread) && unread > 0 ? Math.floor(unread) : 0,
     warned: typeof warning === "string" && warning.length > 0,
@@ -166,7 +180,8 @@ export function parseClientChatMessage(raw: unknown): ClientChatMessage | null {
     id: row.id,
     senderLabel: label,
     senderFirstName: firstName,
-    systemEvent: row.systemEvent === "accepted" || row.systemEvent === "ready" ? row.systemEvent : null,
+    systemEvent: SYSTEM_EVENTS.find((event) => event === row.systemEvent) ?? null,
+    priceOffer: row.systemEvent === "price_offer" ? parsePriceOffer(row.priceOffer) : null,
     hiddenAttachments: hidden,
     body: typeof row.body === "string" ? row.body : "",
     mine: row.mine === true,

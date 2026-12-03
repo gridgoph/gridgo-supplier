@@ -70,7 +70,8 @@ it("shows the person, the shop, the 60-second clock, the job and what the printi
   expect(screen.getByText("Printing (you get)")).toBeTruthy();
   expect(screen.getByText("₱108")).toBeTruthy();
   expect(screen.getByText("Accept · ₱108")).toBeTruthy();
-  expect(screen.getByText("Dawaton")).toBeTruthy();
+  // An Owner on an accept-first offer also gets Discuss price (report 14BC3220).
+  expect(screen.getByTestId("express-alert-discuss")).toBeTruthy();
   // The client's total never reaches the shop's screen.
   expect(screen.queryByText(api.formatPhp(13350))).toBeNull();
   await view.unmount();

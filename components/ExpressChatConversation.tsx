@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect, type Href } from "expo-router";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import {
@@ -11,11 +11,13 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { Lock, Send, ShieldCheck } from "lucide-react-native";
+import { Lock, Send, ShieldCheck, Tag } from "lucide-react-native";
 
 import { ChatDocument } from "@/components/ChatDocument";
 import { ChatPhoto } from "@/components/ChatPhoto";
 import { EmptyState } from "@/components/EmptyState";
+import { PriceDiscussionBar } from "@/components/express/PriceDiscussionBar";
+import { PriceOfferCard } from "@/components/express/PriceOfferCard";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { PersonCircle } from "@/components/PersonCircle";
 import { Pressable } from "@/components/Pressable";
@@ -46,9 +48,10 @@ import {
   type ClientChatThread,
 } from "@/lib/clientChat";
 import { chatTimeLabel, typingLine, TYPING_RENEW_MS } from "@/lib/expressChat";
+import { canSendPrice, discussionOpeningLine, type PriceDiscussion } from "@/lib/priceDiscussion";
 import { firstNameOf } from "@/lib/shopInbox";
 import { useAlertsStore } from "@/store/alerts";
-import { useSession } from "@/store/session";
+import { isShopStaff, useSession } from "@/store/session";
 import { askPick } from "@/store/sheets";
 
 const MAX_PAGES = 20;
@@ -64,6 +67,10 @@ const MAX_PAGES = 20;
  * GRIDGO hides numbers, payment codes and (before a home printer accepts)
  * addresses before anyone reads them; this screen draws each as a "number
  * hidden" chip. A long press on the client's message reports it.
+ *
+ * While the price is being discussed (report 14BC3220, P1-R2) a yellow bar
+ * holds the listed price and the five minutes, and "Send agreed price" sits
+ * above the composer until the one card is sent (`lib/priceDiscussion.ts`).
  */
 export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orderId: string; shopName: string; onOpenJob: () => void }) {
   const colors = useThemeColors();
@@ -76,6 +83,7 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
   const typingSentAt = useRef(0);
   const user = useSession((s) => s.user);
   const me = firstNameOf(user?.worker?.name ?? user?.name) ?? "you";
+  const staff = isShopStaff(user);
   const { team } = useShopTeam();
   const [chat, setChat] = useState<ClientChatThread | null>(null);
   const [messages, setMessages] = useState<ClientChatMessage[]>([]);
@@ -255,6 +263,8 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
   const circles = [...new Set(teamNames.length ? teamNames : [me])].slice(0, 5);
   const typing = typingLine(chat?.typing ?? []);
   const canSend = open && !sending && Boolean(draft.trim());
+  const discussion = chat?.priceDiscussion ?? null;
+  const sendPrice = open && canSendPrice(discussion, { staff });
 
   if (unavailable) {
     return (
@@ -269,6 +279,7 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
   return (
     <Screen edges={["bottom"]}>
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={headerHeight} style={{ flex: 1 }}>
+        {discussion ? <PriceDiscussionBar discussion={discussion} staff={staff} onExpire={() => void load()} /> : null}
         <View className="flex-1 gap-3 pb-3 pt-3">
           <View
             className="mx-4 flex-row items-center gap-3 rounded-card border border-outline bg-surface-variant px-3 py-2"
@@ -328,6 +339,8 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
                     key={message.id}
                     message={message}
                     me={me}
+                    shopName={shopName}
+                    discussion={discussion}
                     reported={reported.has(message.id)}
                     onLongPress={() => void report(message)}
                   />
@@ -350,6 +363,21 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
 
           {open ? (
             <>
+              {sendPrice ? (
+                <View className="px-4">
+                  <Pressable
+                    onPress={() => router.push({ pathname: "/express-price", params: { orderId } } as unknown as Href)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Send agreed price"
+                    className="gg-btn-primary h-14 border-2 border-accent"
+                    style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+                    testID="express-chat-send-price"
+                  >
+                    <Tag size={20} color={colors.actionYellowOn} strokeWidth={2} aria-hidden />
+                    <Text className="text-body-lg font-bold text-action-yellow-on">Send agreed price</Text>
+                  </Pressable>
+                </View>
+              ) : null}
               {chat.quickReplies.length ? (
                 <ScrollView
                   horizontal
@@ -420,23 +448,42 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
 function ChatLine({
   message,
   me,
+  shopName,
+  discussion,
   reported,
   onLongPress,
 }: {
   message: ClientChatMessage;
   me: string;
+  shopName: string;
+  discussion: PriceDiscussion | null;
   reported: boolean;
   onLongPress: () => void;
 }) {
   const colors = useThemeColors();
   const time = chatTimeLabel(message.createdAt);
 
+  if (message.systemEvent === "price_offer") {
+    const offer = message.priceOffer ?? (discussion?.offer?.id === message.id ? discussion.offer : null);
+    if (offer) {
+      return (
+        <PriceOfferCard
+          offer={offer}
+          product={discussion?.product ?? null}
+          shopName={shopName}
+          status={discussion?.offer?.id === offer.id ? discussion.status : null}
+        />
+      );
+    }
+  }
+
   if (message.systemEvent) {
+    const text = message.systemEvent === "price_discussion_started" ? discussionOpeningLine(shopName) : message.body;
     return (
       <View className="items-center" testID="express-chat-system">
         <View className="rounded-pill bg-surface-variant px-3 py-1">
           <Text className="text-caption text-text-secondary">
-            {message.body} · {time}
+            {text} · {time}
           </Text>
         </View>
       </View>
