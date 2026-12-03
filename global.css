@@ -81,6 +81,9 @@
 
   /* Scrim behind sheets and modals */
   --color-scrim: rgb(0 0 0 / 0.4);
+  /* The web build's own scrim behind a sheet that keeps a cue above it (report
+     14BC3220 P1-R3): dark enough for white text on it. */
+  --color-scrim-strong: rgb(0 0 0 / 0.56);
 
   /* The tour's dim and the edge of its cut-out (components/TourOverlay.tsx) */
   --color-tour-scrim: rgb(0 0 0 / 0.55);
@@ -127,6 +130,7 @@
 
   --radius-*: initial;
 
+  --radius-xs: 4px;
   --radius-sm: 8px;
   --radius-md: 12px;
   --radius-lg: 16px;
@@ -193,6 +197,7 @@
     --color-overlay-pressed: rgb(255 255 255 / 0.08);
 
     --color-scrim: rgb(0 0 0 / 0.6);
+    --color-scrim-strong: rgb(0 0 0 / 0.72);
     --color-tour-scrim: rgb(0 0 0 / 0.72);
     --color-tour-ring: #f0f0f0;
     --color-paper: #ffffff;

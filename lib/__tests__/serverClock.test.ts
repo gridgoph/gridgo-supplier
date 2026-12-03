@@ -1,9 +1,20 @@
-import { noteServerDate, resetServerClock, serverClockOffsetMs, serverNow } from "@/lib/serverClock";
+import { noteServerDate, resetServerClock, serverClockKnown, serverClockOffsetMs, serverNow } from "@/lib/serverClock";
 
 afterEach(() => resetServerClock());
 
 describe("GRIDGO's clock", () => {
   const sentAt = Date.parse("2026-12-03T00:00:00.000Z");
+
+  it("is unknown until an answer's Date header is read — a browser never reads one", () => {
+    resetServerClock(0, false);
+    expect(serverClockKnown()).toBe(false);
+    noteServerDate(null, sentAt, sentAt + 200);
+    expect(serverClockKnown()).toBe(false);
+    noteServerDate(new Date(sentAt).toUTCString(), sentAt, sentAt + 5_000);
+    expect(serverClockKnown()).toBe(false);
+    noteServerDate(new Date(sentAt).toUTCString(), sentAt, sentAt + 300);
+    expect(serverClockKnown()).toBe(true);
+  });
 
   it("reads a phone running a minute fast from the answer's Date header", () => {
     // The phone says 00:01:00; GRIDGO's answer says 00:00:00.

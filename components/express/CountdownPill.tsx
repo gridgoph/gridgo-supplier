@@ -3,6 +3,7 @@ import { Text, View } from "react-native";
 
 import { useServerNow } from "@/hooks/useNow";
 import { formatCountdown } from "@/lib/acceptWindow";
+import { serverClockKnown } from "@/lib/serverClock";
 
 type Props = {
   /** When the time runs out, as GRIDGO sent it. */
@@ -30,15 +31,18 @@ export const MAX_RETRIES = 10;
  *
  * The time is the server's deadline read on GRIDGO's clock
  * (`lib/serverClock.ts`), never a phone-side timer: this only draws how far
- * away it is.
+ * away it is. Where GRIDGO's time cannot be read (a browser), the phone's
+ * clock running out says "Checking…" rather than 0:00, and asks GRIDGO again:
+ * a phone a few minutes fast must not announce an end GRIDGO has not reached.
  */
 export function CountdownPill({ deadlineAt, purpose, onExpire, testID }: Props) {
   const deadline = Date.parse(deadlineAt);
   const valid = !Number.isNaN(deadline);
   const now = useServerNow(valid ? 1000 : null);
   const remainingMs = valid ? Math.max(0, deadline - now.getTime()) : 0;
-  const label = formatCountdown(remainingMs);
   const expired = valid && remainingMs <= 0;
+  const unsure = expired && !serverClockKnown();
+  const label = unsure ? "Checking…" : formatCountdown(remainingMs);
 
   const latest = useRef(onExpire);
   useEffect(() => {
@@ -65,7 +69,7 @@ export function CountdownPill({ deadlineAt, purpose, onExpire, testID }: Props) 
       className="h-8 items-center justify-center rounded-pill bg-accent px-3"
       accessible
       accessibilityRole="timer"
-      accessibilityLabel={`${label} ${purpose}`}
+      accessibilityLabel={unsure ? "Checking the time left with GRIDGO" : `${label} ${purpose}`}
       testID={testID}
     >
       <Text

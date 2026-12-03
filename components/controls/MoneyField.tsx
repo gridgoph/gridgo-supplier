@@ -33,8 +33,8 @@ export function MoneyField({ value, onChange, accessibilityLabel, editable = tru
       <View
         className={
           editable
-            ? "h-16 flex-row items-center rounded-field border-2 border-accent bg-surface ps-4"
-            : "gg-disabled h-16 flex-row items-center rounded-field border-2 border-accent bg-surface ps-4"
+            ? "h-15 flex-row items-center rounded-field border-2 border-accent bg-surface ps-4"
+            : "gg-disabled h-15 flex-row items-center rounded-field border-2 border-accent bg-surface ps-4"
         }
       >
         <Text className="text-h2 font-bold text-text-primary">₱</Text>

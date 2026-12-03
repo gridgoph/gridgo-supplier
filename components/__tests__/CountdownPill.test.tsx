@@ -1,4 +1,4 @@
-import { act, render } from "@testing-library/react-native";
+import { act, render, screen } from "@testing-library/react-native";
 
 import { CountdownPill, EXPIRED_RETRY_MS, MAX_RETRIES } from "@/components/express/CountdownPill";
 import { resetServerClock } from "@/lib/serverClock";
@@ -36,4 +36,23 @@ it("stops reading when the pill goes away", async () => {
     jest.advanceTimersByTime(EXPIRED_RETRY_MS * 4);
   });
   expect(onExpire).toHaveBeenCalledTimes(1);
+});
+
+it("says Checking… rather than 0:00 when the time ran out on a phone that cannot read GRIDGO's clock", async () => {
+  resetServerClock(0, false);
+  const view = await render(
+    <CountdownPill deadlineAt={new Date(Date.now() - 1000).toISOString()} purpose="left to agree a price" testID="pill" />,
+  );
+  expect(screen.getByTestId("pill-time")).toHaveTextContent("Checking…");
+  expect(screen.getByTestId("pill").props.accessibilityLabel).toBe("Checking the time left with GRIDGO");
+  await view.unmount();
+});
+
+it("says 0:00 on a phone that knows GRIDGO's clock", async () => {
+  resetServerClock(0, true);
+  const view = await render(
+    <CountdownPill deadlineAt={new Date(Date.now() - 1000).toISOString()} purpose="left to agree a price" testID="pill" />,
+  );
+  expect(screen.getByTestId("pill-time")).toHaveTextContent("0:00");
+  await view.unmount();
 });

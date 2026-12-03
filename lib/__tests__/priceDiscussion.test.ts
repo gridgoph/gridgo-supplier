@@ -1,5 +1,6 @@
 import type { Order } from "@/lib/api";
 import {
+  discussionLapsed,
   canDiscussPrice,
   canSendPrice,
   clampNote,
@@ -99,8 +100,19 @@ describe("one card per job", () => {
   it("and gone once the card is sent, the time is up, or for Staff", () => {
     const discussing = parsePriceDiscussion({ ...sent, status: "discussing", offer: null });
     expect(canSendPrice(parsePriceDiscussion(sent), { staff: false, now })).toBe(false);
-    expect(canSendPrice(discussing, { staff: false, now: new Date("2026-12-03T00:05:15.000Z") })).toBe(false);
+    expect(canSendPrice(discussing, { staff: false, now: new Date("2026-12-03T00:05:15.000Z"), clockKnown: true })).toBe(false);
     expect(canSendPrice(discussing, { staff: true, now })).toBe(false);
+  });
+
+  it("without GRIDGO's time (a browser), the phone's clock alone never takes Send away or says time is up", () => {
+    const discussing = parsePriceDiscussion({ ...sent, status: "discussing", offer: null });
+    const late = new Date("2026-12-03T00:11:15.000Z"); // six minutes past the deadline on this phone
+    expect(canSendPrice(discussing, { staff: false, now: late, clockKnown: false })).toBe(true);
+    expect(discussionLapsed(discussing, late, false)).toBe(false);
+    expect(discussionLapsed(discussing, late, true)).toBe(true);
+    expect(discussionLapsed(discussing, now, true)).toBe(false);
+    // GRIDGO's own status still ends it.
+    expect(canSendPrice(parsePriceDiscussion({ ...sent, status: "timed_out", offer: null }), { staff: false, now, clockKnown: false })).toBe(false);
   });
 });
 

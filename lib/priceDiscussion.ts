@@ -23,6 +23,7 @@
 
 import type { Order } from "@/lib/api";
 import { formatPhp } from "@/lib/money";
+import { serverClockKnown } from "@/lib/serverClock";
 
 export type PriceDiscussionStatus =
   | "discussing"
@@ -205,10 +206,29 @@ export function canDiscussPrice(
  * treated as closed — the screen reads it again rather than guess.
  * `now` is GRIDGO's clock (`serverNow`).
  */
-export function canSendPrice(discussion: PriceDiscussion | null | undefined, { staff, now = new Date() }: { staff: boolean; now?: Date }): boolean {
+export function canSendPrice(
+  discussion: PriceDiscussion | null | undefined,
+  { staff, now = new Date(), clockKnown = serverClockKnown() }: { staff: boolean; now?: Date; clockKnown?: boolean },
+): boolean {
   if (staff || discussion?.status !== "discussing" || discussion.listedPrintingMinor == null) return false;
   const deadline = Date.parse(discussion.deadlineAt ?? "");
-  return !Number.isNaN(deadline) && deadline > now.getTime();
+  if (Number.isNaN(deadline)) return false;
+  // Without GRIDGO's time the phone's own clock decides nothing: GRIDGO refuses a late card.
+  return !clockKnown || deadline > now.getTime();
+}
+
+/**
+ * Whether the five minutes are over as far as this phone can say: only on
+ * GRIDGO's clock. Without it, only GRIDGO's own status ends the discussion.
+ */
+export function discussionLapsed(
+  discussion: PriceDiscussion | null | undefined,
+  now: Date,
+  clockKnown: boolean = serverClockKnown(),
+): boolean {
+  if (discussion?.status !== "discussing") return false;
+  const deadline = Date.parse(discussion.deadlineAt ?? "");
+  return clockKnown && !Number.isNaN(deadline) && deadline <= now.getTime();
 }
 
 /** The printing price per unit, rounded half-up to a centavo — GRIDGO's own rule. */

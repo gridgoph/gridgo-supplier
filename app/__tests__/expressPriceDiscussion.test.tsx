@@ -215,6 +215,29 @@ describe("New Express order", () => {
     await view.unmount();
   });
 
+  it("back from the chat with no connection: keeps every action held, offers to try again, then says what happened", async () => {
+    (api.getOrder as jest.Mock)
+      .mockResolvedValueOnce(offer({ status: "discussing", discussion: listedDiscussion({ status: "price_sent" }) }))
+      .mockRejectedValueOnce(new TypeError("Network request failed"))
+      .mockResolvedValue(offer({ state: "awaiting_initial_payment", status: "accepted", discussion: listedDiscussion({ status: "agreed" }) }));
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByTestId("express-alert-discussing")).toBeTruthy();
+
+    // The client agreed in the chat; the read on the way back does not get through.
+    await refocus();
+    expect(await screen.findByTestId("express-alert-check-failed")).toBeTruthy();
+    expect(screen.queryByTestId("express-alert-decline")).toBeNull();
+    expect(screen.queryByTestId("express-alert-discussing")).toBeNull();
+    expect(screen.queryByTestId("express-alert-discussion-clock")).toBeNull();
+    expect(screen.queryByTestId("express-alert-discuss")).toBeNull();
+
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(await screen.findByText("Client agreed.")).toBeTruthy();
+    expect(screen.queryByTestId("express-alert-check-failed")).toBeNull();
+    expect(screen.queryByTestId("express-alert-decline")).toBeNull();
+    await view.unmount();
+  });
+
   it("back from the chat after no deal: never the stale offer, and no next shop until GRIDGO names one", async () => {
     (api.getOrder as jest.Mock)
       .mockResolvedValueOnce(offer({ status: "discussing", discussion: listedDiscussion({ status: "price_sent" }) }))
@@ -352,8 +375,48 @@ describe("Send agreed price", () => {
     const view = await render(<SendPriceSheet />);
     expect(await screen.findByTestId("express-price-send")).toBeTruthy();
     await waitFor(() => expect(screen.queryByTestId("express-price-send")).toBeNull(), { timeout: 3000 });
-    expect(screen.getByText("The five minutes are up.")).toBeTruthy();
+    expect(screen.getByText("Time is up. The five minutes are over.")).toBeTruthy();
     await waitFor(() => expect((api.getOrder as jest.Mock).mock.calls.length).toBeGreaterThan(1));
+    await view.unmount();
+  });
+
+  it("in a browser, where GRIDGO's time cannot be read, a fast phone clock closes nothing: GRIDGO refuses a late card", async () => {
+    resetServerClock(0, false);
+    // On this phone's clock the five minutes ended a minute ago; GRIDGO still says discussing.
+    (api.getOrder as jest.Mock).mockResolvedValue(
+      offer({ status: "discussing", discussion: listedDiscussion({ deadlineAt: new Date(Date.now() - 60_000).toISOString() }) }),
+    );
+    (api.sendPriceOffer as jest.Mock).mockRejectedValueOnce(new api.ApiError(409, { error: "express_price_discussion_expired" }));
+    const view = await render(<SendPriceSheet />);
+    expect(await screen.findByTestId("express-price-send")).toBeTruthy();
+    expect(screen.queryByText(/Time is up/)).toBeNull();
+    expect(screen.getByTestId("express-price-clock-time")).toHaveTextContent("Checking…");
+    await fireEvent.changeText(screen.getByLabelText("New printing price (you get)"), "54");
+    await fireEvent.press(screen.getByText("Other"));
+    const reads = (api.getOrder as jest.Mock).mock.calls.length;
+    await fireEvent.press(screen.getByTestId("express-price-send"));
+    expect(await screen.findByText("Time is up. The 5 minutes are over, so the price can't change now.")).toBeTruthy();
+    await waitFor(() => expect((api.getOrder as jest.Mock).mock.calls.length).toBeGreaterThan(reads));
+    await view.unmount();
+  });
+
+  it("on a phone, where GRIDGO's time is known, the same deadline closes the sheet", async () => {
+    resetServerClock(0, true);
+    (api.getOrder as jest.Mock).mockResolvedValue(
+      offer({ status: "discussing", discussion: listedDiscussion({ deadlineAt: new Date(Date.now() - 60_000).toISOString() }) }),
+    );
+    const view = await render(<SendPriceSheet />);
+    expect(await screen.findByText("Time is up. The five minutes are over.")).toBeTruthy();
+    expect(screen.queryByTestId("express-price-send")).toBeNull();
+    await view.unmount();
+  });
+
+  it("keeps 'Discussing price' and the countdown in the native sheet itself", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(discussing());
+    const view = await render(<SendPriceSheet />);
+    expect(await screen.findByTestId("sheet-peek-inside")).toBeTruthy();
+    expect(screen.getByTestId("sheet-peek-inside")).toHaveTextContent(/^Discussing price\d:\d\d$/);
+    expect(screen.queryByTestId("sheet-scrim")).toBeNull();
     await view.unmount();
   });
 

@@ -828,7 +828,7 @@ export function priceDiscussionError(error: unknown, action: "start" | "send"): 
       return "Time's up. The minute to answer has ended.";
     case "express_price_discussion_expired":
     case "express_price_discussion_closed":
-      return "The 5 minutes are over. The price can't change now.";
+      return "Time is up. The 5 minutes are over, so the price can't change now.";
     case "express_price_discussion_unavailable":
       return "This job can't take a different price. Accept or decline it.";
     case "express_price_must_increase":

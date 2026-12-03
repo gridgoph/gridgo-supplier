@@ -22,6 +22,7 @@ import {
   PRICE_REASONS,
   SEND_PRICE_NOTE,
   canSendPrice,
+  discussionLapsed,
   clampNote,
   isDiscussing,
   listedSummary,
@@ -60,12 +61,15 @@ export default function SendPriceSheet() {
   const needsTick = job ? hasSpecialInstructions(job) : false;
   const notes = job && needsTick ? itemInstructions(job) : [];
 
-  // Out of time, or a deadline that cannot be read: GRIDGO says what happens next.
-  const deadline = Date.parse(discussion?.deadlineAt ?? "");
-  const lapsed = talking && (Number.isNaN(deadline) || deadline <= now.getTime());
+  // Out of time on GRIDGO's clock, or a deadline that cannot be read: GRIDGO
+  // says what happens next. Without GRIDGO's clock (a browser) the phone's own
+  // never closes the sheet; a late card is GRIDGO's to refuse.
+  const lapsed = discussionLapsed(discussion, now);
+  const deadlineAt = discussion?.deadlineAt ?? null;
+  const unreadable = talking && Number.isNaN(Date.parse(discussion?.deadlineAt ?? ""));
   useEffect(() => {
-    if (lapsed) void reload();
-  }, [lapsed, reload]);
+    if (lapsed || unreadable) void reload();
+  }, [lapsed, unreadable, reload]);
 
   const [price, setPrice] = useState("");
   const [reason, setReason] = useState<PriceReason | null>(null);
@@ -117,17 +121,19 @@ export default function SendPriceSheet() {
       titleSize="large"
       body={listed != null && !staff ? listedSummary(listed, product) : undefined}
       peek={
-        talking && discussion?.deadlineAt ? (
+        talking && deadlineAt
+          ? (onScrim: boolean) => (
           <View className="flex-row items-center justify-between gap-3" testID="express-price-peek">
-            <Text className="text-body-lg text-white">Discussing price</Text>
+            <Text className={onScrim ? "text-body-lg text-white" : "text-body-lg text-text-secondary"}>Discussing price</Text>
             <CountdownPill
-              deadlineAt={discussion.deadlineAt}
+              deadlineAt={deadlineAt}
               purpose="left to agree a price"
               onExpire={() => void reload()}
               testID="express-price-clock"
             />
           </View>
-        ) : null
+            )
+          : undefined
       }
       footer={
         <>
@@ -174,12 +180,12 @@ export default function SendPriceSheet() {
             {discussion?.offer
               ? "You already sent a price on this job."
               : lapsed
-                ? "The five minutes are up."
+                ? "Time is up. The five minutes are over."
                 : "The price can't change now."}
           </Text>
         ) : (
-          <View className="gap-4">
-            <View className="gap-2">
+          <View className="gap-3">
+            <View className="gap-1">
               <Text className="text-body font-bold text-text-primary">New printing price (you get)</Text>
               <MoneyField
                 value={price}
@@ -202,7 +208,7 @@ export default function SendPriceSheet() {
               ) : null}
             </View>
 
-            <View className="gap-2">
+            <View className="gap-1.5">
               <Text className="text-body font-bold text-text-primary">Why? (the client sees this)</Text>
               <View className="flex-row flex-wrap gap-2" accessibilityRole="radiogroup">
                 {PRICE_REASONS.map((option) => {
@@ -234,8 +240,10 @@ export default function SendPriceSheet() {
               ) : null}
             </View>
 
-            <View className="gap-2">
-              <Text className="text-body text-text-secondary">{`Short note (optional, ${PRICE_NOTE_MAX} characters)`}</Text>
+            <View className="gap-1">
+              <Text className="text-body text-text-secondary" style={{ lineHeight: 16 }}>
+                {`Short note (optional, ${PRICE_NOTE_MAX} characters)`}
+              </Text>
               <TextField
                 value={note}
                 onChange={(text) => setNote(clampNote(text))}
@@ -256,7 +264,7 @@ export default function SendPriceSheet() {
               </View>
             ) : null}
 
-            <View className="rounded-card bg-surface-variant p-4">
+            <View className="rounded-card bg-surface-variant px-3 py-2.5">
               <Text className="text-body text-text-secondary">{SEND_PRICE_NOTE}</Text>
             </View>
 

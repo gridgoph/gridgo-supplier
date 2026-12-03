@@ -328,7 +328,7 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
               ref={listRef}
               testID="express-chat-transcript"
               className="flex-1"
-              contentContainerClassName={priceMode ? "grow justify-start gap-3 px-4 pb-2" : "grow justify-end gap-3 px-4 pb-2"}
+              contentContainerClassName={priceMode ? "grow justify-start gap-2.5 px-4 pb-2" : "grow justify-end gap-3 px-4 pb-2"}
               keyboardShouldPersistTaps="handled"
               onScroll={trackEnd}
               scrollEventThrottle={32}
@@ -626,11 +626,16 @@ function PlainLine({
   const whole = message.attachments.length === 0;
   const bubble = (
     <View
-      className={right ? "gap-1 rounded-card bg-accent px-4 py-3" : "gap-1 rounded-card border border-outline bg-surface px-4 py-3"}
+      // P1-R2's bubbles: rounded but for the corner by the sender, 20pt lines.
+      className={
+        right
+          ? "gap-1 rounded-card rounded-br-xs bg-accent px-3.5 py-2.5"
+          : "gap-1 rounded-card rounded-bl-xs border border-outline bg-surface px-3.5 py-2.5"
+      }
       accessible={whole}
       accessibilityLabel={whole ? [name, message.body, time, reported ? "Reported" : null].filter(Boolean).join(", ") : undefined}
     >
-      {message.body ? <Body body={message.body} onYellow={false} ink={right ? colors.accentOn : undefined} /> : null}
+      {message.body ? <Body body={message.body} onYellow={false} ink={right ? colors.accentOn : undefined} leading={20} /> : null}
       {message.hiddenAttachments ? <HiddenChip onYellow={right} /> : null}
       {message.attachments.map((attachment) => (
         <View key={attachment.fileId}>
@@ -666,13 +671,25 @@ function PlainLine({
 }
 
 /** The message text with every hidden number drawn as a chip in its place. */
-function Body({ body, onYellow, ink: inkOverride }: { body: string; onYellow: boolean; ink?: string }) {
+function Body({
+  body,
+  onYellow,
+  ink: inkOverride,
+  leading,
+}: {
+  body: string;
+  onYellow: boolean;
+  ink?: string;
+  /** A tighter line, for the price chat's bubbles. */
+  leading?: number;
+}) {
   const colors = useThemeColors();
   const parts = hiddenSegments(body);
   const ink = inkOverride ?? (onYellow ? colors.actionYellowOn : colors.textPrimary);
+  const textStyle = leading ? { color: ink, lineHeight: leading } : { color: ink };
   if (parts.every((part) => !part.hidden)) {
     return (
-      <Text className="text-body-lg" style={{ color: ink }}>
+      <Text className="text-body-lg" style={textStyle}>
         {body}
       </Text>
     );
@@ -683,7 +700,7 @@ function Body({ body, onYellow, ink: inkOverride }: { body: string; onYellow: bo
         part.hidden ? (
           <HiddenChip key={index} onYellow={onYellow} />
         ) : (
-          <Text key={index} className="text-body-lg" style={{ color: ink }}>
+          <Text key={index} className="text-body-lg" style={textStyle}>
             {part.text}
           </Text>
         ),

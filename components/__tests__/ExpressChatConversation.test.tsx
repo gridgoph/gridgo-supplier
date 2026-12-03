@@ -6,6 +6,7 @@ import { ExpressChatConversation } from "@/components/ExpressChatConversation";
 import { parsePriceDiscussion } from "@/lib/priceDiscussion";
 import * as api from "@/lib/api";
 import { useSession } from "@/store/session";
+import { resetServerClock } from "@/lib/serverClock";
 
 /**
  * One Express chat from the shop's side (report 2F969819 screen S6): every
@@ -82,6 +83,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   useSession.setState({ user: { id: "u1", email: "b@example.test", name: "Bea Santos", role: "supplier", supplierName: "Sample Print Hub" } as api.User });
   jest.mocked(api.getClientChat).mockResolvedValue({ chat, messages, nextAfter: null });
+  // A phone that has read GRIDGO's time (lib/serverClock.ts).
+  resetServerClock();
 });
 
 it("names each teammate on their replies and says who is typing", async () => {

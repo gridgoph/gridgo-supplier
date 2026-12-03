@@ -77,7 +77,7 @@ export default function ExpressOfferScreen() {
   const params = useLocalSearchParams<{ orderId?: string }>();
   const orderId = typeof params.orderId === "string" ? params.orderId : "";
   const insets = useSafeAreaInsets();
-  const { job: live, loading, error, reload } = useJob(orderId || undefined);
+  const { job: live, loading, error, reload, refresh } = useJob(orderId || undefined);
   // An offer that timed out or was declined leaves this shop at once; keep it for the outcome.
   const job = useLastExpressJob(live);
   const user = useSession((s) => s.user);
@@ -123,37 +123,52 @@ export default function ExpressOfferScreen() {
   const {
     discussion: heldDiscussion,
     settled: heldSettled,
+    failed: heldFailed,
     reload: reloadDiscussion,
   } = usePriceDiscussion(orderId || undefined, !loading && !live);
 
-  // Back on this screen: read both again, and hold every action until they answer.
+  // Back on this screen: read both again, and hold every action until GRIDGO
+  // has answered. A read that does not get through keeps them held — the job
+  // on screen is then the one from before the chat — and offers to try again.
   const [confirming, setConfirming] = useState(false);
+  const [confirmFailed, setConfirmFailed] = useState(false);
   const focusedBefore = useRef(false);
-  const readAgain = useRef({ reload, reloadDiscussion });
+  const confirmRun = useRef(0);
+  const readAgain = useRef({ refresh, reloadDiscussion });
   useEffect(() => {
-    readAgain.current = { reload, reloadDiscussion };
-  }, [reload, reloadDiscussion]);
+    readAgain.current = { refresh, reloadDiscussion };
+  }, [refresh, reloadDiscussion]);
+  const confirm = useCallback(async () => {
+    const run = ++confirmRun.current;
+    setConfirming(true);
+    setConfirmFailed(false);
+    const [answered] = await Promise.all([readAgain.current.refresh(), readAgain.current.reloadDiscussion()]);
+    if (run !== confirmRun.current) return;
+    if (answered) setConfirming(false);
+    else setConfirmFailed(true);
+  }, []);
   useFocusEffect(
     useCallback(() => {
       if (!focusedBefore.current) {
         focusedBefore.current = true;
         return;
       }
-      let current = true;
-      setConfirming(true);
-      void Promise.allSettled([readAgain.current.reload(), readAgain.current.reloadDiscussion()]).then(() => {
-        if (current) setConfirming(false);
-      });
+      void confirm();
       return () => {
-        current = false;
+        // Leaving again: whatever that read says is for a screen nobody sees.
+        confirmRun.current += 1;
       };
-    }, []),
+    }, [confirm]),
   );
+  // A live refresh that gets through after a failed check answers it as well.
+  const recovered = confirmFailed && !loading && !error;
+  const holding = confirming && !recovered;
   const discussion = live ? priceDiscussionOf(live) : (heldDiscussion ?? priceDiscussionOf(job));
   // A job that left this shop mid-discussion: its result comes from the
   // discussion's own route, so nothing is said until that route has answered.
   const awaitingHeld = !live && !loading && Boolean(priceDiscussionOf(job)) && !heldSettled;
-  const withheld = confirming || awaitingHeld;
+  const checkFailed = (holding && confirmFailed) || (awaitingHeld && heldFailed);
+  const withheld = holding || awaitingHeld;
   // Only a live read says a discussion is still running; a held job may be stale.
   const discussing = !withheld && isDiscussing(discussion) && live?.state === "supplier_assigned";
   const result = discussing ? null : discussionResult(discussion);
@@ -319,12 +334,12 @@ export default function ExpressOfferScreen() {
         {running && !outcome && !discussing && !withheld ? (
           <View className="flex-row items-center gap-3 rounded-card bg-accent px-4 py-3" testID="express-alert-timer">
             <View className="min-w-0 flex-1">
-              <Text className="text-body text-accent-on" style={{ opacity: 0.8 }}>
+              <Text className="text-body text-accent-on" style={{ opacity: 0.8, lineHeight: TIGHT_LINE }}>
                 Answer within
               </Text>
               <Text
                 className="text-display font-bold text-accent-on"
-                style={{ fontVariant: ["tabular-nums"] }}
+                style={{ fontVariant: ["tabular-nums"], lineHeight: 34 }}
                 accessibilityRole="timer"
                 accessibilityLabel={`${formatCountdown(remainingMs)} left to accept`}
                 testID="express-alert-clock"
@@ -350,28 +365,34 @@ export default function ExpressOfferScreen() {
           <>
             <View className="flex-row gap-3">
               {price != null ? (
-                <View className="min-w-0 flex-1 gap-1 rounded-card bg-surface p-4" testID="express-alert-earn">
-                  <Text className="text-body text-text-secondary">You earn</Text>
-                  <Text className="text-h1 font-bold text-text-primary" numberOfLines={1}>
+                <View className="min-w-0 flex-1 rounded-card bg-surface px-4 py-3" testID="express-alert-earn">
+                  <Text className="text-body text-text-secondary" style={CARD_LINE}>
+                    You earn
+                  </Text>
+                  <Text className="text-h1 font-bold text-text-primary" style={CARD_FIGURE} numberOfLines={1}>
                     {formatPhp(price)}
                   </Text>
                   {perUnit ? (
-                    <Text className="text-body text-text-secondary" testID="express-alert-per-unit">
+                    <Text className="text-body text-text-secondary" style={CARD_LINE} testID="express-alert-per-unit">
                       {perUnit}
                     </Text>
                   ) : null}
                 </View>
               ) : null}
-              <View className="min-w-0 flex-1 gap-1 rounded-card bg-surface p-4" testID="express-alert-pages">
-                <Text className="text-body text-text-secondary">{product?.unit === "sheet" ? "Sheets" : "Pages"}</Text>
-                <Text className="text-h1 font-bold text-text-primary" numberOfLines={1}>
+              <View className="min-w-0 flex-1 rounded-card bg-surface px-4 py-3" testID="express-alert-pages">
+                <Text className="text-body text-text-secondary" style={CARD_LINE}>
+                  {product?.unit === "sheet" ? "Sheets" : "Pages"}
+                </Text>
+                <Text className="text-h1 font-bold text-text-primary" style={CARD_FIGURE} numberOfLines={1}>
                   {unitCount != null ? String(unitCount) : "—"}
                 </Text>
-                <Text className="text-body text-text-secondary">{handoffLine(job)}</Text>
+                <Text className="text-body text-text-secondary" style={CARD_LINE}>
+                  {handoffLine(job)}
+                </Text>
               </View>
             </View>
 
-            <View className="gap-3 rounded-card bg-surface p-4" testID="express-alert-job">
+            <View className="gap-2 rounded-card bg-surface p-4" testID="express-alert-job">
               <Text className="text-overline text-text-secondary">TO PRINT</Text>
               {rows.length ? (
                 rows.map((row) => (
@@ -379,11 +400,11 @@ export default function ExpressOfferScreen() {
                     <View className="h-14 w-11 rounded-sm border border-outline bg-surface-variant" aria-hidden />
                     <View className="min-w-0 flex-1">
                       <FileName name={row.name} />
-                      <Text className="text-body text-text-secondary" testID="express-alert-specs">
+                      <Text className="text-body text-text-secondary" style={CARD_LINE} testID="express-alert-specs">
                         {row.specs}
                       </Text>
                       {row.colour ? (
-                        <Text className="text-body text-text-secondary" testID="express-alert-colour">
+                        <Text className="text-body text-text-secondary" style={CARD_LINE} testID="express-alert-colour">
                           {row.colour}
                         </Text>
                       ) : null}
@@ -554,7 +575,14 @@ export default function ExpressOfferScreen() {
       </ScrollView>
 
       <View className="px-4 pt-3">
-        {withheld ? (
+        {withheld && checkFailed ? (
+          <View testID="express-alert-check-failed">
+            <ErrorNotice
+              message="Could not check this job with GRIDGO. Check your connection and try again."
+              onRetry={() => void (confirmFailed ? confirm() : reloadDiscussion())}
+            />
+          </View>
+        ) : withheld ? (
           <View testID="express-alert-confirming" accessibilityLabel="Checking this job with GRIDGO">
             <SkeletonBlock className="h-14 w-full rounded-card" />
           </View>
@@ -641,6 +669,15 @@ export default function ExpressOfferScreen() {
  * anywhere, splitting ".pdf" onto a line of its own at 360 dp; the base
  * shortens and the extension always shows.
  */
+/**
+ * P1-R1 sets its cards closer than the type scale's own leading: the figure
+ * on a 30pt line between two 16pt lines makes an 86pt card, not 114.
+ */
+const TIGHT_LINE = 18;
+const CARD_LINE = { lineHeight: 16 } as const;
+const CARD_FIGURE = { lineHeight: 30 } as const;
+const NAME_LINE = { lineHeight: 20 } as const;
+
 function FileName({ name }: { name: string }) {
   const dot = name.lastIndexOf(".");
   const split = dot > 0 && name.length - dot <= 6;
@@ -648,10 +685,14 @@ function FileName({ name }: { name: string }) {
   const extension = split ? name.slice(dot) : "";
   return (
     <View className="flex-row" accessible accessibilityLabel={name} testID="express-alert-title">
-      <Text className="shrink text-body-lg font-bold text-text-primary" numberOfLines={1}>
+      <Text className="shrink text-body-lg font-bold text-text-primary" style={NAME_LINE} numberOfLines={1}>
         {base}
       </Text>
-      {extension ? <Text className="text-body-lg font-bold text-text-primary">{extension}</Text> : null}
+      {extension ? (
+        <Text className="text-body-lg font-bold text-text-primary" style={NAME_LINE}>
+          {extension}
+        </Text>
+      ) : null}
     </View>
   );
 }

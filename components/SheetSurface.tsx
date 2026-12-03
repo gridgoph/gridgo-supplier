@@ -12,15 +12,20 @@ type Props = {
   children?: ReactNode;
   /** The actions. One primary, and the way out. */
   footer: ReactNode;
-  /** `large` for a sheet that is a commitment of its own (Send agreed price). */
+  /**
+   * `large` for a sheet that is a commitment of its own (Send agreed price,
+   * report 14BC3220 P1-R3): a larger heading, 20pt side insets and the
+   * report's closer rhythm between heading, fields and actions.
+   */
   titleSize?: "default" | "large";
   /**
-   * What must stay in view over the scrim, just above the sheet — the price
-   * discussion's countdown. iOS and Android present the sheet over the screen
-   * that opened it, which already shows it; the web build draws the scrim,
-   * this row and the handle itself.
+   * What must stay in view while the sheet is up — the price discussion's
+   * countdown. The web build draws it over its own scrim, just above the
+   * sheet (`onScrim`), as the report does. A native form sheet cannot draw
+   * outside its own container, and its scrim dims the screen behind, so on
+   * iOS and Android it is the sheet's first row instead.
    */
-  peek?: ReactNode;
+  peek?: (onScrim: boolean) => ReactNode;
 };
 
 /**
@@ -72,31 +77,37 @@ export function sheetListMaxHeight(
 export function SheetSurface({ title, body, children, footer, titleSize = "default", peek }: Props) {
   const insets = useSafeAreaInsets();
 
+  const large = titleSize === "large";
   const surface = (
     <View
-      className="rounded-t-card border-t border-outline bg-surface px-4"
+      className={large ? "rounded-t-xl border-t border-outline bg-surface px-5" : "rounded-t-card border-t border-outline bg-surface px-4"}
       // The only deliberate platform split in this component: iOS draws its
       // grabber inside the sheet's own top edge, so the heading needs a further
       // 8pt to clear it. Android's bottom sheet puts the handle in its own strip
       // above the content. Everything else — radius, colour, spacing — is one
       // value on both.
       style={{
-        paddingTop: Platform.OS === "ios" || (Platform.OS === "web" && peek) ? 24 : 16,
+        paddingTop: Platform.OS === "web" && peek ? 28 : Platform.OS === "ios" ? 24 : 16,
         paddingBottom: sheetBottomPadding(insets.bottom),
       }}
       accessibilityViewIsModal
       testID="sheet-surface"
     >
-      <View className="gap-2">
-        <Text className={titleSize === "large" ? "text-h2 font-bold text-text-primary" : "text-h3 text-text-primary"} accessibilityRole="header">
+      {peek && Platform.OS !== "web" ? (
+        <View className="mb-4" testID="sheet-peek-inside">
+          {peek(false)}
+        </View>
+      ) : null}
+      <View className={large ? "gap-0.5" : "gap-2"}>
+        <Text className={large ? "text-h2 font-bold text-text-primary" : "text-h3 text-text-primary"} accessibilityRole="header">
           {title}
         </Text>
         {body ? <Text className="text-body text-text-secondary">{body}</Text> : null}
       </View>
 
-      {children ? <View className="mt-5">{children}</View> : null}
+      {children ? <View className={large ? "mt-3" : "mt-5"}>{children}</View> : null}
 
-      <View className="mt-6 gap-3">{footer}</View>
+      <View className={large ? "mt-4 gap-4" : "mt-6 gap-3"}>{footer}</View>
     </View>
   );
 
@@ -106,8 +117,8 @@ export function SheetSurface({ title, body, children, footer, titleSize = "defau
   // own content-sized detent.
   if (Platform.OS === "web" && peek) {
     return (
-      <View className="flex-1 justify-end bg-scrim" testID="sheet-scrim">
-        <View className="px-4 pb-3">{peek}</View>
+      <View className="flex-1 justify-end bg-scrim-strong" testID="sheet-scrim">
+        <View className="px-5 pb-3">{peek(true)}</View>
         <View>
           <View className="absolute left-0 right-0 top-2 z-10 items-center" aria-hidden>
             <View className="h-1 w-10 rounded-pill bg-outline" testID="sheet-handle" />
