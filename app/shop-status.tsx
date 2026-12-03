@@ -13,6 +13,7 @@ import { useThemeColors } from "@/hooks/useTheme";
 import {
   EXPRESS_NO_PRODUCT_NOTICE,
   EXPRESS_ON_NO_PRODUCT_SENTENCE,
+  EXPRESS_ON_SWITCH_ONLY_SENTENCE,
   expressStepLine,
   takeExpressLabel,
   type ExpressReach,
@@ -68,10 +69,18 @@ export default function ShopStatusSheet() {
       setFeedback({ tone: "error", message: outcome.message });
       return;
     }
-    // "Clients can send you Express documents" is not true while no product takes it.
-    if (patch.expressEnabled === true && useExpressReach.getState().reach.kind === "no_product") {
-      setFeedback({ tone: "warning", message: EXPRESS_ON_NO_PRODUCT_SENTENCE });
-      return;
+    // "Clients can send you Express documents" only once the products confirm it:
+    // a save can land before the product read does (PR re-check 01).
+    if (patch.expressEnabled === true) {
+      const reach = useExpressReach.getState().reach.kind;
+      if (reach === "no_product") {
+        setFeedback({ tone: "warning", message: EXPRESS_ON_NO_PRODUCT_SENTENCE });
+        return;
+      }
+      if (reach !== "taking") {
+        setFeedback({ tone: "success", message: EXPRESS_ON_SWITCH_ONLY_SENTENCE });
+        return;
+      }
     }
     setFeedback({ tone: "success", message: outcome.message });
   }

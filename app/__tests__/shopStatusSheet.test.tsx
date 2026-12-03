@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
@@ -192,6 +192,66 @@ describe("the shop status sheet", () => {
       pathname: "/shop/[id]",
       params: { id: "sci_live", full: "1", focus: "express" },
     });
+  });
+
+  it("promises nothing past the switch when Express saves before the products are read (PR re-check 01)", async () => {
+    let answerProducts: (value: unknown) => void = () => undefined;
+    (listCatalogItems as jest.Mock).mockImplementation(() => new Promise((resolve) => (answerProducts = resolve)));
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { expressEnabled: false }));
+    (updateShopStatus as jest.Mock).mockResolvedValue(body(3, { expressEnabled: true }));
+    view = await render(<ShopStatusSheet />);
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Express jobs" }));
+    expect(await screen.findByText("Express is on.")).toBeTruthy();
+    expect(screen.queryByText(/Clients can send you Express documents/)).toBeNull();
+
+    // The read lands after the save: the notice explains, and nothing above it contradicts it.
+    await act(async () =>
+      answerProducts({
+        items: [
+          {
+            id: "sci_docs",
+            supplierServiceId: "svc_1",
+            name: "Document printing",
+            subcategoryCode: "document_printing",
+            pricingUnit: "per_page",
+            basePriceMinor: 300,
+            printLayouts: ["fit_to_paper"],
+            express: false,
+            version: 1,
+          },
+        ],
+        total: 1,
+      }),
+    );
+    expect(await screen.findByText("No product takes Express yet")).toBeTruthy();
+    expect(screen.queryByText(/Clients can send you Express documents/)).toBeNull();
+  });
+
+  it("says clients can send Express once a product is known to take it", async () => {
+    (listCatalogItems as jest.Mock).mockResolvedValue({
+      items: [
+        {
+          id: "sci_docs",
+          supplierServiceId: "svc_1",
+          name: "Document printing",
+          subcategoryCode: "document_printing",
+          pricingUnit: "per_page",
+          basePriceMinor: 300,
+          printLayouts: ["fit_to_paper"],
+          express: true,
+          version: 1,
+        },
+      ],
+      total: 1,
+    });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { expressEnabled: false }));
+    (updateShopStatus as jest.Mock).mockResolvedValue(body(3, { expressEnabled: true }));
+    view = await render(<ShopStatusSheet />);
+    await waitFor(() => expect(useExpressReach.getState().reach.kind).toBe("taking"));
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Express jobs" }));
+    expect(await screen.findByText(/Clients can send you Express documents/)).toBeTruthy();
   });
 
   it("says nothing extra while a product takes Express", async () => {

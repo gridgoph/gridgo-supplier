@@ -94,5 +94,12 @@ export function expressStepLine(listing: Pick<ExpressCandidate, "name" | "step">
   return null;
 }
 
+/**
+ * Said after the shop turns Express on while the products are still being read
+ * (or could not be): the switch is all that is known, so the sentence promises
+ * nothing more, and the notice under the switch speaks once the read lands.
+ */
+export const EXPRESS_ON_SWITCH_ONLY_SENTENCE = "Express is on.";
+
 /** Said after the shop turns Express on, when no product takes it yet. */
 export const EXPRESS_ON_NO_PRODUCT_SENTENCE = "Express is on, but no product takes it yet. Clients cannot send you Express jobs until one does.";
