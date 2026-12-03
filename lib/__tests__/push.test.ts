@@ -268,20 +268,21 @@ describe("pushOffer", () => {
 });
 
 describe("pushOfferCopy", () => {
-  it("names a shop's own work, in the order a shop would rank it", () => {
+  it("names a shop's own work in one short line (UX review S-07)", () => {
     // A person answering a prompt they can only answer once deserves to know
-    // it is their jobs and their money, not marketing.
+    // it is their jobs and their money, not marketing — and to read it at a glance.
     const copy = pushOfferCopy("ask");
-    expect(copy.body).toMatch(/offers your shop work/i);
-    expect(copy.body).toMatch(/waiting on your evidence/i);
+    expect(copy.title).toMatch(/job offers/i);
+    expect(copy.body).toMatch(/payouts/i);
     expect(copy.body).toMatch(/rider/i);
-    expect(copy.body).toMatch(/pays/i);
+    expect(copy.body).toMatch(/GRIDGO closed/i);
+    expect(`${copy.title} ${copy.body}`.split(/\s+/).length).toBeLessThanOrEqual(25);
     expect(copy.action).toMatch(/turn on/i);
   });
 
   it("promises nothing it cannot deliver — the work comes before the money", () => {
-    const body = pushOfferCopy("ask").body;
-    expect(body.indexOf("offers your shop work")).toBeLessThan(body.indexOf("evidence"));
+    const copy = pushOfferCopy("ask");
+    expect(`${copy.title} ${copy.body}`.indexOf("job offers")).toBeLessThan(`${copy.title} ${copy.body}`.indexOf("Payouts"));
   });
 
   it("promises a signed-out phone only what an unclaimed phone actually gets", () => {

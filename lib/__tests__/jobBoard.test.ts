@@ -57,6 +57,20 @@ describe("job board find and stamps", () => {
     expect(jobMatchesStage(late, "waiting_on_client", NOW)).toBe(true);
   });
 
+  it("never counts a cancelled or finished job as late, as its card does not (UX review S-05)", () => {
+    const due = "2026-08-31T04:00:00.000Z";
+    const jobs = [
+      job({ id: "running", state: "production", readyBy: due }),
+      job({ id: "cancelled", state: "cancelled", readyBy: due }),
+      job({ id: "completed", state: "completed", readyBy: due }),
+    ];
+    expect(jobMatchesStage(jobs[1], "late", NOW)).toBe(false);
+    expect(jobStageCounts(jobs, NOW).late).toBe(1);
+    expect(filterJobs(jobs, { ...DEFAULT_JOB_BOARD_QUERY, stage: "late" }, NOW).map((row) => row.id)).toEqual([
+      "running",
+    ]);
+  });
+
   it("offers three sorts — due date, newest, name — and never a second Late", () => {
     expect(JOB_SORTS.map((row) => row.value)).toEqual(["due_first", "newest", "name"]);
     expect(JOB_SORTS.map((row) => row.label)).toEqual(["Due date first", "Newest first", "A–Z"]);

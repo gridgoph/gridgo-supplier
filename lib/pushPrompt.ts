@@ -38,6 +38,18 @@ export function shouldOfferPushPrompt(input: {
   return elapsed < 0 || elapsed >= PUSH_PROMPT_REOFFER_MS;
 }
 
+/**
+ * The explainer opened in the last week, so Home does not ask again in a card
+ * a few rows down (UX review S-07): the shop just said "Not now". The card
+ * stays on Alerts and on a waiting job, so the way back is never gone, and
+ * Home draws it again when the week is up.
+ */
+export function explainerRecentlyOffered(lastOfferedAt: number | null, now: number): boolean {
+  if (lastOfferedAt === null) return false;
+  const elapsed = now - lastOfferedAt;
+  return elapsed >= 0 && elapsed < PUSH_PROMPT_REOFFER_MS;
+}
+
 /** One line of the explainer's list: what a notification is for. */
 export type PushPromptReason = {
   key: "offers" | "payouts" | "pickups" | "messages" | "reminders";

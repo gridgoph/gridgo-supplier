@@ -6,6 +6,7 @@ import {
   JOB_JOURNEY,
   journeyIndex,
   needsSupplierAction,
+  needsYouTag,
   presentJobStatus,
   presentOrderState,
   presentTimelineActor,
@@ -307,6 +308,20 @@ describe("job urgency helpers", () => {
   it("knows when nothing needs supplier action", () => {
     expect(needsSupplierAction(filed({ id: "x", state: "ready_for_dispatch" }))).toBe(false);
     expect(needsSupplierAction(job({ id: "y", state: "awaiting_downpayment" }))).toBe(false);
+  });
+});
+
+describe("what a job under Needs you is tagged with (UX review S-05)", () => {
+  it("names the thing the shop has to do, never the job's state", () => {
+    // A completed job that still owes its start-of-production photo.
+    expect(needsYouTag(job({ id: "c", state: "completed", payoutPlanVersion: 2, payoutMilestones: escrow() }))).toBe(
+      "Photo needed",
+    );
+    expect(needsYouTag(job({ id: "a", state: "supplier_assigned" }))).toBe("Accept or decline");
+  });
+
+  it("has no tag when nothing needs the shop", () => {
+    expect(needsYouTag(filed({ id: "x", state: "ready_for_dispatch" }))).toBeNull();
   });
 });
 

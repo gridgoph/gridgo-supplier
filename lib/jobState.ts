@@ -595,6 +595,37 @@ export function needsSupplierAction(
 }
 
 /**
+ * The few words a job card under "Needs you" wears instead of its state: the
+ * thing the shop has to do (UX review S-05). A finished job that still owes a
+ * photo read "Completed" in green under "Needs you", which says the opposite
+ * of why it is there. Null when the shop has nothing to do.
+ */
+export function needsYouTag(order: JobActionOrder, now: Date = new Date()): string | null {
+  const step = actionsForJob(order, now).find((action) => action.primary);
+  if (!step) return null;
+  switch (step.kind) {
+    case "accept":
+      return "Accept or decline";
+    case "start_production":
+      return "Start production";
+    case "add_proof":
+    case "add_production_photo":
+    case "add_packing_photo":
+      return "Photo needed";
+    case "send_finished_photos":
+      return "Finished photos needed";
+    case "add_receipt_scan":
+      return "Receipt scan needed";
+    case "enter_counter_code":
+      return "Hand over at the counter";
+    case "ready_for_pickup":
+      return step.label === "Package for pickup" ? "Pack for pickup" : step.label;
+    default:
+      return step.label;
+  }
+}
+
+/**
  * What the shop is waiting for when it has no action of its own. A screen that
  * only says "nothing to do" leaves a supplier guessing whose move it is.
  *

@@ -6,6 +6,7 @@ import { useGuidedSignup } from "@/store/guidedSignup";
 import { useHomePrinter } from "@/store/homePrinter";
 import { useShopHours } from "@/store/shopHours";
 import { useShopStatus } from "@/store/shopStatus";
+import { useExpressReach } from "@/store/expressReach";
 import { afterShopPlanLoads, useShopPlan } from "@/store/shopPlan";
 import { usePrivacyRequests } from "@/store/privacyRequests";
 import { useSignInNotice } from "@/store/signInNotice";
@@ -604,6 +605,7 @@ useSession.subscribe((state, previous) => {
   else useSignInNotice.getState().forgetHeld();
   useShopHours.getState().reset();
   useShopStatus.getState().reset();
+  useExpressReach.getState().reset();
   // Guided setup is read again for whoever is signed in now.
   useGuidedSignup.getState().reset();
   // Home printing (switch, level, private pin) is one account's.

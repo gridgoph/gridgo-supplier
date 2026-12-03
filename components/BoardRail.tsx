@@ -31,6 +31,8 @@ type Props = {
   onOnBoardChange: (value: OnBoardFilter) => void;
   onPickSort: () => void;
   onAdd: () => void;
+  /** False for a small board: only the count and the add button (UX review S-08). */
+  tools?: boolean;
 };
 
 /**
@@ -47,6 +49,10 @@ type Props = {
  * What never folds is the count and the wall/list toggle — those describe the
  * result, and the result is what the shop is looking at. The plus stays the one
  * yellow control on the screen.
+ *
+ * A board under ten listings gets only the count and the plus (`tools` false,
+ * `boardToolsShown` in `lib/catalogueBoard.ts`, UX review S-08): a hunt field,
+ * filters and a toggle for three samples pushed the samples below the fold.
  */
 export function BoardRail({
   count,
@@ -59,6 +65,7 @@ export function BoardRail({
   onOnBoardChange,
   onPickSort,
   onAdd,
+  tools = true,
 }: Props) {
   const colors = useThemeColors();
   const reduceMotion = useReducedMotion();
@@ -97,6 +104,7 @@ export function BoardRail({
           </View>
         </View>
 
+        {tools ? (
         <View
           className="flex-row rounded-field border border-outline bg-surface-variant p-1"
           accessibilityRole="radiogroup"
@@ -125,6 +133,7 @@ export function BoardRail({
             />
           </ViewButton>
         </View>
+        ) : null}
 
         {/* The first-run tour's "Add a listing" step lights this. */}
         <TourTarget step="catalogue.add">
@@ -140,6 +149,8 @@ export function BoardRail({
         </TourTarget>
       </View>
 
+      {!tools ? null : (
+      <>
       <BoardHuntField value={query.q} onHunt={onHunt} onFocusChange={setTyping} />
 
       {folded ? (
@@ -215,6 +226,8 @@ export function BoardRail({
             icon={ArrowUpDown}
           />
         </Animated.View>
+      )}
+      </>
       )}
     </View>
   );

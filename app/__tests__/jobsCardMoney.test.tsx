@@ -33,3 +33,23 @@ it("shows the shop amount and selected size even while a job waits on someone el
   expect(screen.getByText(/100 × A5 · gloss paper · ₱400\.00/)).toBeTruthy();
   expect(screen.queryByText(/₱515\.00/)).toBeNull();
 });
+
+it("tags a finished job under Needs you with what it needs, not Completed (UX review S-05)", async () => {
+  const owesPhoto: Order = {
+    ...job,
+    id: "ord_87654321",
+    state: "completed",
+    payoutPlanVersion: 2,
+    payoutMilestones: [
+      { code: "production_started", label: "Start of production", sharePercent: 40, releaseRequires: "shop_proof",
+        amountMinor: 16000, status: "pending_pof", pofFileIds: [], releasedAt: null },
+      { code: "delivered", label: "Delivered", sharePercent: 35, releaseRequires: "delivery_proof",
+        amountMinor: 14000, status: "released", pofFileIds: ["f1"], releasedAt: null },
+    ],
+  } as Order;
+  jest.mocked(api.listJobs).mockResolvedValue([owesPhoto]);
+  await render(<JobsScreen />);
+  expect(await screen.findByText("NEEDS YOU")).toBeTruthy();
+  expect(screen.getByText("Photo needed")).toBeTruthy();
+  expect(screen.queryByText("Completed")).toBeNull();
+});

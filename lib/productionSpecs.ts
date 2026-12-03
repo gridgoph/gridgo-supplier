@@ -42,12 +42,26 @@ export function orderProductionItems(order: Pick<Order, "id" | "title" | "quanti
     structuredSpec: { size: order.size, material: order.material, finish: order.finish }, options: [], artworkFileId: null, mockupFileId: null }];
 }
 
+/** Keep the first spelling of each value, preferring one written with a capital. */
+function distinctIgnoringCase(values: string[]): string[] {
+  const kept = new Map<string, string>();
+  for (const value of values) {
+    const key = value.trim().toLowerCase();
+    const held = kept.get(key);
+    if (held == null || (held === held.toLowerCase() && value !== value.toLowerCase())) kept.set(key, value.trim());
+  }
+  return [...kept.values()];
+}
+
 /** Compact item specs, using the same production snapshots as the job brief. */
 export function orderSpecSummary(order: Parameters<typeof orderProductionItems>[0]): string {
   return orderProductionItems(order).map((item) => {
     const rows = productionSpecRows(item);
-    const size = rows.filter((row) => /\bsize\b/i.test(row.label) && row.label !== "Pack size")
-      .map((row) => row.value).join(" / ");
+    // Said once (UX review S-05): a size GRIDGO sends twice, once as its code
+    // and once as its name, read "standard / Standard".
+    const size = distinctIgnoringCase(
+      rows.filter((row) => /\bsize\b/i.test(row.label) && row.label !== "Pack size").map((row) => row.value),
+    ).join(" / ");
     const material = rows.find((row) => row.label.toLowerCase() === "material")?.value;
     return [`${item.quantity} × ${size || "size not set"}`, material].filter(Boolean).join(" · ");
   }).join("; ");

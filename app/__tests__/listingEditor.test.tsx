@@ -601,12 +601,13 @@ describe("the listing editor", () => {
 
     expect(await screen.findByLabelText("Max printer width in feet")).toBeTruthy();
     expect(screen.getByText(/5 ft printers/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Put on the board" }).props.accessibilityState).toEqual(
-      expect.objectContaining({ disabled: true }),
-    );
+    // The missing step stands in for the action; no yellow button that cannot be pressed.
+    expect(screen.queryByRole("button", { name: "Put on the board" })).toBeNull();
     expect(
-      screen.getAllByText("Set your max printer width in feet before it can go on the board.").length,
-    ).toBeGreaterThan(0);
+      within(screen.getByTestId("step-before-board")).getByText(
+        "Set your max printer width in feet before it can go on the board.",
+      ),
+    ).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText("Increase Max printer width in feet"));
     await waitFor(() => {
@@ -614,6 +615,7 @@ describe("the listing editor", () => {
         expect.objectContaining({ disabled: false }),
       );
     });
+    expect(screen.queryByTestId("step-before-board")).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Put on the board" }));
     // Photo policies first: nothing goes up until the shop confirms.
@@ -935,7 +937,10 @@ describe("the listing editor under review and take-down", () => {
 
     expect(await screen.findByText("Pending review")).toBeTruthy();
     expect(screen.queryByRole("button", { name: "Submit for review" })).toBeNull();
-    expect(screen.getByRole("button", { name: "Saved" })).toBeTruthy();
+    // Nothing to save is said, not drawn as a button that cannot be pressed.
+    expect(screen.getByText("All changes saved")).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "Saved" })).toBeNull();
+    expect(screen.queryByLabelText("Loading this listing")).toBeNull();
   });
 
   it("keeps an approved listing Live while its edits wait for review", async () => {
@@ -950,6 +955,35 @@ describe("the listing editor under review and take-down", () => {
     expect(screen.getByText("Pending review")).toBeTruthy();
     expect(screen.getByText(/Clients see the approved version until then/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "Take it off the board" })).toBeTruthy();
+  });
+
+  it("keeps Take it off the board away from Save, and asks before it does anything", async () => {
+    (loadListing as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: finishedListing({ onTheBoard: true, hasApprovedVersion: true, reviewStatus: "approved" }),
+    });
+
+    view = await render(<ListingScreen />);
+
+    const takeOff = await screen.findByRole("button", { name: "Take it off the board" });
+    expect(screen.getByText("All changes saved")).toBeTruthy();
+    // It sits with Remove at the end of the form, not in the foot beside Save.
+    const labels = screen
+      .getAllByRole("button")
+      .map((b) => within(b).queryAllByText(/./).map((t) => t.props.children).join(" "));
+    const takeOffAt = labels.indexOf("Take it off the board");
+    const removeAt = labels.indexOf("Remove this listing");
+    expect(takeOffAt).toBeGreaterThan(-1);
+    expect(removeAt).toBe(takeOffAt + 1);
+
+    await fireEvent.press(takeOff);
+    await waitFor(() => expect(useSheets.getState().confirm).not.toBeNull());
+    expect(useSheets.getState().confirm?.request).toEqual(
+      expect.objectContaining({ confirmLabel: "Take it off", destructive: true }),
+    );
+    expect(saveListing).not.toHaveBeenCalled();
+    await act(async () => settleConfirm(false));
+    expect(saveListing).not.toHaveBeenCalled();
   });
 
   describe("Check your production time", () => {

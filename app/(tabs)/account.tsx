@@ -31,6 +31,7 @@ import { isMatchable, isShopManager, isShopStaff, isVerifiedShop, useSession, ve
 import { useShopContact } from "@/store/shopContact";
 import { useShopHours } from "@/store/shopHours";
 import { useShopStatus } from "@/store/shopStatus";
+import { useExpressReach } from "@/store/expressReach";
 import { useShopWorker } from "@/store/shopWorker";
 import { useTour } from "@/store/tour";
 
@@ -284,9 +285,11 @@ function OwnerAccount() {
   const shopStatus = useShopStatus((s) => s.status);
   const loadStatus = useShopStatus((s) => s.load);
   const saveStatus = useShopStatus((s) => s.save);
+  const expressReach = useExpressReach((s) => s.reach);
   useFocusEffect(
     useCallback(() => {
       void loadStatus();
+      void useExpressReach.getState().load();
     }, [loadStatus]),
   );
   const [signFeedback, setSignFeedback] = useState<{ ok: boolean; message: string; undo?: boolean } | null>(null);
@@ -377,6 +380,7 @@ function OwnerAccount() {
           imageUrl={clerkUser?.imageUrl}
           subtitle={user?.shop?.label || personName}
           status={shopStatus}
+          expressReach={expressReach}
           canChange
           onSignPress={() => void pressSign()}
           verification={{ approved: isVerifiedShop(user), verifyLater: verifyLater(user) }}

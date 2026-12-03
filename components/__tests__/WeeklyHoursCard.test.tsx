@@ -38,9 +38,11 @@ describe("WeeklyHoursCard", () => {
     await render(<WeeklyHoursCard hours={hours()} now={NOW} saving={false} onSave={jest.fn()} />);
     expect(screen.queryByText(/not available yet/)).toBeNull();
     for (const day of ["Monday", "Saturday"]) {
-      expect(screen.getByLabelText(`${day}, different hours`).props.accessibilityState.checked).toBe(false);
+      expect(screen.getByLabelText(new RegExp(`^${day}, `)).props.accessibilityState.checked).toBe(false);
     }
     expect(screen.getAllByText("8:00 AM–6:00 PM")).toHaveLength(6);
+    // The label says what the row shows (UX review S-11).
+    expect(screen.getByLabelText("Monday, 8:00 AM–6:00 PM, usual hours")).toBeTruthy();
     expect(screen.queryByText("Save weekly hours")).toBeNull();
     expect(screen.queryByLabelText(/Saturday opening time/)).toBeNull();
   });
@@ -50,8 +52,8 @@ describe("WeeklyHoursCard", () => {
     (askPick as jest.Mock).mockResolvedValueOnce("420").mockResolvedValueOnce("900");
     await render(<WeeklyHoursCard hours={hours()} now={NOW} saving={false} onSave={onSave} />);
 
-    await act(async () => fireEvent.press(screen.getByLabelText("Saturday, different hours")));
-    expect(screen.getByLabelText("Saturday, different hours").props.accessibilityState.checked).toBe(true);
+    await act(async () => fireEvent.press(screen.getByLabelText(/^Saturday, /)));
+    expect(screen.getByLabelText(/^Saturday, /).props.accessibilityState.checked).toBe(true);
     await act(async () => fireEvent.press(screen.getByLabelText("Saturday opening time, 8:00 AM")));
     expect(askPick).toHaveBeenLastCalledWith(expect.objectContaining({ title: "Saturday opens", body: "Saturday only." }));
     await act(async () => fireEvent.press(screen.getByLabelText("Saturday closing time, 6:00 PM")));
@@ -76,11 +78,11 @@ describe("WeeklyHoursCard", () => {
         onSave={onSave}
       />,
     );
-    expect(screen.getByLabelText("Saturday, different hours").props.accessibilityState.checked).toBe(true);
+    expect(screen.getByLabelText(/^Saturday, /).props.accessibilityState.checked).toBe(true);
     expect(screen.getByText("7:00 AM–3:00 PM")).toBeTruthy();
     expect(screen.queryByText("Save weekly hours")).toBeNull();
 
-    await act(async () => fireEvent.press(screen.getByLabelText("Saturday, different hours")));
+    await act(async () => fireEvent.press(screen.getByLabelText(/^Saturday, /)));
     await act(async () => fireEvent.press(screen.getByText("Save weekly hours")));
     expect(payload((onSave.mock.calls[0] as unknown as [WeekDraft])[0]).weekdayOverrides).toEqual([]);
   });
@@ -109,7 +111,7 @@ describe("WeeklyHoursCard", () => {
     }
     (askPick as jest.Mock).mockResolvedValueOnce("900");
     await render(<Harness />);
-    await act(async () => fireEvent.press(screen.getByLabelText("Saturday, different hours")));
+    await act(async () => fireEvent.press(screen.getByLabelText(/^Saturday, /)));
     await act(async () => fireEvent.press(screen.getByLabelText("Saturday closing time, 6:00 PM")));
     await act(async () => fireEvent.press(screen.getByText("Save weekly hours")));
     expect(screen.getByText("Saving…")).toBeTruthy();
@@ -138,7 +140,7 @@ describe("WeeklyHoursCard", () => {
     const onSave = jest.fn(async () => null);
     (askPick as jest.Mock).mockResolvedValueOnce("420");
     await render(<WeeklyHoursCard hours={hours()} now={NOW} saving={false} onSave={onSave} />);
-    await act(async () => fireEvent.press(screen.getByLabelText("Saturday, different hours")));
+    await act(async () => fireEvent.press(screen.getByLabelText(/^Saturday, /)));
     await act(async () => fireEvent.press(screen.getByLabelText("Saturday closing time, 6:00 PM")));
     await act(async () => fireEvent.press(screen.getByText("Save weekly hours")));
     expect(onSave).not.toHaveBeenCalled();
@@ -150,7 +152,7 @@ describe("WeeklyHoursCard", () => {
     const onSave = jest.fn(async () => refusal);
     (askPick as jest.Mock).mockResolvedValueOnce("900");
     const { toJSON } = await render(<WeeklyHoursCard hours={hours()} now={NOW} saving={false} onSave={onSave} />);
-    await act(async () => fireEvent.press(screen.getByLabelText("Saturday, different hours")));
+    await act(async () => fireEvent.press(screen.getByLabelText(/^Saturday, /)));
     await act(async () => fireEvent.press(screen.getByLabelText("Saturday closing time, 6:00 PM")));
     await act(async () => fireEvent.press(screen.getByText("Save weekly hours")));
     expect(screen.getByText(refusal)).toBeTruthy();
@@ -158,6 +160,6 @@ describe("WeeklyHoursCard", () => {
     const text = JSON.stringify(toJSON());
     expect(text.indexOf(refusal)).toBeGreaterThan(text.indexOf("Saturday closing time"));
     expect(text.indexOf(refusal)).toBeLessThan(text.indexOf("Save weekly hours"));
-    expect(text.indexOf(refusal)).toBeGreaterThan(text.indexOf("Friday, different hours"));
+    expect(text.indexOf(refusal)).toBeGreaterThan(text.indexOf("Friday, 8:00 AM–6:00 PM, usual hours"));
   });
 });
