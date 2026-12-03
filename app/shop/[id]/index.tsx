@@ -1,4 +1,4 @@
-import { CircleCheck, Link2 } from "lucide-react-native";
+import { CircleCheck, CircleDashed, Link2 } from "lucide-react-native";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
@@ -1389,14 +1389,15 @@ export default function ListingScreen() {
           )
         ) : (
           <View className="gap-3">
-            <PrimaryButton
-              label={busy ? "Saving…" : "Put on the board"}
-              disabled={busy || blockers.length > 0 || expressBlocked}
-              onPress={() => void putOnBoard()}
-            />
             {blockers.length ? (
-              <Text className="text-caption text-text-muted">{blockers[0]}</Text>
-            ) : null}
+              <StepBeforeBoard step={blockers[0]} />
+            ) : (
+              <PrimaryButton
+                label={busy ? "Saving…" : "Put on the board"}
+                disabled={busy || expressBlocked}
+                onPress={() => void putOnBoard()}
+              />
+            )}
             {dirty || busy ? (
               <SecondaryButton
                 label={busy ? "Saving…" : "Save draft"}
@@ -1463,6 +1464,22 @@ function SavedNote() {
     <View className="h-11 flex-row items-center justify-center gap-2" accessibilityLiveRegion="polite">
       <CircleCheck size={18} color={colors.success} strokeWidth={2} aria-hidden />
       <Text className="text-body text-text-secondary">All changes saved</Text>
+    </View>
+  );
+}
+
+/**
+ * What still stands between a hidden listing and the board, in place of a
+ * yellow "Put on the board" that cannot be pressed: a disabled yellow button
+ * is not a state, and it read as a muddy block. The action comes back as soon
+ * as the step is done.
+ */
+function StepBeforeBoard({ step }: { step: string }) {
+  const colors = useThemeColors();
+  return (
+    <View className="min-h-11 flex-row items-center gap-3" testID="step-before-board">
+      <CircleDashed size={20} color={colors.textSecondary} strokeWidth={2} aria-hidden />
+      <Text className="min-w-0 flex-1 text-body text-text-primary">{step}</Text>
     </View>
   );
 }

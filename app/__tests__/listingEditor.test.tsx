@@ -601,12 +601,13 @@ describe("the listing editor", () => {
 
     expect(await screen.findByLabelText("Max printer width in feet")).toBeTruthy();
     expect(screen.getByText(/5 ft printers/)).toBeTruthy();
-    expect(screen.getByRole("button", { name: "Put on the board" }).props.accessibilityState).toEqual(
-      expect.objectContaining({ disabled: true }),
-    );
+    // The missing step stands in for the action; no yellow button that cannot be pressed.
+    expect(screen.queryByRole("button", { name: "Put on the board" })).toBeNull();
     expect(
-      screen.getAllByText("Set your max printer width in feet before it can go on the board.").length,
-    ).toBeGreaterThan(0);
+      within(screen.getByTestId("step-before-board")).getByText(
+        "Set your max printer width in feet before it can go on the board.",
+      ),
+    ).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText("Increase Max printer width in feet"));
     await waitFor(() => {
@@ -614,6 +615,7 @@ describe("the listing editor", () => {
         expect.objectContaining({ disabled: false }),
       );
     });
+    expect(screen.queryByTestId("step-before-board")).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Put on the board" }));
     // Photo policies first: nothing goes up until the shop confirms.
