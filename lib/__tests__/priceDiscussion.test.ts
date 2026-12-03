@@ -79,9 +79,15 @@ describe("Discuss price is offered", () => {
   });
 
   it("not once the minute is up, on a group order, or on a pay-first job", () => {
-    expect(canDiscussPrice(offer(), { staff: false, now: new Date("2026-12-03T00:01:00.000Z") })).toBe(false);
+    expect(canDiscussPrice(offer(), { staff: false, now: new Date("2026-12-03T00:01:00.000Z"), clockKnown: true })).toBe(false);
     expect(canDiscussPrice(offer({ groupOrder: { memberCount: 3 } }), { staff: false, now })).toBe(false);
     expect(canDiscussPrice(offer({ expressOrder: {} }), { staff: false, now })).toBe(false);
+  });
+
+  it("without GRIDGO's time (a browser), stays offered while GRIDGO still says the offer is pending", () => {
+    const late = new Date("2026-12-03T00:01:30.000Z"); // 30 s past the minute on this phone's clock
+    expect(canDiscussPrice(offer(), { staff: false, now: late, clockKnown: false })).toBe(true);
+    expect(canDiscussPrice(offer(), { staff: false, now: late, clockKnown: true })).toBe(false);
   });
 });
 

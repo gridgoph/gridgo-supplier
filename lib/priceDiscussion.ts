@@ -189,14 +189,15 @@ export function isDiscussing(discussion: PriceDiscussion | null | undefined): di
  */
 export function canDiscussPrice(
   order: Pick<Order, "state" | "shopAcceptance" | "supplierPriceMinor"> & { expressOrder?: unknown; groupOrder?: unknown },
-  { staff, now = new Date() }: { staff: boolean; now?: Date },
+  { staff, now = new Date(), clockKnown = serverClockKnown() }: { staff: boolean; now?: Date; clockKnown?: boolean },
 ): boolean {
   if (staff || order.state !== "supplier_assigned" || order.groupOrder) return false;
   const express = obj(order.expressOrder);
   if (express?.acceptFlow !== 2 || express.priceDiscussion) return false;
   if (order.shopAcceptance?.status !== "pending") return false;
   const deadline = Date.parse(order.shopAcceptance.deadlineAt ?? "");
-  if (Number.isNaN(deadline) || deadline <= now.getTime()) return false;
+  // Past the minute only on GRIDGO's clock; without it, GRIDGO's "pending" stands.
+  if (Number.isNaN(deadline) || (clockKnown && deadline <= now.getTime())) return false;
   return typeof order.supplierPriceMinor === "number" && order.supplierPriceMinor > 0;
 }
 

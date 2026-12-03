@@ -31,9 +31,10 @@ export const MAX_RETRIES = 10;
  *
  * The time is the server's deadline read on GRIDGO's clock
  * (`lib/serverClock.ts`), never a phone-side timer: this only draws how far
- * away it is. Where GRIDGO's time cannot be read (a browser), the phone's
- * clock running out says "Checking…" rather than 0:00, and asks GRIDGO again:
- * a phone a few minutes fast must not announce an end GRIDGO has not reached.
+ * away it is. Where GRIDGO's time cannot be read (a browser), any figure
+ * would be the phone's own guess, wrong in either direction by however far
+ * its clock is off, so the pill says "Checking…" instead; when the phone's
+ * clock passes the deadline it asks GRIDGO again, and GRIDGO's status ends it.
  */
 export function CountdownPill({ deadlineAt, purpose, onExpire, testID }: Props) {
   const deadline = Date.parse(deadlineAt);
@@ -41,7 +42,7 @@ export function CountdownPill({ deadlineAt, purpose, onExpire, testID }: Props) 
   const now = useServerNow(valid ? 1000 : null);
   const remainingMs = valid ? Math.max(0, deadline - now.getTime()) : 0;
   const expired = valid && remainingMs <= 0;
-  const unsure = expired && !serverClockKnown();
+  const unsure = valid && !serverClockKnown();
   const label = unsure ? "Checking…" : formatCountdown(remainingMs);
 
   const latest = useRef(onExpire);

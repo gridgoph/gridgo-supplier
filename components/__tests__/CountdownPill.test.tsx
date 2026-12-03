@@ -56,3 +56,12 @@ it("says 0:00 on a phone that knows GRIDGO's clock", async () => {
   expect(screen.getByTestId("pill-time")).toHaveTextContent("0:00");
   await view.unmount();
 });
+
+it("shows no figure at all on a phone that cannot read GRIDGO's clock, even with time left", async () => {
+  resetServerClock(0, false);
+  const view = await render(
+    <CountdownPill deadlineAt={new Date(Date.now() + 240_000).toISOString()} purpose="left to agree a price" testID="pill" />,
+  );
+  expect(screen.getByTestId("pill-time")).toHaveTextContent("Checking…");
+  await view.unmount();
+});

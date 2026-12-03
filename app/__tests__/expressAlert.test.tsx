@@ -5,6 +5,7 @@ import ExpressOfferScreen from "@/app/express-offer";
 import DeclineJobScreen from "@/app/job/[id]/decline";
 import * as api from "@/lib/api";
 import { ALERT_DECLINE_REASON } from "@/lib/expressAlert";
+import { resetServerClock } from "@/lib/serverClock";
 import { useSession } from "@/store/session";
 import { askConfirm } from "@/store/sheets";
 import { useToasts } from "@/store/toasts";
@@ -55,6 +56,8 @@ beforeEach(() => {
   (api.getFile as jest.Mock).mockResolvedValue({ originalFilename: "Sample-Quotation.pdf" });
   useSession.setState({ user: owner });
   useToasts.getState().clear();
+  // A phone that has read GRIDGO's time (lib/serverClock.ts).
+  resetServerClock();
 });
 
 it("shows the clock, what the printing pays, the pages and the file (report 14BC3220, P1-R1)", async () => {
@@ -155,6 +158,36 @@ it("says time is up when the minute ran out", async () => {
   expect(screen.getByText("Back to To do")).toBeTruthy();
   expect(screen.queryByTestId("express-alert-clock")).toBeNull();
   await view.unmount();
+});
+
+describe("in a browser, where GRIDGO's time cannot be read", () => {
+  beforeEach(() => resetServerClock(0, false));
+
+  it("never says time's up on the phone's clock alone: every answer stays while GRIDGO says pending, and it asks GRIDGO again", async () => {
+    // On this phone's clock the minute ended 10 s ago; GRIDGO still says pending, then says it timed out.
+    const late = offer({ secondsLeft: -10 });
+    const expired = { ...late, shopAcceptance: { ...late.shopAcceptance!, status: "timed_out" as const } } as api.Order;
+    (api.getOrder as jest.Mock).mockResolvedValueOnce(late).mockResolvedValueOnce(late).mockResolvedValue(expired);
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByTestId("express-alert-decline")).toBeTruthy();
+    expect(screen.getByTestId("express-alert-accept")).toBeTruthy();
+    expect(screen.getByTestId("express-alert-discuss")).toBeTruthy();
+    expect(screen.queryByText("Time's up")).toBeNull();
+    expect(screen.getByTestId("express-alert-clock")).toHaveTextContent("Checking…");
+    // GRIDGO is asked again, and its own answer ends the minute.
+    expect(await screen.findByText("Back to To do", {}, { timeout: 8000 })).toBeTruthy();
+    expect(screen.queryByTestId("express-alert-decline")).toBeNull();
+    expect((api.getOrder as jest.Mock).mock.calls.length).toBeGreaterThan(2);
+    await view.unmount();
+  }, 15000);
+
+  it("shows no figure while the minute runs either, since the phone's clock may be off in either direction", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(offer({ secondsLeft: 40 }));
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByTestId("express-alert-clock")).toHaveTextContent("Checking…");
+    expect(screen.getByTestId("express-alert-clock").props.accessibilityLabel).toBe("Checking the time left with GRIDGO");
+    await view.unmount();
+  });
 });
 
 it("says so when someone on the team already answered", async () => {

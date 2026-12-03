@@ -240,7 +240,8 @@ export default function SendPriceSheet() {
               ) : null}
             </View>
 
-            <View className="gap-1">
+            {/* P1-R3 sets the note 16pt under the reasons, closer than the other groups. */}
+            <View className="-mt-1 gap-1">
               <Text className="text-body text-text-secondary" style={{ lineHeight: 16 }}>
                 {`Short note (optional, ${PRICE_NOTE_MAX} characters)`}
               </Text>
@@ -265,7 +266,9 @@ export default function SendPriceSheet() {
             ) : null}
 
             <View className="rounded-card bg-surface-variant px-3 py-2.5">
-              <Text className="text-body text-text-secondary">{SEND_PRICE_NOTE}</Text>
+              <Text className="text-body text-text-secondary" style={{ lineHeight: 19 }}>
+                {SEND_PRICE_NOTE}
+              </Text>
             </View>
 
             {error ? (

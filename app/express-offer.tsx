@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowLeft, MessageSquare, X } from "lucide-react-native";
 
 import { ErrorNotice } from "@/components/ErrorNotice";
-import { CountdownPill } from "@/components/express/CountdownPill";
+import { CountdownPill, EXPIRED_RETRY_MS, MAX_RETRIES as EXPIRED_RETRY_LIMIT } from "@/components/express/CountdownPill";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { Pressable } from "@/components/Pressable";
 import { SkeletonBlock } from "@/components/Skeleton";
@@ -14,6 +14,7 @@ import { useChatAgreement } from "@/hooks/useChatAgreement";
 import { useJob } from "@/hooks/useJob";
 import { useLastExpressJob } from "@/hooks/useLastExpressJob";
 import { useServerNow } from "@/hooks/useNow";
+import { serverClockKnown } from "@/lib/serverClock";
 import { usePriceDiscussion } from "@/hooks/usePriceDiscussion";
 import { useThemeColors } from "@/hooks/useTheme";
 import { useUploadedNames } from "@/hooks/useUploadedNames";
@@ -90,6 +91,9 @@ export default function ExpressOfferScreen() {
   const names = useUploadedNames(fileIds);
   const now = useServerNow(job ? acceptWindowTickMs(acceptWindow(job)) : null);
   const window = job ? acceptWindow(job, now) : ({ kind: "none" } as const);
+  // Without GRIDGO's time (a browser) the phone's clock only guesses: the
+  // minute is over when GRIDGO says so, never on this phone's say alone.
+  const clockKnown = serverClockKnown();
 
   const [busy, setBusy] = useState<"accept" | "decline" | "discuss" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -188,10 +192,32 @@ export default function ExpressOfferScreen() {
       ? "gone"
       : !pending
         ? job.shopAcceptance?.status === "accepted" ? "accepted" : "gone"
-        : window.kind === "expired"
+        : window.kind === "expired" && clockKnown
           ? "timed_out"
           : null;
   const outcome = answered ?? (busy || withheld ? null : settled);
+
+  // Past the minute on this phone's guess while GRIDGO still says pending:
+  // keep every answer open and ask GRIDGO again, a few times, a few seconds apart.
+  const askGridgo = !clockKnown && pending && window.kind === "expired" && !outcome;
+  const readJobAgain = useRef(reload);
+  useEffect(() => {
+    readJobAgain.current = reload;
+  }, [reload]);
+  useEffect(() => {
+    if (!askGridgo) return;
+    let reads = 1;
+    void readJobAgain.current();
+    const timer = setInterval(() => {
+      if (reads >= EXPIRED_RETRY_LIMIT) {
+        clearInterval(timer);
+        return;
+      }
+      reads += 1;
+      void readJobAgain.current();
+    }, EXPIRED_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [askGridgo]);
 
   const needsTick = job ? hasSpecialInstructions(job) : false;
   const notes = job && needsTick ? itemInstructions(job).map((note) => note.text).filter(Boolean).join("\n") : "";
@@ -305,8 +331,9 @@ export default function ExpressOfferScreen() {
     }
   }
 
-  const running = window.kind === "running" || window.kind === "spans_closed";
-  const remainingMs = running ? window.deadlineAt.getTime() - now.getTime() : 0;
+  const running =
+    window.kind === "running" || window.kind === "spans_closed" || (!clockKnown && pending && window.kind === "expired");
+  const remainingMs = window.kind === "running" || window.kind === "spans_closed" ? window.deadlineAt.getTime() - now.getTime() : 0;
   const acceptLabel = busy === "accept" ? "Accepting…" : total != null ? `Accept · ${formatPhp(total)}` : "Accept";
 
   return (
@@ -341,10 +368,10 @@ export default function ExpressOfferScreen() {
                 className="text-display font-bold text-accent-on"
                 style={{ fontVariant: ["tabular-nums"], lineHeight: 34 }}
                 accessibilityRole="timer"
-                accessibilityLabel={`${formatCountdown(remainingMs)} left to accept`}
+                accessibilityLabel={clockKnown ? `${formatCountdown(remainingMs)} left to accept` : "Checking the time left with GRIDGO"}
                 testID="express-alert-clock"
               >
-                {formatCountdown(remainingMs)}
+                {clockKnown ? formatCountdown(remainingMs) : "Checking…"}
               </Text>
             </View>
             {job && goesToNextShop(job) ? (
@@ -430,8 +457,9 @@ export default function ExpressOfferScreen() {
         ) : null}
 
         {discussable ? (
-          <View className="rounded-card border border-action-yellow bg-action-yellow-soft p-4" testID="express-alert-discuss-tip">
-            <Text className="text-body-lg text-text-primary">
+          <View className="rounded-card border border-action-yellow bg-action-yellow-soft px-3.5 py-3" testID="express-alert-discuss-tip">
+            {/* P1-R1's tip: 15pt type on 19pt lines, three lines in an 82pt panel. */}
+            <Text className="text-body text-text-primary" style={{ fontSize: 15, lineHeight: 19 }}>
               {DISCUSS_PRICE_TIP.before}
               <Text className="font-bold">{DISCUSS_PRICE_TIP.bold}</Text>
               {DISCUSS_PRICE_TIP.after}
