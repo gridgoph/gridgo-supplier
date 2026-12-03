@@ -303,6 +303,19 @@ describe("phone notifications on Home", () => {
     await view.unmount();
   });
 
+  it("holds the blocked phone's settings card back too, the week after Not now (UX review S-07)", async () => {
+    usePush.setState({ supported: true, permission: "blocked", error: null, busy: false });
+    usePushPrompt.setState({ lastOfferedAt: Date.now() - 60_000 });
+    signIn(approvedShop);
+
+    const view = await render(<HomeScreen />);
+
+    await screen.findByLabelText("Alerts");
+    expect(screen.queryByText("Notifications are off for GRIDGO")).toBeNull();
+    usePushPrompt.setState({ lastOfferedAt: null });
+    await view.unmount();
+  });
+
   it("draws nothing once the phone allows them", async () => {
     usePush.setState({ supported: true, permission: "granted", error: null, busy: false });
     signIn(approvedShop);
