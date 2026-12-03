@@ -105,6 +105,19 @@ describe("the shop status sheet", () => {
     expect(router.replace).not.toHaveBeenCalled();
   });
 
+  it("says so when notifications are allowed but GRIDGO's channel is off, and opens that channel (PR review 04)", async () => {
+    const openChannelSettings = jest.fn(async () => {});
+    usePush.setState({ supported: true, permission: "granted", channel: "off", openChannelSettings });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));
+    view = await render(<ShopStatusSheet />);
+
+    expect(await screen.findByText("GRIDGO notifications are off on this phone")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Turn on notifications on this phone" }));
+    expect(openChannelSettings).toHaveBeenCalledTimes(1);
+    expect(router.replace).not.toHaveBeenCalled();
+    usePush.setState({ channel: "unknown" });
+  });
+
   it("says nothing about notifications when they are on, or when Ping me is off", async () => {
     usePush.setState({ supported: true, permission: "granted" });
     (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));

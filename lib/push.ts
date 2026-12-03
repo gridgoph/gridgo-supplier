@@ -386,12 +386,24 @@ export function pushOffer(input: {
 }
 
 /**
- * Whether a setting that promises a ping is promising something this phone
- * cannot deliver: push works here, but the shop has not turned it on, or has
- * refused it. `unknown` is a permission not read yet, so it says nothing.
+ * Why a setting that promises a ping is promising something this phone cannot
+ * deliver, or null when it can: push works here, but the shop has not turned
+ * notifications on (`ask`), has refused them (`blocked`), or allowed them and
+ * then switched GRIDGO's own Android channel off (`channel_off`). `unknown`
+ * is a permission or channel not read yet, so it says nothing.
  */
-export function phoneMissesPings(supported: boolean, permission: PushPermission): boolean {
-  return supported && (permission === "undetermined" || permission === "blocked");
+export type PingsOff = "ask" | "blocked" | "channel_off";
+
+export function pingsOff(input: {
+  supported: boolean;
+  permission: PushPermission;
+  channel?: ChannelAudibility;
+}): PingsOff | null {
+  if (!input.supported) return null;
+  if (input.permission === "undetermined") return "ask";
+  if (input.permission === "blocked") return "blocked";
+  if (input.permission === "granted" && input.channel === "off") return "channel_off";
+  return null;
 }
 
 /**

@@ -19,7 +19,7 @@ import {
 } from "@/lib/expressReach";
 import { expressSettingsHref } from "@/lib/express";
 import { expressStalled, isPaused, NIGHT_CHOICES, PAUSE_CHOICES, pauseLine, type NightJobs, type ShopStatusPatch } from "@/lib/shopStatus";
-import { phoneMissesPings } from "@/lib/push";
+import { pingsOff, type PingsOff } from "@/lib/push";
 import { openNotificationSettings, usePush } from "@/store/push";
 import { canRunShop, isShopStaff, useSession } from "@/store/session";
 import { useExpressReach } from "@/store/expressReach";
@@ -52,6 +52,8 @@ export default function ShopStatusSheet() {
   const expressReach = useExpressReach((s) => s.reach);
   const pushSupported = usePush((s) => s.supported);
   const permission = usePush((s) => s.permission);
+  const channel = usePush((s) => s.channel);
+  const pingsOffReason = pingsOff({ supported: pushSupported, permission, channel });
 
   useEffect(() => {
     void load();
@@ -147,9 +149,7 @@ export default function ShopStatusSheet() {
               disabled={locked}
               onChange={(next) => void change({ printerDemandPings: next })}
             />
-            {status.printerDemandPings && phoneMissesPings(pushSupported, permission) ? (
-              <PingsOffNote blocked={permission === "blocked"} />
-            ) : null}
+            {status.printerDemandPings && pingsOffReason ? <PingsOffNote reason={pingsOffReason} /> : null}
           </SettingRow>
 
           <View className="gg-divider" />
@@ -221,15 +221,23 @@ function ExpressNoProductNotice({ listing }: { listing: Extract<ExpressReach, { 
  * "Ping me" is on, but this phone has notifications off, so no ping can arrive
  * (UX review S-12). Turning them on goes through the explainer, which with the
  * Home card is the only place allowed to raise the system dialog; a blocked
- * phone goes to its own settings, the only place that can undo a refusal.
+ * phone goes to its own settings, the only place that can undo a refusal; and
+ * a phone that allowed notifications but switched GRIDGO's channel off goes to
+ * that channel's own settings.
  */
-function PingsOffNote({ blocked }: { blocked: boolean }) {
+function PingsOffNote({ reason }: { reason: PingsOff }) {
   return (
     <View className="-mt-1 mb-2 flex-row flex-wrap items-center gap-x-2" testID="pings-off-note">
-      <Text className="text-caption text-warning">Notifications are off on this phone</Text>
+      <Text className="text-caption text-warning">
+        {reason === "channel_off" ? "GRIDGO notifications are off on this phone" : "Notifications are off on this phone"}
+      </Text>
       <Pressable
         onPress={() => {
-          if (blocked) {
+          if (reason === "channel_off") {
+            void usePush.getState().openChannelSettings();
+            return;
+          }
+          if (reason === "blocked") {
             void openNotificationSettings();
             return;
           }
