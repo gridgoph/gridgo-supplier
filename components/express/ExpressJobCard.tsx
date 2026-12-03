@@ -3,6 +3,7 @@ import { Pressable } from "@/components/Pressable";
 import { router } from "expo-router";
 import { Printer, Zap } from "lucide-react-native";
 
+import { CountdownPill } from "@/components/express/CountdownPill";
 import { GroupOrderChip } from "@/components/GroupOrderChip";
 import { OnTheWayCard } from "@/components/express/OnTheWayCard";
 import { OrderReference } from "@/components/OrderReference";
@@ -16,6 +17,7 @@ import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptW
 import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
 import { expressGroup, pinHandover } from "@/lib/expressOrder";
+import { isDiscussing, priceDiscussionOf } from "@/lib/priceDiscussion";
 import { counterWorkLine, expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
 import { useHomePrinter } from "@/store/homePrinter";
 
@@ -56,6 +58,9 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   const givable = home && !offer && canGiveBack(job);
   const giveBack = giveBackWindow(job, now);
   const group = expressGroup(job);
+  // Discuss price holds the minute (report 14BC3220): the card leads back to the chat, not to an Accept GRIDGO would refuse.
+  const discussion = offer ? priceDiscussionOf(job) : null;
+  const discussing = isDiscussing(discussion);
 
   const details = () => router.push({ pathname: "/job/[id]", params: { id: job.id } });
 
@@ -92,7 +97,14 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
             <OrderReference id={job.id} />
           </View>
         )}
-        {offer && !expired && (window.kind === "running" || window.kind === "spans_closed") ? (
+        {discussing && discussion?.deadlineAt ? (
+          <CountdownPill
+            deadlineAt={discussion.deadlineAt}
+            purpose="left to agree a price"
+            onExpire={() => void reload()}
+            testID="express-card-discussion-clock"
+          />
+        ) : offer && !expired && (window.kind === "running" || window.kind === "spans_closed") ? (
           <Text
             className={
               window.kind === "running" && window.closing
@@ -136,7 +148,17 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
         ) : null}
       </View>
 
-      {offer && expired ? (
+      {discussing ? (
+        <View className="gap-3" testID="express-card-discussing">
+          <Text className="text-body text-text-secondary">Discussing price with the client. Your clock is paused.</Text>
+          <PrimaryButton
+            label="Open chat"
+            onPress={() => router.push({ pathname: "/job/[id]/client-messages", params: { id: job.id } })}
+            testID="express-card-open-chat"
+          />
+          <TextLink label="Details" onPress={details} />
+        </View>
+      ) : offer && expired ? (
         <Text className="text-body text-text-secondary" testID="express-card-expired">
           Time&apos;s up. GRIDGO sent it to the next shop.
         </Text>

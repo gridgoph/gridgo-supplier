@@ -54,6 +54,8 @@ export const colors = {
     actionYellowOn: "#1A1A1A",
     /** Recessive ink on the yellow field - the mark's "GO" and the launch line. */
     actionYellowOnMuted: "#5B5B5B",
+    /** A quiet yellow field: the Express price tip and the "Discussing price" bar. Never a button. */
+    actionYellowSoft: "#FFF6D1",
 
     /** Approved, completed */
     success: "#2E7D32",
@@ -72,6 +74,7 @@ export const colors = {
     overlayHover: "rgba(0, 0, 0, 0.04)",
     overlayPressed: "rgba(0, 0, 0, 0.08)",
     scrim: "rgba(0, 0, 0, 0.4)",
+    scrimStrong: "rgba(0, 0, 0, 0.56)",
     /** The tour's dim around the lit control (`components/TourOverlay`). */
     tourScrim: "rgba(0, 0, 0, 0.55)",
     /** The edge of the tour's cut-out. */
@@ -102,6 +105,7 @@ export const colors = {
     actionYellowOn: "#1A1A1A",
     /** Recessive ink on the yellow field - the mark's "GO" and the launch line. */
     actionYellowOnMuted: "#5B5B5B",
+    actionYellowSoft: "#2B2610",
 
     success: "#66BB6A",
     error: "#EF5350",
@@ -114,6 +118,7 @@ export const colors = {
     overlayHover: "rgba(255, 255, 255, 0.04)",
     overlayPressed: "rgba(255, 255, 255, 0.08)",
     scrim: "rgba(0, 0, 0, 0.6)",
+    scrimStrong: "rgba(0, 0, 0, 0.72)",
     tourScrim: "rgba(0, 0, 0, 0.72)",
     tourRing: "#F0F0F0",
     paper: "#FFFFFF",
@@ -194,8 +199,12 @@ export const multilineFieldTextStyle = {
 /** 16px page padding on mobile. */
 export const pagePadding = 16;
 
-/** Fields 12, cards 12–16, pills 999. Do not mix arbitrary values. */
+/**
+ * Fields 12, cards 12–16, pills 999. Do not mix arbitrary values. `xs` is a
+ * chat bubble's tail corner only (report 14BC3220 P1-R2).
+ */
 export const radius = {
+  xs: 4,
   sm: 8,
   md: 12,
   lg: 16,

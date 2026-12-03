@@ -532,6 +532,15 @@ function RootStack({ introDone }: { introDone: boolean }) {
       </Stack.Protected>
 
       {/*
+        "Send agreed price" over the Express chat (report 14BC3220): a bottom
+        panel, so the five minutes stay in view. Owner only — Staff and
+        Managers never see the shop's money, so a price is not theirs to set.
+      */}
+      <Stack.Protected guard={matchable && !legalBlocked && owner}>
+        <Stack.Screen name="express-price" options={sheetScreenOptions(scheme)} />
+      </Stack.Protected>
+
+      {/*
         The Owner's floor: the shop's money, prices, hours, profile, support
         chat and team. Staff never reach these, by tap or by address.
       */}

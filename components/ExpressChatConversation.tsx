@@ -1,5 +1,5 @@
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect, type Href } from "expo-router";
 import { HeaderHeightContext } from "expo-router/react-navigation";
 import { KeyboardAvoidingView } from "react-native-keyboard-controller";
 import {
@@ -11,11 +11,13 @@ import {
   type NativeScrollEvent,
   type NativeSyntheticEvent,
 } from "react-native";
-import { Lock, Send, ShieldCheck } from "lucide-react-native";
+import { Lock, Send, ShieldCheck, Tag } from "lucide-react-native";
 
 import { ChatDocument } from "@/components/ChatDocument";
 import { ChatPhoto } from "@/components/ChatPhoto";
 import { EmptyState } from "@/components/EmptyState";
+import { PriceDiscussionBar } from "@/components/express/PriceDiscussionBar";
+import { PriceOfferCard } from "@/components/express/PriceOfferCard";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { PersonCircle } from "@/components/PersonCircle";
 import { Pressable } from "@/components/Pressable";
@@ -23,6 +25,7 @@ import { Screen } from "@/components/Screen";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useShopTeam } from "@/hooks/useShopTeam";
+import { useServerNow } from "@/hooks/useNow";
 import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import {
@@ -46,9 +49,10 @@ import {
   type ClientChatThread,
 } from "@/lib/clientChat";
 import { chatTimeLabel, typingLine, TYPING_RENEW_MS } from "@/lib/expressChat";
+import { canSendPrice, discussionOpeningLine, type PriceDiscussion } from "@/lib/priceDiscussion";
 import { firstNameOf } from "@/lib/shopInbox";
 import { useAlertsStore } from "@/store/alerts";
-import { useSession } from "@/store/session";
+import { isShopStaff, useSession } from "@/store/session";
 import { askPick } from "@/store/sheets";
 
 const MAX_PAGES = 20;
@@ -64,6 +68,16 @@ const MAX_PAGES = 20;
  * GRIDGO hides numbers, payment codes and (before a home printer accepts)
  * addresses before anyone reads them; this screen draws each as a "number
  * hidden" chip. A long press on the client's message reports it.
+ *
+ * While the price is being discussed (report 14BC3220, P1-R2) a yellow bar
+ * holds the listed price and the five minutes, and "Send agreed price" sits
+ * above the composer until the one card is sent (`lib/priceDiscussion.ts`).
+ * That report draws the chat itself plainer, and it is drawn its way from
+ * the opening line until the client agrees (`priceMode`): the transcript
+ * from the top, the opening line as plain text, the shop's lines in charcoal
+ * and the client's outlined, no team strip or quick replies, and a "Message"
+ * composer. A teammate's name stays over their lines, so a shared phone still
+ * shows who said what. Once the job is agreed the team chat above returns.
  */
 export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orderId: string; shopName: string; onOpenJob: () => void }) {
   const colors = useThemeColors();
@@ -76,6 +90,7 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
   const typingSentAt = useRef(0);
   const user = useSession((s) => s.user);
   const me = firstNameOf(user?.worker?.name ?? user?.name) ?? "you";
+  const staff = isShopStaff(user);
   const { team } = useShopTeam();
   const [chat, setChat] = useState<ClientChatThread | null>(null);
   const [messages, setMessages] = useState<ClientChatMessage[]>([]);
@@ -255,6 +270,10 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
   const circles = [...new Set(teamNames.length ? teamNames : [me])].slice(0, 5);
   const typing = typingLine(chat?.typing ?? []);
   const canSend = open && !sending && Boolean(draft.trim());
+  const discussion = chat?.priceDiscussion ?? null;
+  const now = useServerNow(discussion?.deadlineAt ? 1000 : null);
+  const sendPrice = open && canSendPrice(discussion, { staff, now });
+  const priceMode = discussion != null && discussion.status !== "agreed";
 
   if (unavailable) {
     return (
@@ -269,20 +288,23 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
   return (
     <Screen edges={["bottom"]}>
       <KeyboardAvoidingView behavior="padding" keyboardVerticalOffset={headerHeight} style={{ flex: 1 }}>
+        {discussion ? <PriceDiscussionBar discussion={discussion} staff={staff} onExpire={() => void load()} /> : null}
         <View className="flex-1 gap-3 pb-3 pt-3">
-          <View
-            className="mx-4 flex-row items-center gap-3 rounded-card border border-outline bg-surface-variant px-3 py-2"
-            testID="express-chat-shared"
-          >
-            <View className="flex-row">
-              {circles.map((name, index) => (
-                <View key={name} style={{ marginLeft: index ? -6 : 0 }}>
-                  <PersonCircle name={name} size={24} stacked />
-                </View>
-              ))}
+          {priceMode ? null : (
+            <View
+              className="mx-4 flex-row items-center gap-3 rounded-card border border-outline bg-surface-variant px-3 py-2"
+              testID="express-chat-shared"
+            >
+              <View className="flex-row">
+                {circles.map((name, index) => (
+                  <View key={name} style={{ marginLeft: index ? -6 : 0 }}>
+                    <PersonCircle name={name} size={24} stacked />
+                  </View>
+                ))}
+              </View>
+              <Text className="flex-1 text-body text-text-secondary">Shared chat · the whole {shopName} team sees this</Text>
             </View>
-            <Text className="flex-1 text-body text-text-secondary">Shared chat · the whole {shopName} team sees this</Text>
-          </View>
+          )}
 
           {chat?.warned ? (
             <View className="mx-4 flex-row items-start gap-2 rounded-field border border-outline px-3 py-2" accessibilityRole="alert">
@@ -306,7 +328,7 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
               ref={listRef}
               testID="express-chat-transcript"
               className="flex-1"
-              contentContainerClassName="grow justify-end gap-3 px-4 pb-2"
+              contentContainerClassName={priceMode ? "grow justify-start gap-2.5 px-4 pb-2" : "grow justify-end gap-3 px-4 pb-2"}
               keyboardShouldPersistTaps="handled"
               onScroll={trackEnd}
               scrollEventThrottle={32}
@@ -328,6 +350,10 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
                     key={message.id}
                     message={message}
                     me={me}
+                    shopName={shopName}
+                    discussion={discussion}
+                    staff={staff}
+                    plain={priceMode}
                     reported={reported.has(message.id)}
                     onLongPress={() => void report(message)}
                   />
@@ -350,7 +376,22 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
 
           {open ? (
             <>
-              {chat.quickReplies.length ? (
+              {sendPrice ? (
+                <View className="px-4">
+                  <Pressable
+                    onPress={() => router.push({ pathname: "/express-price", params: { orderId } } as unknown as Href)}
+                    accessibilityRole="button"
+                    accessibilityLabel="Send agreed price"
+                    className="gg-btn-primary h-14 border-2 border-accent"
+                    style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+                    testID="express-chat-send-price"
+                  >
+                    <Tag size={20} color={colors.actionYellowOn} strokeWidth={2} aria-hidden />
+                    <Text className="text-body-lg font-bold text-action-yellow-on">Send agreed price</Text>
+                  </Pressable>
+                </View>
+              ) : null}
+              {chat.quickReplies.length && !priceMode ? (
                 <ScrollView
                   horizontal
                   showsHorizontalScrollIndicator={false}
@@ -374,14 +415,22 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
                 </ScrollView>
               ) : null}
               <View className="flex-row items-center gap-3 border-t border-outline px-4 pt-3">
-                <View className="min-h-12 min-w-0 flex-1 flex-row items-center gap-2 rounded-pill border border-outline bg-surface-variant pl-2 pr-4">
-                  <PersonCircle name={me} size={32} />
+                <View
+                  className={
+                    priceMode
+                      ? "min-h-12 min-w-0 flex-1 flex-row items-center rounded-pill border border-outline bg-surface px-4"
+                      : "min-h-12 min-w-0 flex-1 flex-row items-center gap-2 rounded-pill border border-outline bg-surface-variant pl-2 pr-4"
+                  }
+                >
+                  {priceMode ? null : <PersonCircle name={me} size={32} />}
                   <TextInput
                     value={draft}
                     onChangeText={onDraft}
-                    placeholder={`Reply as ${me}`}
+                    placeholder={priceMode ? "Message" : `Reply as ${me}`}
                     accessibilityLabel={`Reply as ${me}`}
                     multiline
+                    // One line to start, as P1-R2 draws it; it still grows as the shop types.
+                    numberOfLines={priceMode ? 1 : undefined}
                     maxLength={CLIENT_MESSAGE_MAX}
                     editable={!sending}
                     className="min-w-0 flex-1 py-2 text-body-lg text-text-primary"
@@ -395,11 +444,15 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
                   accessibilityRole="button"
                   accessibilityLabel="Send"
                   accessibilityState={{ disabled: !canSend }}
-                  className="h-14 w-14 items-center justify-center rounded-pill bg-action-yellow"
+                  className={
+                    priceMode
+                      ? "h-12 w-12 items-center justify-center rounded-pill bg-accent"
+                      : "h-14 w-14 items-center justify-center rounded-pill bg-action-yellow"
+                  }
                   style={{ opacity: canSend ? 1 : 0.5 }}
                   testID="express-chat-send"
                 >
-                  <Send size={22} color={colors.actionYellowOn} strokeWidth={2} aria-hidden />
+                  <Send size={22} color={priceMode ? colors.accentOn : colors.actionYellowOn} strokeWidth={2} aria-hidden />
                 </Pressable>
               </View>
             </>
@@ -420,23 +473,55 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
 function ChatLine({
   message,
   me,
+  shopName,
+  discussion,
+  staff,
+  plain,
   reported,
   onLongPress,
 }: {
   message: ClientChatMessage;
   me: string;
+  shopName: string;
+  discussion: PriceDiscussion | null;
+  staff: boolean;
+  /** The price discussion's plainer chat (report 14BC3220, P1-R2). */
+  plain: boolean;
   reported: boolean;
   onLongPress: () => void;
 }) {
   const colors = useThemeColors();
   const time = chatTimeLabel(message.createdAt);
 
+  if (message.systemEvent === "price_offer") {
+    const offer = message.priceOffer ?? (discussion?.offer?.id === message.id ? discussion.offer : null);
+    if (offer) {
+      return (
+        <PriceOfferCard
+          offer={offer}
+          product={discussion?.product ?? null}
+          shopName={shopName}
+          status={discussion?.offer?.id === offer.id ? discussion.status : null}
+          staff={staff}
+        />
+      );
+    }
+  }
+
   if (message.systemEvent) {
+    const text = message.systemEvent === "price_discussion_started" ? discussionOpeningLine(shopName) : message.body;
+    if (plain) {
+      return (
+        <Text className="text-center text-body text-text-secondary" testID="express-chat-system">
+          {text}
+        </Text>
+      );
+    }
     return (
       <View className="items-center" testID="express-chat-system">
         <View className="rounded-pill bg-surface-variant px-3 py-1">
           <Text className="text-caption text-text-secondary">
-            {message.body} · {time}
+            {text} · {time}
           </Text>
         </View>
       </View>
@@ -447,6 +532,17 @@ function ChatLine({
   const gridgo = message.senderLabel === "GRIDGO";
   const right = shop || message.mine;
   const name = message.senderFirstName ?? (message.mine ? me : null);
+  if (plain) {
+    return (
+      <PlainLine
+        message={message}
+        right={right}
+        name={right && !message.mine ? name : null}
+        reported={reported}
+        onLongPress={right || gridgo ? undefined : onLongPress}
+      />
+    );
+  }
   const body = (
     <View
       className="gap-1 rounded-card px-4 py-3"
@@ -506,14 +602,94 @@ function ChatLine({
   );
 }
 
+/**
+ * One line of the price discussion's chat: the shop's in charcoal on the
+ * right, the client's outlined on the left. The time is said, not drawn; a
+ * teammate's name sits over their line; hidden numbers stay chips.
+ */
+function PlainLine({
+  message,
+  right,
+  name,
+  reported,
+  onLongPress,
+}: {
+  message: ClientChatMessage;
+  right: boolean;
+  name: string | null;
+  reported: boolean;
+  onLongPress?: () => void;
+}) {
+  const colors = useThemeColors();
+  const time = chatTimeLabel(message.createdAt);
+  // A bubble with a file keeps the file its own control, so a screen reader can still open it.
+  const whole = message.attachments.length === 0;
+  const bubble = (
+    <View
+      // P1-R2's bubbles: rounded but for the corner by the sender, 20pt lines.
+      className={
+        right
+          ? "gap-1 rounded-card rounded-br-xs bg-accent px-3.5 py-2.5"
+          : "gap-1 rounded-card rounded-bl-xs border border-outline bg-surface px-3.5 py-2.5"
+      }
+      accessible={whole}
+      accessibilityLabel={whole ? [name, message.body, time, reported ? "Reported" : null].filter(Boolean).join(", ") : undefined}
+    >
+      {message.body ? <Body body={message.body} onYellow={false} ink={right ? colors.accentOn : undefined} leading={20} /> : null}
+      {message.hiddenAttachments ? <HiddenChip onYellow={right} /> : null}
+      {message.attachments.map((attachment) => (
+        <View key={attachment.fileId}>
+          {isPdf(attachment) ? (
+            <ChatDocument attachment={attachment} inverse={right} />
+          ) : (
+            <ChatPhoto attachment={{ fileId: attachment.fileId }} />
+          )}
+        </View>
+      ))}
+      {reported ? <Text className="text-caption text-text-muted">Reported</Text> : null}
+    </View>
+  );
+  if (right) {
+    return (
+      <View className="items-end gap-1 pl-12" testID="express-chat-shop">
+        {name ? <Text className="text-caption font-bold text-text-secondary">{name}</Text> : null}
+        {bubble}
+      </View>
+    );
+  }
+  return (
+    <Pressable
+      onLongPress={onLongPress}
+      delayLongPress={400}
+      accessibilityHint={onLongPress ? "Long press to report this message" : undefined}
+      className="max-w-[80%] self-start"
+      testID="express-chat-client"
+    >
+      {bubble}
+    </Pressable>
+  );
+}
+
 /** The message text with every hidden number drawn as a chip in its place. */
-function Body({ body, onYellow }: { body: string; onYellow: boolean }) {
+function Body({
+  body,
+  onYellow,
+  ink: inkOverride,
+  leading,
+}: {
+  body: string;
+  onYellow: boolean;
+  ink?: string;
+  /** A tighter line, for the price chat's bubbles. */
+  leading?: number;
+}) {
   const colors = useThemeColors();
   const parts = hiddenSegments(body);
-  const ink = onYellow ? colors.actionYellowOn : colors.textPrimary;
+  const ink = inkOverride ?? (onYellow ? colors.actionYellowOn : colors.textPrimary);
+  const textStyle = leading ? { color: ink, lineHeight: leading } : { color: ink };
   if (parts.every((part) => !part.hidden)) {
     return (
-      <Text className="text-body-lg" style={{ color: ink }}>
+      <Text className="text-body-lg" style={textStyle}>
         {body}
       </Text>
     );
@@ -524,7 +700,7 @@ function Body({ body, onYellow }: { body: string; onYellow: boolean }) {
         part.hidden ? (
           <HiddenChip key={index} onYellow={onYellow} />
         ) : (
-          <Text key={index} className="text-body-lg" style={{ color: ink }}>
+          <Text key={index} className="text-body-lg" style={textStyle}>
             {part.text}
           </Text>
         ),

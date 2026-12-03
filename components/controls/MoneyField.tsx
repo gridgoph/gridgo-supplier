@@ -12,6 +12,11 @@ type Props = {
   editable?: boolean;
   /** What an empty field means. "0.00" unless blank has its own meaning. */
   placeholder?: string;
+  /**
+   * `large` is the one amount a screen is about (the agreed price, report
+   * 14BC3220 P1-R3): bigger bold figures in a heavier outline.
+   */
+  size?: "default" | "large";
 };
 
 /**
@@ -20,8 +25,34 @@ type Props = {
  * The peso sign belongs to the app, the keypad is numeric, and anything that is
  * not a digit or a decimal point never reaches the value.
  */
-export function MoneyField({ value, onChange, accessibilityLabel, editable = true, placeholder = "0.00" }: Props) {
+export function MoneyField({ value, onChange, accessibilityLabel, editable = true, placeholder = "0.00", size = "default" }: Props) {
   const colors = useThemeColors();
+
+  if (size === "large") {
+    return (
+      <View
+        className={
+          editable
+            ? "h-15 flex-row items-center rounded-field border-2 border-accent bg-surface ps-4"
+            : "gg-disabled h-15 flex-row items-center rounded-field border-2 border-accent bg-surface ps-4"
+        }
+      >
+        <Text className="text-h2 font-bold text-text-primary">₱</Text>
+        <TextInput
+          value={value}
+          onChangeText={(text) => onChange(sanitizeMoneyInput(text))}
+          editable={editable}
+          keyboardType="decimal-pad"
+          inputMode="decimal"
+          accessibilityLabel={accessibilityLabel}
+          placeholder={placeholder}
+          placeholderTextColor={colors.textMuted}
+          className="min-w-0 flex-1 text-h2 font-bold text-text-primary"
+          style={singleLineFieldTextStyle}
+        />
+      </View>
+    );
+  }
 
   return (
     <View
