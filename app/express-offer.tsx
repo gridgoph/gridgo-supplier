@@ -106,10 +106,11 @@ export default function ExpressOfferScreen() {
   }, []);
 
   // A price discussion outlives the job's own read: after no deal the job is
-  // another shop's, and only the discussion route still answers this one.
+  // another shop's, and only the discussion route still answers this one —
+  // which is also how a tapped "No deal" notice opens on its result.
   const { discussion: heldDiscussion, reload: reloadDiscussion } = usePriceDiscussion(
     orderId || undefined,
-    Boolean(priceDiscussionOf(job)),
+    Boolean(priceDiscussionOf(job)) || (!loading && !live),
   );
   const discussion = live ? priceDiscussionOf(live) : (heldDiscussion ?? priceDiscussionOf(job));
   const discussing = isDiscussing(discussion) && job?.state === "supplier_assigned";
@@ -119,7 +120,9 @@ export default function ExpressOfferScreen() {
   // another shop, or out of time: said, never offered again.
   const pending = job?.state === "supplier_assigned" && job.shopAcceptance?.status === "pending";
   const settled: Outcome | null = !job
-    ? null
+    ? result
+      ? "priced"
+      : null
     : discussing
       ? null
       : result
@@ -277,7 +280,9 @@ export default function ExpressOfferScreen() {
         {!job && loading ? (
           <SkeletonBlock className="h-44 w-full rounded-card" />
         ) : !job ? (
-          <ErrorNotice message={error ?? "This job is not open to your shop any more."} onRetry={() => void reload()} />
+          result ? null : (
+            <ErrorNotice message={error ?? "This job is not open to your shop any more."} onRetry={() => void reload()} />
+          )
         ) : summary ? (
           <View className="gap-3 rounded-card bg-surface-variant p-4" testID="express-alert-job">
             <Text className="text-overline text-brand">{summary.overline}</Text>

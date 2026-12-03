@@ -7,6 +7,7 @@ import { ClientChatConversation } from "@/components/ClientChatConversation";
 import { ExpressChatConversation } from "@/components/ExpressChatConversation";
 import { PersonCircle } from "@/components/PersonCircle";
 import { useJob } from "@/hooks/useJob";
+import { usePriceDiscussion } from "@/hooks/usePriceDiscussion";
 import { useThemeColors } from "@/hooks/useTheme";
 import { expressAlertSummary } from "@/lib/expressAlert";
 import { isExpressDocumentOrder } from "@/lib/expressOrder";
@@ -31,6 +32,9 @@ export default function ClientChatScreen() {
   const colors = useThemeColors();
   const { width } = useWindowDimensions();
   const { job, loading } = useJob(id);
+  // After a price discussion ends with no deal the job is another shop's and
+  // its read is refused, but this shop may still read the chat and the result.
+  const { discussion } = usePriceDiscussion(id, !job && !loading);
   const shopName = useSession((s) => s.user?.supplierName?.trim() || "your shop");
 
   // A message about this job is already on screen; it must not toast over it.
@@ -66,11 +70,11 @@ export default function ClientChatScreen() {
 
   if (!job && loading) return <Stack.Screen options={escape} />;
 
-  if (job && isExpressDocumentOrder(job)) {
+  if ((job && isExpressDocumentOrder(job)) || discussion) {
     const name = typeof client === "string" && client.trim() ? client.trim() : "Client";
-    const number = job.orderNumber?.trim() || orderReference(job.id);
-    const specs = expressAlertSummary(job).specs;
-    const status = chatStatusLabel(job.state);
+    const number = job?.orderNumber?.trim() || orderReference(id);
+    const specs = job ? expressAlertSummary(job).specs : null;
+    const status = job ? chatStatusLabel(job.state) : null;
     const ready = status === "Ready";
     return (
       <>
@@ -90,18 +94,19 @@ export default function ClientChatScreen() {
                 </View>
               </View>
             ),
-            headerRight: () => (
-              <View
-                className="mr-1 rounded-pill px-3 py-1"
-                style={{ backgroundColor: ready ? colors.success : colors.surfaceVariant }}
-                accessibilityLabel={`Status: ${status}`}
-                testID="express-chat-status"
-              >
-                <Text className="text-caption font-bold" style={{ color: ready ? colors.accentOn : colors.textPrimary }}>
-                  {status.toUpperCase()}
-                </Text>
-              </View>
-            ),
+            headerRight: () =>
+              status ? (
+                <View
+                  className="mr-1 rounded-pill px-3 py-1"
+                  style={{ backgroundColor: ready ? colors.success : colors.surfaceVariant }}
+                  accessibilityLabel={`Status: ${status}`}
+                  testID="express-chat-status"
+                >
+                  <Text className="text-caption font-bold" style={{ color: ready ? colors.accentOn : colors.textPrimary }}>
+                    {status.toUpperCase()}
+                  </Text>
+                </View>
+              ) : null,
           }}
         />
         <ExpressChatConversation orderId={id} shopName={shopName} onOpenJob={openJob} />

@@ -173,6 +173,23 @@ describe("New Express order", () => {
   });
 });
 
+describe("opened from a no-deal notice", () => {
+  it("says the result even though the job is already another shop's", async () => {
+    (api.getOrder as jest.Mock).mockRejectedValue(new api.ApiError(403, { error: "forbidden" }));
+    (api.getPriceDiscussion as jest.Mock).mockResolvedValue({
+      ...listedDiscussion({ status: "timed_out" }),
+      product: { unit: "page", unitCount: 12 },
+      destination: "map",
+    });
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByText("No deal.")).toBeTruthy();
+    expect(screen.getByText("It went to another shop.")).toBeTruthy();
+    expect(screen.queryByText(/not allowed|not open to your shop/)).toBeNull();
+    expect(screen.getByText("Back to To do")).toBeTruthy();
+    await view.unmount();
+  });
+});
+
 describe("Send agreed price", () => {
   const discussing = () => offer({ status: "discussing", discussion: listedDiscussion() });
 
