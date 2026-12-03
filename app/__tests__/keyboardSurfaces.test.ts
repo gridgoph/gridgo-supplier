@@ -62,6 +62,8 @@ const HANDLED_BY_ITS_CALLERS = [
   "components/listing/ColourPricingField.tsx",
   "components/listing/PagePricingField.tsx",
   "components/listing/SampleOfferField.tsx",
+  "components/listing/ExpressField.tsx",
+  "components/listing/ExpressPlanPricesField.tsx",
   "components/listing/wizard/AboutStep.tsx",
   "components/listing/wizard/PriceStep.tsx",
   "components/listing/wizard/SpeedStep.tsx",
@@ -114,6 +116,10 @@ const CALLER_CHECKS: { component: string; users: RegExp; least: number }[] = [
   { component: "PagePricingField", users: /<PagePricingField\b/, least: 2 },
   // The sample price is typed in the listing screen's Paid sample section.
   { component: "SampleOfferField", users: /<SampleOfferField\b/, least: 1 },
+  // Express plan prices sit in the Express card, which the listing screen and
+  // the wizard's Price step both draw.
+  { component: "ExpressPlanPricesField", users: /<ExpressPlanPricesField\b/, least: 1 },
+  { component: "ExpressField", users: /<ExpressField\b/, least: 2 },
   { component: "SpeedStep", users: /<SpeedStep\b/, least: 1 },
   { component: "StepsStep", users: /<StepsStep\b/, least: 1 },
   { component: "ArtworkStep", users: /<ArtworkStep\b/, least: 1 },

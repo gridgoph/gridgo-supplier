@@ -24,6 +24,7 @@ import { listingOwnSteps, type ListingReadiness } from "@/lib/readiness";
 import { readStockPhotoUrl, readTemplateFacts, type TemplateFacts } from "@/lib/productTemplates";
 import { readPrintLayouts, type PrintLayoutCode } from "@/lib/printLayout";
 import { EXPRESS_LAYOUT_ERROR_CODE } from "@/lib/express";
+import { readExpressPricing, type ExpressPricing } from "@/lib/expressPlanPricing";
 import {
   COLOUR_PRICES_NEEDED,
   lowestSheetRate,
@@ -332,6 +333,11 @@ export type Listing = {
    */
   express?: boolean;
   expressUnavailableReason?: typeof EXPRESS_LAYOUT_ERROR_CODE;
+  /**
+   * The shop's own Express rates (`lib/expressPlanPricing.ts`): per document
+   * paper and per plan. Reviewed like the other prices; absent when unset.
+   */
+  expressPricing?: ExpressPricing;
   /** The least the shop will run. */
   minimumOrderQuantity: number | null;
   priceTiers: PriceTier[];
@@ -650,6 +656,7 @@ export function normalizeListing(body: unknown, index = 0): Listing | null {
   const fileFormatMode: FileFormatMode =
     str(pick(raw, "fileFormatMode", "file_format_mode")) === "override" ? "override" : "inherit";
   const time = readListingTime(raw);
+  const expressPricing = readExpressPricing(pick(raw, "expressPricing", "express_pricing"));
 
   return {
     id,
@@ -681,6 +688,7 @@ export function normalizeListing(body: unknown, index = 0): Listing | null {
     ...(raw.expressUnavailableReason === EXPRESS_LAYOUT_ERROR_CODE
       ? { expressUnavailableReason: EXPRESS_LAYOUT_ERROR_CODE }
       : {}),
+    ...(expressPricing ? { expressPricing } : {}),
     ...(str(pick(raw, "quoteRequestId", "quote_request_id")) ? { quoteListing: true } : {}),
     minimumOrderQuantity: num(pick(raw, "minimumOrderQuantity", "minimum_order_quantity")),
     priceTiers: readPriceTiers(pick(raw, "priceTiers", "price_tiers")),
