@@ -60,6 +60,7 @@ import {
   expressNeedsPrintLayouts,
   expressSettingsHref,
 } from "@/lib/express";
+import { EXPRESS_PLAN_PRICES_FIX, EXPRESS_PLAN_PRICES_REQUIRED } from "@/lib/expressPlanPricing";
 import { useHomeLocationFixes } from "@/hooks/useHomeLocationFixes";
 import { useHomePrinter } from "@/store/homePrinter";
 import { usePlayOptIn } from "@/store/playOptIn";
@@ -489,8 +490,10 @@ export default function HomeScreen() {
               <Text className="text-caption text-text-secondary">{expressNotice}</Text>
             ) : (
               <>
-                {expressNotice === EXPRESS_LAYOUT_FIX ? (
-                  <Text className="text-caption text-text-secondary">{EXPRESS_LAYOUT_REQUIRED}</Text>
+                {expressNotice === EXPRESS_LAYOUT_FIX || expressNotice === EXPRESS_PLAN_PRICES_FIX ? (
+                  <Text className="text-caption text-text-secondary">
+                    {expressNotice === EXPRESS_LAYOUT_FIX ? EXPRESS_LAYOUT_REQUIRED : EXPRESS_PLAN_PRICES_REQUIRED}
+                  </Text>
                 ) : null}
                 <SecondaryButton
                   label={expressNotice}

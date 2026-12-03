@@ -1,13 +1,16 @@
 import type { Order } from "@/lib/api";
 import type { Listing } from "@/lib/listings";
 import type { PrintLayoutCode } from "@/lib/printLayout";
+import { EXPRESS_PLAN_PRICES_FIX, pricedPlans, type ExpressPricing } from "@/lib/expressPlanPricing";
 
 /**
  * Express orders (gridgo-api `docs/EXPRESS_API.md`).
  *
  * The listing switch came back with document Express: a per-page Document
  * printing listing that is on the board and approved can take Express orders
- * (`express: true`, saved on its own, never reviewed). Its production time is
+ * (`express: true`, saved on its own, never reviewed). A blueprint and CAD
+ * plotting listing takes Express Plans the same way, once it has priced the
+ * plans it prints (`lib/expressPlanPricing.ts`). Its production time is
  * still set with "How long does this take?" like any other. Orders placed
  * under the older scheduling Express keep their `express: true` tag for good.
  */
@@ -37,24 +40,65 @@ export const EXPRESS_LAYOUT_REVIEW = "Express layouts awaiting review";
 export const EXPRESS_LAYOUT_REVISION = "Update your Express print layouts";
 export const EXPRESS_LAYOUT_ERROR_CODE = "express_requires_print_layout";
 
-/** Only a per-page Document printing listing can take Express orders. */
-export function offersExpressSwitch(listing: { subcategoryCode?: string | null; pricingUnit?: string | null }): boolean {
+type ExpressShape = {
+  subcategoryCode?: string | null;
+  pricingUnit?: string | null;
+  pricedByColour?: boolean | null;
+};
+
+/** Only a per-page Document printing listing can take Express document orders. */
+export function offersExpressSwitch(listing: ExpressShape): boolean {
   return listing.subcategoryCode === "document_printing" && listing.pricingUnit === "per_page";
 }
 
-export function expressNeedsPrintLayouts(listing: Parameters<typeof offersExpressSwitch>[0] & {
+/**
+ * Express Plans match a blueprint and CAD plotting listing sold per sheet or
+ * per page at one price (gridgo-api `expressProductListing`): never one priced
+ * by colour coverage, which stays in ordinary ordering.
+ */
+export function offersPlanExpress(listing: ExpressShape): boolean {
+  return (
+    listing.subcategoryCode === "blueprint_cad_plotting" &&
+    (listing.pricingUnit === "per_page" || listing.pricingUnit === "per_unit") &&
+    listing.pricedByColour !== true
+  );
+}
+
+/** Either Express flow: documents or plans. */
+export function offersAnyExpress(listing: ExpressShape): boolean {
+  return offersExpressSwitch(listing) || offersPlanExpress(listing);
+}
+
+/** A client's file goes on the paper in a layout the listing prints, documents and plans alike. */
+export function expressNeedsPrintLayouts(listing: ExpressShape & {
   express?: boolean;
   printLayouts: readonly PrintLayoutCode[];
 }): boolean {
-  return listing.express === true && listing.subcategoryCode === "document_printing" && listing.printLayouts.length === 0;
+  return (
+    listing.express === true &&
+    (listing.subcategoryCode === "document_printing" || offersPlanExpress(listing)) &&
+    listing.printLayouts.length === 0
+  );
+}
+
+/** A plans listing on Express with no plan price GRIDGO can quote. */
+export function expressNeedsPlanPrices(listing: ExpressShape & { express?: boolean; expressPricing?: ExpressPricing }): boolean {
+  return listing.express === true && offersPlanExpress(listing) && !pricedPlans(listing.expressPricing?.plans).length;
 }
 
 export function showExpressSwitch(listing: Pick<Listing, "express" | "subcategoryCode" | "pricingUnit">): boolean {
   return offersExpressSwitch(listing) || (listing.express === true && listing.subcategoryCode === "document_printing");
 }
 
+/** The editor's switch: the documents one above, or a plans listing that can take Express. */
+export function showPlanExpressSwitch(listing: ExpressShape & { express?: boolean }): boolean {
+  return offersPlanExpress(listing) || (listing.express === true && listing.subcategoryCode === "blueprint_cad_plotting");
+}
+
+/** What an Express listing still needs before clients can order it through Express. */
 export function expressLayoutNotice(listing: Listing): string | null {
   if (expressNeedsPrintLayouts(listing)) return EXPRESS_LAYOUT_FIX;
+  if (expressNeedsPlanPrices(listing)) return EXPRESS_PLAN_PRICES_FIX;
   if (listing.express !== true || listing.expressUnavailableReason !== EXPRESS_LAYOUT_ERROR_CODE) return null;
   return listing.reviewStatus === "needs_revision" ? EXPRESS_LAYOUT_REVISION : EXPRESS_LAYOUT_REVIEW;
 }
