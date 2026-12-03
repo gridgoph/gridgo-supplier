@@ -43,6 +43,7 @@ export function PrintLayoutField({ value, onChange, note, disabled }: Props) {
               onPress={() => onChange(togglePrintLayout(value, code))}
               disabled={disabled}
               accessibilityRole="checkbox"
+              aria-checked={on}
               accessibilityState={{ checked: on, disabled: Boolean(disabled) }}
               accessibilityLabel={PRINT_LAYOUT_LABEL[code]}
               accessibilityHint={PRINT_LAYOUT_MEANING[code]}

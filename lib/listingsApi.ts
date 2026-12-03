@@ -1,4 +1,5 @@
 import * as api from "@/lib/api";
+import { offersExpressSwitch } from "@/lib/express";
 import type { ColourPricingPayload } from "@/lib/colourPricing";
 import {
   apiErrorBlockers,
@@ -239,6 +240,7 @@ export type ListingPatch = {
   printerMaxWidthFeet?: number | null;
   /** Replaced as a set, `[]` for none. Changing it opens listing review. */
   printLayouts?: PrintLayoutCode[];
+  express?: boolean;
   minimumOrderQuantity?: number | null;
   /** Replaced as a set: removing a break removes it. */
   priceTiers?: Listing["priceTiers"];
@@ -269,9 +271,16 @@ export async function saveListing(
   listing: Listing,
   patch: ListingPatch,
 ): Promise<BoardOutcome<Listing>> {
-  return attemptWrite("save this listing", async () => {
-    const subcategoryCode = patch.subcategoryCode ?? listing.subcategoryCode;
+  const subcategoryCode = patch.subcategoryCode ?? listing.subcategoryCode;
+  // A production-time answer clears the retired scheduling Express flag.
+  // Restore the document opt-in using the version returned by that write.
+  const restoreExpress = patch.productionTime != null &&
+    (patch.express ?? listing.express) === true &&
+    offersExpressSwitch({ subcategoryCode, pricingUnit: patch.pricingUnit ?? listing.pricingUnit }) &&
+    (patch.printLayouts ?? listing.printLayouts).length > 0;
+  const result = await attemptWrite("save this listing", async () => {
     const body: ListingPatch = { ...patch };
+    if (body.productionTime) delete body.express;
     if (Object.hasOwn(patch, "printerMaxWidthFeet") || Object.hasOwn(patch, "subcategoryCode")) {
       body.printerMaxWidthFeet = printerMaxWidthFeetForPayload(
         subcategoryCode,
@@ -292,6 +301,9 @@ export async function saveListing(
     if (!saved) throw new api.ApiError(502, { error: "unreadable" });
     return saved;
   });
+  return restoreExpress && result.status === "ok" && result.value.express !== true
+    ? setExpress(result.value, true)
+    : result;
 }
 
 /**

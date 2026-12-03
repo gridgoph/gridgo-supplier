@@ -4,6 +4,7 @@ import { HuntedName } from "@/components/HuntedName";
 import { SamplePhoto } from "@/components/SamplePhoto";
 import { StatusChip } from "@/components/StatusChip";
 import { StandingChips, standingCaption } from "@/components/listing/StandingChips";
+import { expressLayoutNotice } from "@/lib/express";
 import {
   boardContextFor,
   boardStanding,
@@ -70,6 +71,7 @@ export function ListingCard({
   const first = listing.photos[0];
   const cap = printerCapLine(listing);
   const checkTime = listing.productionTimeReview?.required === true;
+  const expressNotice = expressLayoutNotice(listing);
 
   return (
     <View collapsable={false} className="rounded-card border border-outline bg-surface">
@@ -83,7 +85,7 @@ export function ListingCard({
         onPress={onPress}
         onLongPress={onRemove}
         accessibilityRole="button"
-        accessibilityLabel={`${listing.name || "Untitled listing"}.${checkTime ? ` ${PRODUCTION_TIME_REVIEW_TITLE}.` : ""} ${standing.label}.${standing.revision ? ` ${standing.revision.label}.` : ""}`}
+        accessibilityLabel={`${listing.name || "Untitled listing"}.${checkTime ? ` ${PRODUCTION_TIME_REVIEW_TITLE}.` : ""}${expressNotice ? ` ${expressNotice}.` : ""} ${standing.label}.${standing.revision ? ` ${standing.revision.label}.` : ""}`}
         accessibilityHint={onRemove ? "Press and hold to remove this listing." : undefined}
         accessibilityActions={onRemove ? [{ name: "remove", label: "Remove this listing" }] : undefined}
         onAccessibilityAction={(event) => {
@@ -112,6 +114,11 @@ export function ListingCard({
           {checkTime ? (
             <View className="flex-row">
               <StatusChip tone="warning" icon="triangle-alert" label={PRODUCTION_TIME_REVIEW_TITLE} wrap />
+            </View>
+          ) : null}
+          {expressNotice ? (
+            <View className="flex-row">
+              <StatusChip tone="warning" icon="triangle-alert" label={expressNotice} wrap />
             </View>
           ) : null}
           <View className="mt-1">

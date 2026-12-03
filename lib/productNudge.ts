@@ -1,4 +1,4 @@
-import { offersExpressSwitch } from "@/lib/express";
+import { expressLayoutNotice, offersExpressSwitch } from "@/lib/express";
 import {
   boardContextFor,
   boardStanding,
@@ -60,7 +60,7 @@ export function expressDocumentsStanding(
   readiness: Readiness | null,
 ): { label: string; live: boolean } | null {
   const standings = listings
-    .filter(isExpressDocument)
+    .filter((listing) => isExpressDocument(listing) && !expressLayoutNotice(listing))
     .map((listing) =>
       boardStanding(
         listing,

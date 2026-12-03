@@ -1,4 +1,6 @@
 import type { Order } from "@/lib/api";
+import type { Listing } from "@/lib/listings";
+import type { PrintLayoutCode } from "@/lib/printLayout";
 
 /**
  * Express orders (gridgo-api `docs/EXPRESS_API.md`).
@@ -29,8 +31,34 @@ export const EXPRESS_JOB_NOTE =
 export const EXPRESS_SWITCH_LABEL = "Take Express orders";
 export const EXPRESS_SWITCH_HINT =
   "Nearby clients send files to print now. You get 5 minutes to accept each one.";
+export const EXPRESS_LAYOUT_REQUIRED = "Express orders need at least one print layout";
+export const EXPRESS_LAYOUT_FIX = "Choose print layouts for Express";
+export const EXPRESS_LAYOUT_REVIEW = "Express layouts awaiting review";
+export const EXPRESS_LAYOUT_REVISION = "Update your Express print layouts";
+export const EXPRESS_LAYOUT_ERROR_CODE = "express_requires_print_layout";
 
 /** Only a per-page Document printing listing can take Express orders. */
 export function offersExpressSwitch(listing: { subcategoryCode?: string | null; pricingUnit?: string | null }): boolean {
   return listing.subcategoryCode === "document_printing" && listing.pricingUnit === "per_page";
+}
+
+export function expressNeedsPrintLayouts(listing: Parameters<typeof offersExpressSwitch>[0] & {
+  express?: boolean;
+  printLayouts: readonly PrintLayoutCode[];
+}): boolean {
+  return listing.express === true && listing.subcategoryCode === "document_printing" && listing.printLayouts.length === 0;
+}
+
+export function showExpressSwitch(listing: Pick<Listing, "express" | "subcategoryCode" | "pricingUnit">): boolean {
+  return offersExpressSwitch(listing) || (listing.express === true && listing.subcategoryCode === "document_printing");
+}
+
+export function expressLayoutNotice(listing: Listing): string | null {
+  if (expressNeedsPrintLayouts(listing)) return EXPRESS_LAYOUT_FIX;
+  if (listing.express !== true || listing.expressUnavailableReason !== EXPRESS_LAYOUT_ERROR_CODE) return null;
+  return listing.reviewStatus === "needs_revision" ? EXPRESS_LAYOUT_REVISION : EXPRESS_LAYOUT_REVIEW;
+}
+
+export function expressSettingsHref(id: string) {
+  return { pathname: "/shop/[id]", params: { id, full: "1", focus: "express" } } as const;
 }

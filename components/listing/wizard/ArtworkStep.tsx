@@ -8,6 +8,7 @@ import { SecondaryButton } from "@/components/SecondaryButton";
 import { SegmentedControl } from "@/components/controls/SegmentedControl";
 import { ListingSection } from "@/components/listing/ListingSection";
 import { PrintLayoutField } from "@/components/listing/PrintLayoutField";
+import { EXPRESS_LAYOUT_REQUIRED, expressNeedsPrintLayouts } from "@/lib/express";
 import { fileFormatName, linkFormatInvitation, type PublishedFileFormat } from "@/data/fileFormats";
 import { LISTING_CAPS, awaitsFirstApproval, type BoardContext, type Listing, type PrepStep } from "@/lib/listings";
 import { PRINT_LAYOUTS_HINT, printLayoutsNote, samePrintLayouts } from "@/lib/printLayout";
@@ -162,6 +163,9 @@ export function ArtworkStep({
       </ListingSection>
 
       <ListingSection title="PRINT LAYOUTS" hint={PRINT_LAYOUTS_HINT}>
+        {expressNeedsPrintLayouts(working) ? (
+          <Text className="text-caption text-error" accessibilityLiveRegion="polite">{EXPRESS_LAYOUT_REQUIRED}</Text>
+        ) : null}
         <PrintLayoutField
           value={working.printLayouts}
           onChange={(next) => onChange({ ...working, printLayouts: next })}

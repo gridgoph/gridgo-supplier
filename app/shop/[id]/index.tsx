@@ -31,7 +31,7 @@ import { PagePricingField, pagePricingApplies } from "@/components/listing/PageP
 import { ProductionTimeCheckJump, ProductionTimeSection } from "@/components/listing/ProductionTimeQuestion";
 import { SampleOfferField } from "@/components/listing/SampleOfferField";
 import { ExpressField } from "@/components/listing/ExpressField";
-import { offersExpressSwitch } from "@/lib/express";
+import { EXPRESS_LAYOUT_REQUIRED, expressNeedsPrintLayouts, offersExpressSwitch, showExpressSwitch } from "@/lib/express";
 import { SampleStrip } from "@/components/listing/SampleStrip";
 import { PriceTierEditor } from "@/components/listing/TierEditor";
 import { SegmentedControl } from "@/components/controls/SegmentedControl";
@@ -50,6 +50,7 @@ import {
   colourOn,
   draftEdits,
   draftFrom,
+  draftWithExpress,
   formatsMoved,
   listingSavePatch,
   withProductionWindow,
@@ -143,7 +144,7 @@ import { isMatchable, useSession } from "@/store/session";
  * their own records on GRIDGO and save as they are added.
  */
 export default function ListingScreen() {
-  const params = useLocalSearchParams<{ id?: string | string[]; full?: string }>();
+  const params = useLocalSearchParams<{ id?: string | string[]; full?: string; focus?: string }>();
   const id = routeId(params.id);
   /** Asked for the full builder on purpose (extras on a GRIDGO template product). */
   const full = params.full === "1";
@@ -191,6 +192,7 @@ export default function ListingScreen() {
   // Only the fields the shop changed are held; every other field is what
   // GRIDGO holds now, so a newer version never carries an old price back.
   const working = listing ? withEdits(listing, edits) : null;
+  const expressBlocked = working != null && expressNeedsPrintLayouts(working);
 
   const dirty = Boolean(baseline && working && !sameDraft(working, draftFrom(baseline)));
   useLayoutEffect(() => { dirtyRef.current = dirty; });
@@ -207,6 +209,7 @@ export default function ListingScreen() {
   const scrollRef = useRef<KeyboardAwareScrollViewRef>(null);
   const sectionY = useRef<Partial<Record<TourStepId, number>>>({});
   const productionY = useRef(0);
+  const focusedExpress = useRef(false);
   const showSection = useCallback(
     (step: TourStepId | null) => {
       if (step !== "listing.price" && step !== "listing.options") return;
@@ -263,16 +266,19 @@ export default function ListingScreen() {
         )
       : [];
 
-  /**
-   * Express saves on its own, at once: only `express` with the listing's
-   * version, so it never carries half-typed words and never opens review. A
-   * refusal reloads too, so the switch shows what GRIDGO has.
-   */
+  /** Keep the immediate switch when the listing already offers a layout. */
   async function saveExpress(next: boolean) {
-    if (!listing || busy) return;
+    if (!listing || !working || busy) return;
+    setExpressError(null);
+    if (
+      working.express !== (listing.express === true) ||
+      (next && (!offersExpressSwitch(listing) || !listing.printLayouts.length || !working.printLayouts.length))
+    ) {
+      setDraft(draftWithExpress(working, next));
+      return;
+    }
     setBusy(true);
     setExpressPending(next);
-    setExpressError(null);
     const saved = await setExpress(listing, next);
     await reload();
     if (saved.status !== "ok") setExpressError(saved.status === "not_open_yet" ? BOARD_NOT_OPEN_YET : saved.message);
@@ -306,7 +312,7 @@ export default function ListingScreen() {
    */
   const persist = useCallback(
     async (onTheBoard?: boolean): Promise<boolean> => {
-      if (!baseline || !working) return false;
+      if (!baseline || !working || expressBlocked) return false;
       const money = parseMoney(working.price);
       if (!money.ok) {
         setActionError(money.error);
@@ -332,13 +338,21 @@ export default function ListingScreen() {
       savingRef.current = true;
       setBusy(true);
       setActionError(null);
+      setExpressError(null);
       try {
-        const saved = await saveListing(
-          baseline,
-          listingSavePatch(working, money.minor ?? 0, onTheBoard, baseline),
-        );
+        const patch = listingSavePatch(working, money.minor ?? 0, onTheBoard, baseline);
+        const saved = await saveListing(baseline, patch);
         if (saved.status !== "ok") {
-          setActionError(saved.status === "not_open_yet" ? BOARD_NOT_OPEN_YET : saved.message);
+          if (patch.productionTime) {
+            // A retry still needs the intended opt-in if the time saved first.
+            if (working.express) storeEdits((current) => ({ ...current, express: true }));
+            await reload();
+          }
+          if (saved.status === "failed" && saved.message === EXPRESS_LAYOUT_REQUIRED) {
+            setExpressError(saved.message);
+          } else {
+            setActionError(saved.status === "not_open_yet" ? BOARD_NOT_OPEN_YET : saved.message);
+          }
           return false;
         }
         dirtyRef.current = false;
@@ -365,7 +379,7 @@ export default function ListingScreen() {
         setBusy(false);
       }
     },
-    [baseline, reload, working],
+    [baseline, expressBlocked, reload, working],
   );
 
   /**
@@ -872,17 +886,29 @@ export default function ListingScreen() {
           </Section>
         ) : null}
 
-        {/* Express: nearby clients' documents, answered in five minutes. Saved at once. */}
-        {offersExpressSwitch(listing) ? (
-          <Section title="EXPRESS">
-            <ExpressField
-              on={listing.express === true}
-              pending={expressPending}
-              disabled={busy}
-              error={expressError}
-              onChange={(next) => void saveExpress(next)}
-            />
-          </Section>
+        {showExpressSwitch(working) ? (
+          <View
+            onLayout={(event) => {
+              if (params.focus !== "express" || focusedExpress.current) return;
+              focusedExpress.current = true;
+              scrollRef.current?.scrollTo({ y: event.nativeEvent.layout.y, animated: false });
+            }}
+          >
+            <Section title="EXPRESS">
+              <ExpressField
+                listing={listing}
+                working={working}
+                pending={expressPending}
+                disabled={busy}
+                error={expressError}
+                onChange={(next) => void saveExpress(next)}
+                onLayoutsChange={(printLayouts) => {
+                  setExpressError(null);
+                  setDraft({ ...working, printLayouts });
+                }}
+              />
+            </Section>
+          </View>
         ) : null}
 
         {/* 4. Production time */}
@@ -1285,7 +1311,7 @@ export default function ListingScreen() {
             </Text>
             <SecondaryButton
               label={busy ? "Saving…" : dirty ? "Save changes" : "Saved"}
-              disabled={busy || !dirty}
+              disabled={busy || !dirty || expressBlocked}
               onPress={() => void persist()}
             />
           </View>
@@ -1293,7 +1319,7 @@ export default function ListingScreen() {
           <View className="gap-3">
             <PrimaryButton
               label={busy ? "Sending…" : "Submit for review"}
-              disabled={busy || foot.blocker != null}
+              disabled={busy || foot.blocker != null || expressBlocked}
               onPress={() => void submit(foot.firstApproval)}
             />
             {foot.blocker ? (
@@ -1308,7 +1334,7 @@ export default function ListingScreen() {
             ) : (
               <SecondaryButton
                 label={busy ? "Saving…" : dirty ? "Save draft" : "Draft saved"}
-                disabled={busy || !dirty}
+                disabled={busy || !dirty || expressBlocked}
                 onPress={() => void persist()}
               />
             )}
@@ -1316,14 +1342,14 @@ export default function ListingScreen() {
         ) : foot.kind === "in_review" ? (
           <PrimaryButton
             label={busy ? "Saving…" : dirty ? "Save changes" : "Saved"}
-            disabled={busy || !dirty}
+            disabled={busy || !dirty || expressBlocked}
             onPress={() => void persist()}
           />
         ) : foot.kind === "on_board" ? (
           <View className="gap-3">
             <PrimaryButton
               label={busy ? "Saving…" : dirty ? "Save changes" : "Saved"}
-              disabled={busy || !dirty}
+              disabled={busy || !dirty || expressBlocked}
               onPress={() => void persist()}
             />
             <SecondaryButton
@@ -1336,7 +1362,7 @@ export default function ListingScreen() {
           <View className="gap-3">
             <PrimaryButton
               label={busy ? "Saving…" : "Put on the board"}
-              disabled={busy || blockers.length > 0}
+              disabled={busy || blockers.length > 0 || expressBlocked}
               onPress={() => void putOnBoard()}
             />
             {blockers.length ? (
@@ -1344,7 +1370,7 @@ export default function ListingScreen() {
             ) : null}
             <SecondaryButton
               label={busy ? "Saving…" : dirty ? "Save draft" : "Draft saved"}
-              disabled={busy || !dirty}
+              disabled={busy || !dirty || expressBlocked}
               onPress={() => void persist()}
             />
           </View>

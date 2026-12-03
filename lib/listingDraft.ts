@@ -5,6 +5,7 @@ import {
   type Listing,
 } from "@/lib/listings";
 import type { ListingPatch } from "@/lib/listingsApi";
+import { offersExpressSwitch } from "@/lib/express";
 import {
   COLOUR_LAYOUT_NEEDED,
   colourDraftFrom,
@@ -14,7 +15,7 @@ import {
 } from "@/lib/colourPricing";
 import { moneyInputValue, parseMoney } from "@/lib/money";
 import { sampleOfferProblem } from "@/lib/sampleFirst";
-import { samePrintLayouts, type PrintLayoutCode } from "@/lib/printLayout";
+import { PRINT_LAYOUT_CODES, samePrintLayouts, type PrintLayoutCode } from "@/lib/printLayout";
 import {
   choiceFromWindow,
   choiceWindow,
@@ -51,6 +52,7 @@ export type ListingDraft = {
   minimumLength: number | null;
   printerMaxWidthFeet: number | null;
   printLayouts: PrintLayoutCode[];
+  express: boolean;
   minimumOrderQuantity: number | null;
   priceTiers: Listing["priceTiers"];
   speedTiers: Listing["speedTiers"];
@@ -90,6 +92,7 @@ export function draftFrom(listing: Listing): ListingDraft {
     minimumLength: fromMilli(listing.minimumLengthMilli),
     printerMaxWidthFeet: listing.printerMaxWidthFeet,
     printLayouts: listing.printLayouts,
+    express: listing.express === true,
     minimumOrderQuantity: listing.minimumOrderQuantity,
     priceTiers: listing.priceTiers,
     speedTiers: listing.speedTiers,
@@ -121,6 +124,7 @@ const SAME_FIELD: { [K in keyof ListingDraft]: (left: ListingDraft[K], right: Li
   minimumLength: same,
   printerMaxWidthFeet: same,
   printLayouts: samePrintLayouts,
+  express: same,
   minimumOrderQuantity: same,
   priceTiers: (left, right) => tierKey(left) === tierKey(right),
   speedTiers: (left, right) => speedKey(left) === speedKey(right),
@@ -207,6 +211,7 @@ export function applyDraft(listing: Listing, draft: ListingDraft): Listing {
       draft.printerMaxWidthFeet,
     ),
     printLayouts: draft.printLayouts,
+    express: draft.express,
     minimumOrderQuantity: asksQuantity(draft.pricingUnit) ? draft.minimumOrderQuantity : null,
     priceTiers: asksQuantity(draft.pricingUnit) ? draft.priceTiers : [],
     speedTiers: draft.speedTiers,
@@ -277,6 +282,9 @@ export function listingSavePatch(
       working.printerMaxWidthFeet,
     ),
     printLayouts: working.printLayouts,
+    ...((!working.express || offersExpressSwitch(working)) && working.express !== (baseline?.express === true)
+      ? { express: working.express }
+      : {}),
     minimumOrderQuantity: asksQuantity(working.pricingUnit) ? working.minimumOrderQuantity : null,
     priceTiers: asksQuantity(working.pricingUnit) ? working.priceTiers : [],
     speedTiers: working.speedTiers.map(({ turnaround, ...tier }) => ({
@@ -296,6 +304,14 @@ export function listingSavePatch(
     if (speedKey(working.speedTiers) === speedKey(baseline.speedTiers)) delete patch.speedTiers;
   }
   return patch;
+}
+
+export function draftWithExpress(draft: ListingDraft, express: boolean): ListingDraft {
+  return {
+    ...draft,
+    express,
+    printLayouts: express && !draft.printLayouts.length ? [...PRINT_LAYOUT_CODES] : draft.printLayouts,
+  };
 }
 
 /**
