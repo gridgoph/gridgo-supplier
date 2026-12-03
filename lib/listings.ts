@@ -23,6 +23,7 @@ import {
 import { listingOwnSteps, type ListingReadiness } from "@/lib/readiness";
 import { readStockPhotoUrl, readTemplateFacts, type TemplateFacts } from "@/lib/productTemplates";
 import { readPrintLayouts, type PrintLayoutCode } from "@/lib/printLayout";
+import { EXPRESS_LAYOUT_ERROR_CODE } from "@/lib/express";
 import {
   COLOUR_PRICES_NEEDED,
   lowestSheetRate,
@@ -330,6 +331,7 @@ export type Listing = {
    * its own and never reviewed; absent from a GRIDGO without the field.
    */
   express?: boolean;
+  expressUnavailableReason?: typeof EXPRESS_LAYOUT_ERROR_CODE;
   /** The least the shop will run. */
   minimumOrderQuantity: number | null;
   priceTiers: PriceTier[];
@@ -676,6 +678,9 @@ export function normalizeListing(body: unknown, index = 0): Listing | null {
         }
       : {}),
     ...(typeof raw.express === "boolean" ? { express: raw.express } : {}),
+    ...(raw.expressUnavailableReason === EXPRESS_LAYOUT_ERROR_CODE
+      ? { expressUnavailableReason: EXPRESS_LAYOUT_ERROR_CODE }
+      : {}),
     ...(str(pick(raw, "quoteRequestId", "quote_request_id")) ? { quoteListing: true } : {}),
     minimumOrderQuantity: num(pick(raw, "minimumOrderQuantity", "minimum_order_quantity")),
     priceTiers: readPriceTiers(pick(raw, "priceTiers", "price_tiers")),

@@ -52,6 +52,14 @@ import { useVerifyOffer } from "@/store/verifyOffer";
 import { HomeSwitchCard } from "@/components/home/HomeSwitchCard";
 import { MoreOrdersCard } from "@/components/home/MoreOrdersCard";
 import { expressDocumentsStanding, onlyExpressDocuments } from "@/lib/productNudge";
+import {
+  EXPRESS_LAYOUT_FIX,
+  EXPRESS_LAYOUT_REQUIRED,
+  EXPRESS_LAYOUT_REVIEW,
+  expressLayoutNotice,
+  expressNeedsPrintLayouts,
+  expressSettingsHref,
+} from "@/lib/express";
 import { useHomeLocationFixes } from "@/hooks/useHomeLocationFixes";
 import { useHomePrinter } from "@/store/homePrinter";
 import { usePlayOptIn } from "@/store/playOptIn";
@@ -291,6 +299,10 @@ export default function HomeScreen() {
   */
   const notReady = readiness != null && !readiness.ready;
   const listingNames = Object.fromEntries(listings.map((l) => [l.id, l.name]));
+  const expressRepair = !staff && boardOpen
+    ? listings.find(expressNeedsPrintLayouts) ?? listings.find(expressLayoutNotice)
+    : null;
+  const expressNotice = expressRepair ? expressLayoutNotice(expressRepair) : null;
   // Express documents and nothing else: "More orders waiting" (report 32D616D3).
   const expressOnly =
     !staff && boardOpen && onlyExpressDocuments(listings, boardTotal)
@@ -467,6 +479,25 @@ export default function HomeScreen() {
             */}
             <HomePlayOptInCard />
             <PushEnableCard spacing="above" />
+          </View>
+        ) : null}
+
+        {expressRepair && expressNotice ? (
+          <View className="gg-card mb-4 gap-2">
+            <Text className="text-body-lg font-medium text-text-primary">{expressRepair.name}</Text>
+            {expressNotice === EXPRESS_LAYOUT_REVIEW ? (
+              <Text className="text-caption text-text-secondary">{expressNotice}</Text>
+            ) : (
+              <>
+                {expressNotice === EXPRESS_LAYOUT_FIX ? (
+                  <Text className="text-caption text-text-secondary">{EXPRESS_LAYOUT_REQUIRED}</Text>
+                ) : null}
+                <SecondaryButton
+                  label={expressNotice}
+                  onPress={() => router.push(expressSettingsHref(expressRepair.id))}
+                />
+              </>
+            )}
           </View>
         ) : null}
 

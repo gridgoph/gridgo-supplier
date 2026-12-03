@@ -2,35 +2,42 @@ import { Zap } from "lucide-react-native";
 import { Text, View } from "react-native";
 
 import { SwitchRow } from "@/components/controls/SwitchRow";
+import { PrintLayoutField } from "@/components/listing/PrintLayoutField";
 import { useThemeColors } from "@/hooks/useTheme";
-import { EXPRESS_SWITCH_HINT, EXPRESS_SWITCH_LABEL } from "@/lib/express";
+import { EXPRESS_LAYOUT_FIX, EXPRESS_LAYOUT_REQUIRED, EXPRESS_SWITCH_HINT, EXPRESS_SWITCH_LABEL, expressLayoutNotice } from "@/lib/express";
+import type { ListingDraft } from "@/lib/listingDraft";
+import { awaitsFirstApproval, type Listing } from "@/lib/listings";
+import { printLayoutsNote, samePrintLayouts } from "@/lib/printLayout";
 
 type Props = {
-  /** What the listing holds on GRIDGO now. */
-  on: boolean;
+  listing: Listing;
+  working: ListingDraft;
   /** The value on its way, or null. */
-  pending: boolean | null;
-  disabled: boolean;
-  /** A refusal in plain words; the switch is back where GRIDGO has it. */
-  error: string | null;
+  pending?: boolean | null;
+  disabled?: boolean;
+  error?: string | null;
   onChange: (next: boolean) => void;
+  onLayoutsChange: (next: ListingDraft["printLayouts"]) => void;
 };
 
 /**
  * The shop's Express opt-in on a per-page Document printing listing.
  *
- * It saves the moment it is flipped and never opens review, so it sits in a
- * card of its own rather than among the fields the Save button holds.
+ * Show the layout choices alongside the switch while it needs layout setup.
  */
-export function ExpressField({ on, pending, disabled, error, onChange }: Props) {
+export function ExpressField({ listing, working, pending, disabled, error, onChange, onLayoutsChange }: Props) {
   const colors = useThemeColors();
+  const layoutsChanged = !samePrintLayouts(working.printLayouts, listing.printLayouts);
+  const availability = working.express ? expressLayoutNotice(listing) : null;
+  const showLayouts = working.express && (!listing.express || availability != null || layoutsChanged);
+  const layoutsMissing = showLayouts && !working.printLayouts.length;
   return (
     <View className="gg-card gap-2" testID="express-field">
       <View className="flex-row items-center gap-2">
         <Zap size={18} color={colors.info} strokeWidth={2} />
         <View className="min-w-0 flex-1">
           <SwitchRow
-            value={pending ?? on}
+            value={pending ?? working.express}
             onChange={onChange}
             label={EXPRESS_SWITCH_LABEL}
             hint={EXPRESS_SWITCH_HINT}
@@ -38,12 +45,36 @@ export function ExpressField({ on, pending, disabled, error, onChange }: Props) 
           />
         </View>
       </View>
+      {availability && availability !== EXPRESS_LAYOUT_FIX ? (
+        <Text className="text-caption text-text-muted">{availability}</Text>
+      ) : null}
+      {showLayouts ? (
+        <View className="gap-2">
+          <Text
+            className={layoutsMissing ? "text-caption text-error" : "text-caption text-text-muted"}
+            accessibilityLiveRegion="polite"
+          >
+            {EXPRESS_LAYOUT_REQUIRED}
+          </Text>
+          <PrintLayoutField
+            value={working.printLayouts}
+            onChange={onLayoutsChange}
+            note={layoutsMissing ? [] : printLayoutsNote({
+              layouts: working.printLayouts,
+              changed: layoutsChanged,
+              hasApprovedVersion: !awaitsFirstApproval(listing),
+              pendingReview: listing.reviewStatus === "pending",
+            }).slice(1)}
+            disabled={disabled}
+          />
+        </View>
+      ) : null}
       {pending != null ? (
         <Text className="text-caption text-text-muted" accessibilityLiveRegion="polite">
           Saving…
         </Text>
       ) : null}
-      {error ? (
+      {error && !(layoutsMissing && error === EXPRESS_LAYOUT_REQUIRED) ? (
         <Text className="text-caption text-error" accessibilityRole="alert">
           {error}
         </Text>

@@ -4,8 +4,10 @@ import { MoneyField } from "@/components/controls/MoneyField";
 import { OptionList } from "@/components/controls/OptionList";
 import { SegmentedControl } from "@/components/controls/SegmentedControl";
 import { Stepper } from "@/components/controls/Stepper";
+import { ExpressField } from "@/components/listing/ExpressField";
 import { ListingSection } from "@/components/listing/ListingSection";
 import { PagePricingField, pagePricingApplies } from "@/components/listing/PagePricingField";
+import { showExpressSwitch } from "@/lib/express";
 import {
   MEASURE_UNITS,
   PRICING_UNITS,
@@ -16,6 +18,7 @@ import {
   type Listing,
 } from "@/lib/listings";
 import {
+  draftWithExpress,
   measureUnitFor,
   needsMeasure,
   packageQtyFor,
@@ -29,9 +32,11 @@ type Props = {
   listing: Listing;
   working: ListingDraft;
   onChange: (next: ListingDraft) => void;
+  busy: boolean;
+  expressError: string | null;
 };
 
-export function PriceStep({ listing, working, onChange }: Props) {
+export function PriceStep({ listing, working, onChange, busy, expressError }: Props) {
   const priceField = (
     <MoneyField
       value={working.price}
@@ -66,7 +71,7 @@ export function PriceStep({ listing, working, onChange }: Props) {
           working={working}
           onChange={onChange}
           sizeLabels={paperChoices(listing)}
-          askLayouts={!listing.printLayouts.length}
+          askLayouts={!listing.printLayouts.length && !working.express}
           layoutsNote={printLayoutsNote({
             layouts: working.printLayouts,
             changed: !samePrintLayouts(working.printLayouts, listing.printLayouts),
@@ -78,6 +83,17 @@ export function PriceStep({ listing, working, onChange }: Props) {
       ) : (
         priceField
       )}
+
+      {showExpressSwitch(working) ? (
+        <ExpressField
+          listing={listing}
+          working={working}
+          disabled={busy}
+          error={expressError}
+          onChange={(next) => onChange(draftWithExpress(working, next))}
+          onLayoutsChange={(printLayouts) => onChange({ ...working, printLayouts })}
+        />
+      ) : null}
 
       {needsMeasure(working.pricingUnit) ? (
         <View className="gap-2">
