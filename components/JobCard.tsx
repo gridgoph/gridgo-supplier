@@ -11,14 +11,14 @@ import { StatusChip } from "@/components/StatusChip";
 import { paymentLine } from "@/lib/todo";
 import { formatDeadlineFull, shopDueAt } from "@/lib/dates";
 import { formatPhp, type Order } from "@/lib/api";
-import { isFulfilmentFinished, presentJobStatus } from "@/lib/jobState";
+import { presentJobStatus } from "@/lib/jobState";
+import { stillDue } from "@/lib/jobBoard";
 import { deadlineUrgency } from "@/lib/urgency";
 import { acceptWindow, acceptWindowLine } from "@/lib/acceptWindow";
 import { isExpressOrder } from "@/lib/express";
 import { SAMPLE_TAG_LABEL, sampleTagOf } from "@/lib/sampleFirst";
 import { isTightBeforeAccepting, sameDayReadyLine, TIGHT_DEADLINE_LABEL } from "@/lib/scheduling";
 import { orderSpecSummary } from "@/lib/productionSpecs";
-import { shopRelease } from "@/lib/shopRecovery";
 import { useNow } from "@/hooks/useNow";
 import { isShopStaff, useSession } from "@/store/session";
 import { expressGroup } from "@/lib/expressOrder";
@@ -63,7 +63,7 @@ export function JobCard({ job, onPress, footer, showSpec = true, needsTag = null
   const answerLine = acceptWindowLine(window, now);
   const dueAt = shopDueAt(job);
   // Keep the recorded date, but finished or released work is no longer due.
-  const urgency = deadlineUrgency(shopRelease(job) || isFulfilmentFinished(job) ? null : dueAt, now);
+  const urgency = deadlineUrgency(stillDue(job) ? dueAt : null, now);
   const spec = orderSpecSummary(job);
   const express = isExpressOrder(job);
   const group = expressGroup(job);
