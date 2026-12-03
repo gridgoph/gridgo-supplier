@@ -4,27 +4,30 @@ import { Platform } from "react-native";
 import type { StoredFile } from "@/lib/api";
 
 export const MIB = 1024 * 1024;
-export const MAX_PROOF_BYTES = 200 * MIB;
+// Match the API's 100 MB policy, reserving 1 MB of the request for multipart framing.
+export const MAX_PROOF_BYTES = 99_000_000;
+
+const MB = 1_000_000;
 
 // gridgo-api docs/STORAGE_API.md and PURPOSE_POLICIES in src/attachments.js.
-const PURPOSE_LIMIT_MIB: Record<StoredFile["purpose"], number> = {
-  artwork: 200,
-  mockup: 20,
-  fulfilment_proof: 200,
-  production_photo: 200,
-  finished_product_photo: 200,
-  packing_photo: 200,
-  delivery_photo: 20,
-  service_image: 20,
-  verification_document: 20,
-  catalog_item_photo: 15,
-  supplier_payout_qr: 5,
-  supplier_invoice: 15,
-  support_chat_image: 15,
-  shop_team_photo: 5,
-  product_setup: 20,
-  supplier_shop_image: 15,
-  shop_payment_receipt: 15,
+const PURPOSE_LIMIT_BYTES: Record<StoredFile["purpose"], number> = {
+  artwork: MAX_PROOF_BYTES,
+  mockup: 20 * MIB,
+  fulfilment_proof: MAX_PROOF_BYTES,
+  production_photo: MAX_PROOF_BYTES,
+  finished_product_photo: MAX_PROOF_BYTES,
+  packing_photo: MAX_PROOF_BYTES,
+  delivery_photo: 20 * MIB,
+  service_image: 20 * MIB,
+  verification_document: 20 * MIB,
+  catalog_item_photo: 15 * MIB,
+  supplier_payout_qr: 5 * MIB,
+  supplier_invoice: 15 * MIB,
+  support_chat_image: 15 * MIB,
+  shop_team_photo: 5 * MIB,
+  product_setup: 20 * MIB,
+  supplier_shop_image: 15 * MIB,
+  shop_payment_receipt: 15 * MIB,
 };
 
 export type UploadSource = {
@@ -42,18 +45,16 @@ export type FileSizeFailure = {
   maxBytes?: number;
 };
 
-function formatMiB(bytes: number): string {
-  return `${Number((bytes / MIB).toFixed(2))} MiB`;
-}
-
 export function tooLargeMessage(sizeBytes: number, maxBytes = MAX_PROOF_BYTES): string {
-  const size = formatMiB(sizeBytes);
-  const limit = formatMiB(maxBytes);
-  if (size === limit && sizeBytes > maxBytes) {
+  const usesMB = maxBytes === MAX_PROOF_BYTES;
+  const unit = usesMB ? "MB" : "MiB";
+  const size = Number((sizeBytes / (usesMB ? MB : MIB)).toFixed(2));
+  const max = usesMB ? 100 : Number((maxBytes / MIB).toFixed(2));
+  if (size <= max && sizeBytes > maxBytes) {
     const difference = sizeBytes - maxBytes;
-    return `This file is ${difference} ${difference === 1 ? "byte" : "bytes"} over the ${limit} limit.`;
+    return `This file is ${difference.toLocaleString("en")} ${difference === 1 ? "byte" : "bytes"} over the ${max} ${unit} limit.`;
   }
-  return `This file is ${size}. The limit for this upload is ${limit}.`;
+  return `This file is ${size} ${unit}. The limit for this upload is ${max} ${unit}.`;
 }
 
 export function sizeFailure(
@@ -71,7 +72,7 @@ export function sizeFailure(
   }
   const isDocx = /\.docx$/i.test(source.fileName)
     || source.mimeType === "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
-  const maxBytes = (purpose === "artwork" && isDocx ? 16 : PURPOSE_LIMIT_MIB[purpose]) * MIB;
+  const maxBytes = purpose === "artwork" && isDocx ? 16 * MIB : PURPOSE_LIMIT_BYTES[purpose];
   if (size > maxBytes) {
     return { ok: false, code: "file_too_large", error: tooLargeMessage(size, maxBytes), maxBytes };
   }
