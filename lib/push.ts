@@ -386,6 +386,15 @@ export function pushOffer(input: {
 }
 
 /**
+ * Whether a setting that promises a ping is promising something this phone
+ * cannot deliver: push works here, but the shop has not turned it on, or has
+ * refused it. `unknown` is a permission not read yet, so it says nothing.
+ */
+export function phoneMissesPings(supported: boolean, permission: PushPermission): boolean {
+  return supported && (permission === "undetermined" || permission === "blocked");
+}
+
+/**
  * One line saying what will arrive, plus the verb on the button.
  *
  * A person deciding on a prompt they can only answer once deserves to know it

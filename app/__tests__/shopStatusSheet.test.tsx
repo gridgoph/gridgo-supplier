@@ -1,7 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
+}));
+
+jest.mock("@/store/push", () => ({
+  ...jest.requireActual("@/store/push"),
+  openNotificationSettings: jest.fn(async () => undefined),
 }));
 
 jest.mock("react-native-safe-area-context", () => ({
@@ -15,7 +20,10 @@ jest.mock("@/lib/api", () => ({
   getShopHours: jest.fn(),
 }));
 
+import { router } from "expo-router";
+
 import ShopStatusSheet from "@/app/shop-status";
+import { openNotificationSettings, usePush } from "@/store/push";
 import { getShopHours, getShopStatus, updateShopStatus } from "@/lib/api";
 import { useSession } from "@/store/session";
 import { useShopStatus } from "@/store/shopStatus";
@@ -71,6 +79,42 @@ describe("the shop status sheet", () => {
     expect(updateShopStatus).toHaveBeenCalledWith(2, { expressEnabled: false });
     expect(await screen.findByText(/Express is off/)).toBeTruthy();
     expect(screen.getByRole("switch", { name: "Express jobs" }).props.accessibilityState.checked).toBe(false);
+  });
+
+  it("says when Ping me is on but this phone has notifications off (UX review S-12)", async () => {
+    usePush.setState({ supported: true, permission: "undetermined" });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));
+    view = await render(<ShopStatusSheet />);
+
+    expect(await screen.findByText("Notifications are off on this phone")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Turn on notifications on this phone" }));
+    expect(router.replace).toHaveBeenCalledWith("/push-prompt");
+  });
+
+  it("sends a blocked phone to its own settings instead", async () => {
+    usePush.setState({ supported: true, permission: "blocked" });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));
+    view = await render(<ShopStatusSheet />);
+
+    await fireEvent.press(await screen.findByRole("button", { name: "Turn on notifications on this phone" }));
+    expect(openNotificationSettings).toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
+  it("says nothing about notifications when they are on, or when Ping me is off", async () => {
+    usePush.setState({ supported: true, permission: "granted" });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));
+    view = await render(<ShopStatusSheet />);
+    await screen.findByRole("switch", { name: "Express jobs" });
+    expect(screen.queryByTestId("pings-off-note")).toBeNull();
+    await view.unmount();
+
+    usePush.setState({ supported: true, permission: "undetermined" });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: false }));
+    useShopStatus.getState().reset();
+    view = await render(<ShopStatusSheet />);
+    await screen.findByRole("switch", { name: "Express jobs" });
+    expect(screen.queryByTestId("pings-off-note")).toBeNull();
   });
 
   it("sets night jobs until 11 PM from the segmented choice", async () => {

@@ -10,6 +10,8 @@ import { SecondaryButton } from "@/components/SecondaryButton";
 import { SheetSurface } from "@/components/SheetSurface";
 import { useThemeColors } from "@/hooks/useTheme";
 import { isPaused, NIGHT_CHOICES, PAUSE_CHOICES, pauseLine, type NightJobs, type ShopStatusPatch } from "@/lib/shopStatus";
+import { phoneMissesPings } from "@/lib/push";
+import { openNotificationSettings, usePush } from "@/store/push";
 import { isShopStaff, useSession } from "@/store/session";
 import { useShopStatus } from "@/store/shopStatus";
 
@@ -36,6 +38,8 @@ export default function ShopStatusSheet() {
   const load = useShopStatus((s) => s.load);
   const save = useShopStatus((s) => s.save);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string } | null>(null);
+  const pushSupported = usePush((s) => s.supported);
+  const permission = usePush((s) => s.permission);
 
   useEffect(() => {
     void load();
@@ -117,6 +121,9 @@ export default function ShopStatusSheet() {
               disabled={locked}
               onChange={(next) => void change({ printerDemandPings: next })}
             />
+            {status.printerDemandPings && phoneMissesPings(pushSupported, permission) ? (
+              <PingsOffNote blocked={permission === "blocked"} />
+            ) : null}
           </SettingRow>
 
           <View className="gg-divider" />
@@ -153,6 +160,35 @@ export default function ShopStatusSheet() {
         </View>
       )}
     </SheetSurface>
+  );
+}
+
+/**
+ * "Ping me" is on, but this phone has notifications off, so no ping can arrive
+ * (UX review S-12). Turning them on goes through the explainer, which with the
+ * Home card is the only place allowed to raise the system dialog; a blocked
+ * phone goes to its own settings, the only place that can undo a refusal.
+ */
+function PingsOffNote({ blocked }: { blocked: boolean }) {
+  return (
+    <View className="-mt-1 mb-2 flex-row flex-wrap items-center gap-x-2" testID="pings-off-note">
+      <Text className="text-caption text-warning">Notifications are off on this phone</Text>
+      <Pressable
+        onPress={() => {
+          if (blocked) {
+            void openNotificationSettings();
+            return;
+          }
+          router.replace("/push-prompt");
+        }}
+        accessibilityRole="button"
+        accessibilityLabel="Turn on notifications on this phone"
+        className="gg-touch justify-center"
+        style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+      >
+        <Text className="text-caption font-bold text-text-primary underline">Turn on</Text>
+      </Pressable>
+    </View>
   );
 }
 
