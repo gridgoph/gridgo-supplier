@@ -115,7 +115,7 @@ export default function SendPriceSheet() {
     <SheetSurface
       title="Send agreed price"
       titleSize="large"
-      body={listed != null ? listedSummary(listed, product) : undefined}
+      body={listed != null && !staff ? listedSummary(listed, product) : undefined}
       peek={
         talking && discussion?.deadlineAt ? (
           <View className="flex-row items-center justify-between gap-3" testID="express-price-peek">

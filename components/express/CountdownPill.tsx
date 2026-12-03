@@ -22,7 +22,7 @@ type Props = {
 /** How often an expired pill asks its screen to read GRIDGO again. */
 export const EXPIRED_RETRY_MS = 3_000;
 /** A pill still drawn after this many reads leaves it to the live refresh. */
-const MAX_RETRIES = 10;
+export const MAX_RETRIES = 10;
 
 /**
  * Express's countdown pill (report 14BC3220, P1-R2 and P1-R3): the time left,
@@ -47,11 +47,14 @@ export function CountdownPill({ deadlineAt, purpose, onExpire, testID }: Props) 
 
   useEffect(() => {
     if (!expired) return;
-    let tries = 0;
+    let reads = 1;
     latest.current?.();
     const timer = setInterval(() => {
-      tries += 1;
-      if (tries >= MAX_RETRIES) clearInterval(timer);
+      if (reads >= MAX_RETRIES) {
+        clearInterval(timer);
+        return;
+      }
+      reads += 1;
       latest.current?.();
     }, EXPIRED_RETRY_MS);
     return () => clearInterval(timer);

@@ -429,6 +429,8 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
                     placeholder={priceMode ? "Message" : `Reply as ${me}`}
                     accessibilityLabel={`Reply as ${me}`}
                     multiline
+                    // One line to start, as P1-R2 draws it; it still grows as the shop types.
+                    numberOfLines={priceMode ? 1 : undefined}
                     maxLength={CLIENT_MESSAGE_MAX}
                     editable={!sending}
                     className="min-w-0 flex-1 py-2 text-body-lg text-text-primary"
@@ -620,11 +622,13 @@ function PlainLine({
 }) {
   const colors = useThemeColors();
   const time = chatTimeLabel(message.createdAt);
+  // A bubble with a file keeps the file its own control, so a screen reader can still open it.
+  const whole = message.attachments.length === 0;
   const bubble = (
     <View
       className={right ? "gap-1 rounded-card bg-accent px-4 py-3" : "gap-1 rounded-card border border-outline bg-surface px-4 py-3"}
-      accessible
-      accessibilityLabel={[name, message.body, time, reported ? "Reported" : null].filter(Boolean).join(", ")}
+      accessible={whole}
+      accessibilityLabel={whole ? [name, message.body, time, reported ? "Reported" : null].filter(Boolean).join(", ") : undefined}
     >
       {message.body ? <Body body={message.body} onYellow={false} ink={right ? colors.accentOn : undefined} /> : null}
       {message.hiddenAttachments ? <HiddenChip onYellow={right} /> : null}

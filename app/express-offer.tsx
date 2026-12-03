@@ -548,7 +548,7 @@ export default function ExpressOfferScreen() {
         ) : null}
       </ScrollView>
 
-      <View className="px-4">
+      <View className="px-4 pt-3">
         {withheld ? (
           <View testID="express-alert-confirming" accessibilityLabel="Checking this job with GRIDGO">
             <SkeletonBlock className="h-14 w-full rounded-card" />

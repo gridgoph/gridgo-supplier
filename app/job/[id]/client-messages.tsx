@@ -95,7 +95,7 @@ export default function ClientChatScreen() {
             options={{
               ...escape,
               headerTitle: () => (
-                <View className="min-w-0" style={{ maxWidth: Math.max(160, width - TITLE_RESERVE) }} testID="express-chat-header">
+                <View className="min-w-0" style={{ maxWidth: Math.max(160, width - PRICE_TITLE_RESERVE) }} testID="express-chat-header">
                   <Text className="text-h3 font-bold text-text-primary" numberOfLines={1}>
                     {`${name} · Express order`}
                   </Text>
@@ -159,3 +159,5 @@ export default function ClientChatScreen() {
 
 /** Room beside the client's name for the back control and the status chip. */
 const TITLE_RESERVE = 170;
+/** The discussion header has no status chip on its right: only the back control and the margins. */
+const PRICE_TITLE_RESERVE = 88;
