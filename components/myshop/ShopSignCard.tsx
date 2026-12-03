@@ -150,7 +150,9 @@ export function ShopSignCard({
             onPress={() => router.push("/shop-status" as Href)}
             accessibilityRole="button"
             accessibilityLabel={`${expressLabel}${night ? `, ${night}` : ""}. Open shop status.`}
-            className="gg-touch flex-row flex-wrap content-center items-center gap-2"
+            // max-w-full keeps the group inside the card, so a long Express
+            // chip pushes Night jobs onto its own line instead of past the edge.
+            className="gg-touch max-w-full flex-row flex-wrap content-center items-center gap-2"
             testID="status-chips"
             style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
           >
