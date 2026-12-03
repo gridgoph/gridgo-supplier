@@ -24,8 +24,10 @@ import {
   EXPRESS_LAYOUT_REQUIRED,
   expressNeedsPrintLayouts,
   expressSettingsHref,
-  offersExpressSwitch,
+  expressNeedsPlanPrices,
+  offersAnyExpress,
 } from "@/lib/express";
+import { EXPRESS_PLAN_PRICES_FIX, EXPRESS_PLAN_PRICES_REQUIRED } from "@/lib/expressPlanPricing";
 import { firstPhotoUrl, isPrinterCapSet, needsPrinterCap, type Listing } from "@/lib/listings";
 import {
   draftRows,
@@ -339,10 +341,24 @@ export default function TemplateProductScreen() {
         </View>
 
         <View className="mt-6">
-          {offersExpressSwitch(listing) ? (
+          {offersAnyExpress(listing) ? (
             <LinkRow
-              title={expressNeedsPrintLayouts(listing) ? EXPRESS_LAYOUT_FIX : "Express orders"}
-              detail={expressNeedsPrintLayouts(listing) ? EXPRESS_LAYOUT_REQUIRED : listing.express ? "On" : "Off"}
+              title={
+                expressNeedsPrintLayouts(listing)
+                  ? EXPRESS_LAYOUT_FIX
+                  : expressNeedsPlanPrices(listing)
+                    ? EXPRESS_PLAN_PRICES_FIX
+                    : "Express orders"
+              }
+              detail={
+                expressNeedsPrintLayouts(listing)
+                  ? EXPRESS_LAYOUT_REQUIRED
+                  : expressNeedsPlanPrices(listing)
+                    ? EXPRESS_PLAN_PRICES_REQUIRED
+                    : listing.express
+                      ? "On"
+                      : "Off"
+              }
               onPress={() => router.push(expressSettingsHref(listing.id))}
               color={colors.textMuted}
             />

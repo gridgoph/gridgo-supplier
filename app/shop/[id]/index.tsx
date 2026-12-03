@@ -31,7 +31,15 @@ import { PagePricingField, pagePricingApplies } from "@/components/listing/PageP
 import { ProductionTimeCheckJump, ProductionTimeSection } from "@/components/listing/ProductionTimeQuestion";
 import { SampleOfferField } from "@/components/listing/SampleOfferField";
 import { ExpressField } from "@/components/listing/ExpressField";
-import { EXPRESS_LAYOUT_REQUIRED, expressNeedsPrintLayouts, offersExpressSwitch, showExpressSwitch } from "@/lib/express";
+import {
+  EXPRESS_LAYOUT_REQUIRED,
+  expressNeedsPrintLayouts,
+  offersAnyExpress,
+  offersPlanExpress,
+  showExpressSwitch,
+  showPlanExpressSwitch,
+} from "@/lib/express";
+import { EXPRESS_PLAN_PRICES_INVALID, pricedPlans } from "@/lib/expressPlanPricing";
 import { SampleStrip } from "@/components/listing/SampleStrip";
 import { PriceTierEditor } from "@/components/listing/TierEditor";
 import { SegmentedControl } from "@/components/controls/SegmentedControl";
@@ -52,6 +60,7 @@ import {
   draftFrom,
   draftWithExpress,
   formatsMoved,
+  planPricesHold,
   listingSavePatch,
   withProductionWindow,
   measureUnitFor,
@@ -192,7 +201,8 @@ export default function ListingScreen() {
   // Only the fields the shop changed are held; every other field is what
   // GRIDGO holds now, so a newer version never carries an old price back.
   const working = listing ? withEdits(listing, edits) : null;
-  const expressBlocked = working != null && expressNeedsPrintLayouts(working);
+  const planHold = working ? planPricesHold(working) : null;
+  const expressBlocked = working != null && (expressNeedsPrintLayouts(working) || planHold != null);
 
   const dirty = Boolean(baseline && working && !sameDraft(working, draftFrom(baseline)));
   useLayoutEffect(() => { dirtyRef.current = dirty; });
@@ -272,7 +282,11 @@ export default function ListingScreen() {
     setExpressError(null);
     if (
       working.express !== (listing.express === true) ||
-      (next && (!offersExpressSwitch(listing) || !listing.printLayouts.length || !working.printLayouts.length))
+      (next &&
+        (!offersAnyExpress(listing) ||
+          !listing.printLayouts.length ||
+          !working.printLayouts.length ||
+          (offersPlanExpress(listing) && !pricedPlans(listing.expressPricing?.plans).length)))
     ) {
       setDraft(draftWithExpress(working, next));
       return;
@@ -348,7 +362,10 @@ export default function ListingScreen() {
             if (working.express) storeEdits((current) => ({ ...current, express: true }));
             await reload();
           }
-          if (saved.status === "failed" && saved.message === EXPRESS_LAYOUT_REQUIRED) {
+          if (
+            saved.status === "failed" &&
+            (saved.message === EXPRESS_LAYOUT_REQUIRED || saved.message === EXPRESS_PLAN_PRICES_INVALID)
+          ) {
             setExpressError(saved.message);
           } else {
             setActionError(saved.status === "not_open_yet" ? BOARD_NOT_OPEN_YET : saved.message);
@@ -886,7 +903,7 @@ export default function ListingScreen() {
           </Section>
         ) : null}
 
-        {showExpressSwitch(working) ? (
+        {showExpressSwitch(working) || showPlanExpressSwitch({ ...working, pricedByColour: colourOn(working) }) ? (
           <View
             onLayout={(event) => {
               if (params.focus !== "express" || focusedExpress.current) return;
@@ -905,6 +922,11 @@ export default function ListingScreen() {
                 onLayoutsChange={(printLayouts) => {
                   setExpressError(null);
                   setDraft({ ...working, printLayouts });
+                }}
+                planProblem={planHold}
+                onPlanPricesChange={(expressPlanPrices) => {
+                  setExpressError(null);
+                  setDraft({ ...working, expressPlanPrices });
                 }}
               />
             </Section>

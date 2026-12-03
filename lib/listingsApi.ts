@@ -1,5 +1,6 @@
 import * as api from "@/lib/api";
-import { offersExpressSwitch } from "@/lib/express";
+import { offersAnyExpress } from "@/lib/express";
+import type { ExpressPricing } from "@/lib/expressPlanPricing";
 import type { ColourPricingPayload } from "@/lib/colourPricing";
 import {
   apiErrorBlockers,
@@ -241,6 +242,8 @@ export type ListingPatch = {
   /** Replaced as a set, `[]` for none. Changing it opens listing review. */
   printLayouts?: PrintLayoutCode[];
   express?: boolean;
+  /** Replaced whole, `null` for none. Changing it opens listing review. */
+  expressPricing?: ExpressPricing | null;
   minimumOrderQuantity?: number | null;
   /** Replaced as a set: removing a break removes it. */
   priceTiers?: Listing["priceTiers"];
@@ -276,7 +279,11 @@ export async function saveListing(
   // Restore the document opt-in using the version returned by that write.
   const restoreExpress = patch.productionTime != null &&
     (patch.express ?? listing.express) === true &&
-    offersExpressSwitch({ subcategoryCode, pricingUnit: patch.pricingUnit ?? listing.pricingUnit }) &&
+    offersAnyExpress({
+      subcategoryCode,
+      pricingUnit: patch.pricingUnit ?? listing.pricingUnit,
+      pricedByColour: patch.pricedByColour ?? listing.pricedByColour,
+    }) &&
     (patch.printLayouts ?? listing.printLayouts).length > 0;
   const result = await attemptWrite("save this listing", async () => {
     const body: ListingPatch = { ...patch };

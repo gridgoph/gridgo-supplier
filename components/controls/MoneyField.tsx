@@ -41,7 +41,8 @@ export function MoneyField({ value, onChange, accessibilityLabel, editable = tru
         accessibilityLabel={accessibilityLabel}
         placeholder={placeholder}
         placeholderTextColor={colors.textMuted}
-        className="flex-1 text-body text-text-primary"
+        // min-w-0: a web input will not shrink below its own width in a narrow column.
+        className="min-w-0 flex-1 text-body text-text-primary"
         style={singleLineFieldTextStyle}
       />
     </View>

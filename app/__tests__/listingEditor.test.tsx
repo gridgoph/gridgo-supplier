@@ -202,6 +202,69 @@ describe("the listing editor", () => {
     ));
   });
 
+  it("asks a blueprint listing for its plan prices before it can save Express on", async () => {
+    (loadListing as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: listingWith({
+        subcategoryCode: "blueprint_cad_plotting",
+        pricingUnit: "per_unit",
+        printLayouts: ["fit_to_paper"],
+        onTheBoard: true,
+        express: false,
+      }),
+    });
+    view = await render(<ListingScreen />);
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Take Express orders" }));
+    const prices = within(screen.getByTestId("express-plan-prices"));
+    expect(prices.getByText("Express plan orders need at least one plan price")).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Save changes" }));
+    expect(saveListing).not.toHaveBeenCalled();
+
+    // One ink of a Whiteprint size is not enough: GRIDGO needs both.
+    const label = (name: string) => `${name}, your price per sheet. Blank is not offered.`;
+    await fireEvent.changeText(prices.getByLabelText(label("Whiteprint, 24×36 in, B&W")), "35");
+    expect(prices.getByRole("alert")).toHaveTextContent(
+      "Whiteprint 24×36 in: price both B&W and colour, or leave both blank.",
+    );
+    await fireEvent.changeText(prices.getByLabelText(label("Whiteprint, 24×36 in, Colour")), "55");
+    await fireEvent.press(prices.getByRole("radio", { name: "Blue paper" }));
+    await fireEvent.changeText(prices.getByLabelText(label("Blue ink on blue paper, A1")), "60");
+
+    expect(prices.getByText("Offered: Whiteprint 1 size · Blue paper 1 size")).toBeTruthy();
+    expect(prices.getByText(/Saving sends these prices to the GRIDGO Team for review/)).toBeTruthy();
+    await fireEvent.press(screen.getByRole("button", { name: "Save changes" }));
+    await waitFor(() => expect(saveListing).toHaveBeenCalledWith(
+      expect.objectContaining({ express: false }),
+      expect.objectContaining({
+        express: true,
+        expressPricing: {
+          plans: {
+            whiteprint: { "24x36": { bw: 3500, colour: 5500 } },
+            blue_paper: { a1: { blue: 6000 } },
+          },
+        },
+      }),
+    ));
+  });
+
+  it("does not offer Express on a blueprint listing priced by colour coverage", async () => {
+    (loadListing as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: listingWith({
+        subcategoryCode: "blueprint_cad_plotting",
+        pricingUnit: "per_page",
+        pricedByColour: true,
+        colourSupported: true,
+        onTheBoard: true,
+      }),
+    });
+    view = await render(<ListingScreen />);
+
+    await screen.findByText("PRICE");
+    expect(screen.queryByRole("switch", { name: "Take Express orders" })).toBeNull();
+  });
+
   it("shows a rejected Express save next to the switch and keeps the choices available", async () => {
     (loadListing as jest.Mock).mockResolvedValue({
       status: "ok",

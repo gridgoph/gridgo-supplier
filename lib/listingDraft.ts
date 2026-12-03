@@ -5,7 +5,15 @@ import {
   type Listing,
 } from "@/lib/listings";
 import type { ListingPatch } from "@/lib/listingsApi";
-import { offersExpressSwitch } from "@/lib/express";
+import { expressNeedsPlanPrices, offersAnyExpress, offersPlanExpress } from "@/lib/express";
+import {
+  EXPRESS_PLAN_PRICES_REQUIRED,
+  expressPricingPayload,
+  planDraftFrom,
+  readPlanDraft,
+  samePlanDraft,
+  type PlanPriceDraft,
+} from "@/lib/expressPlanPricing";
 import {
   COLOUR_LAYOUT_NEEDED,
   colourDraftFrom,
@@ -53,6 +61,8 @@ export type ListingDraft = {
   printerMaxWidthFeet: number | null;
   printLayouts: PrintLayoutCode[];
   express: boolean;
+  /** Express plan prices as typed (`lib/expressPlanPricing.ts`); blank is not offered. */
+  expressPlanPrices: PlanPriceDraft;
   minimumOrderQuantity: number | null;
   priceTiers: Listing["priceTiers"];
   speedTiers: Listing["speedTiers"];
@@ -93,6 +103,7 @@ export function draftFrom(listing: Listing): ListingDraft {
     printerMaxWidthFeet: listing.printerMaxWidthFeet,
     printLayouts: listing.printLayouts,
     express: listing.express === true,
+    expressPlanPrices: planDraftFrom(listing.expressPricing?.plans),
     minimumOrderQuantity: listing.minimumOrderQuantity,
     priceTiers: listing.priceTiers,
     speedTiers: listing.speedTiers,
@@ -125,6 +136,7 @@ const SAME_FIELD: { [K in keyof ListingDraft]: (left: ListingDraft[K], right: Li
   printerMaxWidthFeet: same,
   printLayouts: samePrintLayouts,
   express: same,
+  expressPlanPrices: samePlanDraft,
   minimumOrderQuantity: same,
   priceTiers: (left, right) => tierKey(left) === tierKey(right),
   speedTiers: (left, right) => speedKey(left) === speedKey(right),
@@ -212,6 +224,12 @@ export function applyDraft(listing: Listing, draft: ListingDraft): Listing {
     ),
     printLayouts: draft.printLayouts,
     express: draft.express,
+    ...(() => {
+      const read = readPlanDraft(draft.expressPlanPrices);
+      if (!read.ok) return {};
+      const expressPricing = expressPricingPayload(listing.expressPricing, read.plans);
+      return { expressPricing: expressPricing ?? undefined };
+    })(),
     minimumOrderQuantity: asksQuantity(draft.pricingUnit) ? draft.minimumOrderQuantity : null,
     priceTiers: asksQuantity(draft.pricingUnit) ? draft.priceTiers : [],
     speedTiers: draft.speedTiers,
@@ -282,9 +300,10 @@ export function listingSavePatch(
       working.printerMaxWidthFeet,
     ),
     printLayouts: working.printLayouts,
-    ...((!working.express || offersExpressSwitch(working)) && working.express !== (baseline?.express === true)
+    ...((!working.express || offersAnyExpress(working)) && working.express !== (baseline?.express === true)
       ? { express: working.express }
       : {}),
+    ...expressPricingPatch(working, baseline),
     minimumOrderQuantity: asksQuantity(working.pricingUnit) ? working.minimumOrderQuantity : null,
     priceTiers: asksQuantity(working.pricingUnit) ? working.priceTiers : [],
     speedTiers: working.speedTiers.map(({ turnaround, ...tier }) => ({
@@ -304,6 +323,32 @@ export function listingSavePatch(
     if (speedKey(working.speedTiers) === speedKey(baseline.speedTiers)) delete patch.speedTiers;
   }
   return patch;
+}
+
+/**
+ * `expressPricing`, only when the plan prices moved: it is replaced whole and
+ * opens review, so an unrelated save must never send it.
+ */
+function expressPricingPatch(working: ListingDraft, baseline?: Listing | null): Pick<ListingPatch, "expressPricing"> {
+  if (samePlanDraft(working.expressPlanPrices, planDraftFrom(baseline?.expressPricing?.plans))) return {};
+  const read = readPlanDraft(working.expressPlanPrices);
+  return read.ok ? { expressPricing: expressPricingPayload(baseline?.expressPricing, read.plans) } : {};
+}
+
+/**
+ * Why the plan prices cannot be saved as typed, or null. A price GRIDGO would
+ * refuse holds any save; Express on with no plan priced holds it too, because
+ * clients would find the shop and no price to order at.
+ */
+export function planPricesHold(draft: ListingDraft): string | null {
+  const shape = { ...draft, pricedByColour: colourOn(draft) };
+  if (!offersPlanExpress(shape)) return null;
+  const read = readPlanDraft(draft.expressPlanPrices);
+  if (!read.ok) return read.problem.message;
+  if (expressNeedsPlanPrices({ ...shape, expressPricing: { plans: read.plans } })) {
+    return EXPRESS_PLAN_PRICES_REQUIRED;
+  }
+  return null;
 }
 
 export function draftWithExpress(draft: ListingDraft, express: boolean): ListingDraft {
