@@ -108,7 +108,8 @@ export function ListingCard({
               {cap}
             </Text>
           ) : null}
-          <Text className="text-body text-text-primary" numberOfLines={1}>
+          {/* The price is the one line a shop checks, so it wraps rather than ending in "…" on a narrow phone. */}
+          <Text className="text-body text-text-primary" numberOfLines={2}>
             {priceLine(listing)}
           </Text>
           {checkTime ? (

@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshControl, Text, View } from "react-native";
 import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 import { router, type Href } from "expo-router";
@@ -190,9 +190,19 @@ export default function BoardScreen() {
    * is the record of that, topped up by every page loaded.
    */
   const hasBoard = kindSource.length > 0 || total > 0;
+  /**
+   * How many listings the whole board holds, from the last answer to an
+   * unnarrowed question. A hunt's total is its matches, and the answer still on
+   * screen while a cleared hunt reloads is the old hunt's, so neither may decide
+   * whether the tools are drawn: the field the shop just cleared would vanish
+   * under its thumb and take the focus with it (PR review 03).
+   */
+  const [boardSize, setBoardSize] = useState<number | null>(null);
+  useEffect(() => {
+    if (loaded && !loading && !stale && !isHunting(query) && narrowingCount(query) === 0) setBoardSize(total);
+  }, [loaded, loading, stale, query, total]);
   // A small board gets the list and the add button, not the tools for a big one.
-  // Unnarrowed, GRIDGO's total is the whole board; narrowed, the tools stay anyway.
-  const tools = boardToolsShown({ listingCount: total, query });
+  const tools = boardToolsShown({ listingCount: boardSize ?? total, query });
   // With no toggle on screen, the wall is the view; a list chosen earlier comes back with the tools.
   const shownView = tools ? view : "wall";
 

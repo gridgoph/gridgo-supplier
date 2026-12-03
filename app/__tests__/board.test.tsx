@@ -1,5 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
   router: { push: jest.fn() },
@@ -485,6 +485,27 @@ describe("hunting the board", () => {
     await waitFor(() => expect(screen.queryByText("Flyers 101")).toBeNull());
     // The wall is still the wall — no scene of its own to come back from.
     expect(screen.getByLabelText("Add a listing")).toBeTruthy();
+    await view.unmount();
+  });
+
+  it("keeps the hunt field through clearing a one-match hunt on a big board (PR review 03)", async () => {
+    const view = await render(<BoardScreen />);
+
+    await screen.findByText("Tarpaulin, 13oz");
+    (loadBoard as jest.Mock).mockResolvedValue(page([flyers]));
+    await hunt("flyers");
+    await waitFor(() => expect(screen.queryByText("Tarpaulin, 13oz")).toBeNull());
+
+    // The cleared hunt's answer is still on its way: the old one-match total is on screen.
+    let answer: (value: unknown) => void = () => undefined;
+    (loadBoard as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await hunt("");
+    await waitFor(() => expect(lastAsk().q).toBeNull());
+    expect(huntField()).toBeTruthy();
+
+    await act(async () => answer(bigPage([listing, flyers])));
+    expect(await screen.findByText("Tarpaulin, 13oz")).toBeTruthy();
+    expect(huntField()).toBeTruthy();
     await view.unmount();
   });
 
