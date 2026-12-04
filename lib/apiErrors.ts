@@ -814,6 +814,60 @@ export function approvalProofError(error: unknown): string {
   return "Could not load the client's approval. Check your connection and try again.";
 }
 
+/**
+ * Discuss price and the agreed-price card (`lib/priceDiscussion.ts`). GRIDGO's
+ * own sentence is used only for an unpayable total, where it names the limit.
+ */
+export function priceDiscussionError(error: unknown, action: "start" | "send"): string {
+  switch (apiErrorCode(error)) {
+    case "express_price_discussion_used":
+      return "You already discussed the price on this job.";
+    case "express_price_offer_used":
+      return "You already sent a price on this job.";
+    case "shop_acceptance_expired":
+      return "Time's up. The minute to answer has ended.";
+    case "express_price_discussion_expired":
+    case "express_price_discussion_closed":
+      return "Time is up. The 5 minutes are over, so the price can't change now.";
+    case "express_price_discussion_unavailable":
+      return "This job can't take a different price. Accept or decline it.";
+    case "express_price_must_increase":
+      return "Make the new price higher than your listed price.";
+    case "express_price_unpayable": {
+      const body = error instanceof ApiError && error.body && typeof error.body === "object" ? (error.body as { message?: unknown }) : null;
+      return typeof body?.message === "string" && body.message.trim()
+        ? body.message.trim()
+        : "The client can't pay this total right now. Try a lower price.";
+    }
+    case "express_price_payment_started":
+      return "The client has started paying. The price can't change now.";
+    case "special_instructions_acknowledgement_required":
+      return "Read the client's notes on the job first.";
+    case "invalid_express_price_offer":
+    case "invalid_request":
+      return "Check the price, the reason and the note.";
+    case "invalid_money":
+      return "Enter the price in pesos and centavos, like 54.00.";
+    case "express_extra_discount_requote_required":
+      return "The client's discount would not cover this price. Ask them to send the order again, or decline.";
+    case "express_price_offer_not_current":
+    case "express_price_discussion_active":
+      return "This chat changed just now. Check it and try again.";
+    case "express_price_choice_expired":
+      return "The client's time to choose is over. GRIDGO has moved the job on.";
+    default:
+      // GRIDGO answered with something this app does not name: not a connection problem.
+      if (error instanceof ApiError) {
+        return action === "start"
+          ? "GRIDGO could not start the price chat. Accept or decline the job."
+          : "GRIDGO could not take this price. Check the chat and try again.";
+      }
+      return action === "start"
+        ? "Could not start the price chat. Check your connection and try again."
+        : "Could not send the price. Check your connection and try again.";
+  }
+}
+
 /** A refusal of the shop's chat extras (`lib/expressExtras.ts`), as a sentence. */
 export function expressExtrasError(error: unknown): string {
   switch (apiErrorCode(error)) {

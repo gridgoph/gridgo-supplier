@@ -35,6 +35,13 @@ export type ExpressPrint = {
   paperStock: string | null;
   note: string;
   /**
+   * Pages GRIDGO measured as Full colour (strong colour above the Light
+   * threshold, gridgo-api `docs/EXPRESS_API.md`), counted once per page, not
+   * per copy. Read from the Owner's `pagePricing.counts` or Staff's
+   * `pageMix.counts`; null when GRIDGO sent no tiers or none is Full.
+   */
+  fullColourPages: number | null;
+  /**
    * Whose prints these are on a group order (gridgo-api
    * `docs/GROUP_EXPRESS_API.md`): one bundle per person, labelled with the
    * name GRIDGO sends. Null on every ordinary order.
@@ -104,6 +111,7 @@ function readPrint(raw: unknown): ExpressPrint | null {
     layout: str(row.layout),
     paperStock: str(row.paperStock),
     note: typeof row.note === "string" ? row.note.trim() : "",
+    fullColourPages: count(obj(obj(row.pagePricing ?? row.pageMix)?.counts)?.full),
     member: readMember(row),
   };
 }

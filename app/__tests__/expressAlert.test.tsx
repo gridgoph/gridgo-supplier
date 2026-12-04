@@ -5,6 +5,7 @@ import ExpressOfferScreen from "@/app/express-offer";
 import DeclineJobScreen from "@/app/job/[id]/decline";
 import * as api from "@/lib/api";
 import { ALERT_DECLINE_REASON } from "@/lib/expressAlert";
+import { resetServerClock } from "@/lib/serverClock";
 import { useSession } from "@/store/session";
 import { askConfirm } from "@/store/sheets";
 import { useToasts } from "@/store/toasts";
@@ -55,24 +56,49 @@ beforeEach(() => {
   (api.getFile as jest.Mock).mockResolvedValue({ originalFilename: "Sample-Quotation.pdf" });
   useSession.setState({ user: owner });
   useToasts.getState().clear();
+  // A phone that has read GRIDGO's time (lib/serverClock.ts).
+  resetServerClock();
 });
 
-it("shows the person, the shop, the 60-second clock, the job and what the printing pays", async () => {
+it("shows the clock, what the printing pays, the pages and the file (report 14BC3220, P1-R1)", async () => {
   (api.getOrder as jest.Mock).mockResolvedValue(offer());
   const view = await render(<ExpressOfferScreen />);
-  expect(await screen.findByText("Sample-Quotation.pdf")).toBeTruthy();
-  expect(screen.getByText("D", { includeHiddenElements: true })).toBeTruthy();
-  expect(screen.getByText("Sample Print Hub")).toBeTruthy();
+  expect(await screen.findByLabelText("Sample-Quotation.pdf")).toBeTruthy();
   expect(screen.getByText("New Express order")).toBeTruthy();
+  expect(screen.getByTestId("express-alert-back")).toBeTruthy();
+  expect(screen.getByText("Answer within")).toBeTruthy();
   expect(screen.getByTestId("express-alert-clock").props.children).toMatch(/^0:(3[01])$/);
-  expect(screen.getByText("CLIENT · PICK UP")).toBeTruthy();
+  expect(screen.getByText("Next shop at 0:00")).toBeTruthy();
+  expect(screen.getByText("You earn")).toBeTruthy();
+  expect(screen.getByText("₱108.00")).toBeTruthy();
+  expect(screen.getByTestId("express-alert-pages")).toHaveTextContent(/^Pages\d+Client picks up here$/);
+  expect(screen.getByText("TO PRINT")).toBeTruthy();
   expect(screen.getByText("12 pages · A4 · B&W · 3 copies")).toBeTruthy();
-  expect(screen.getByText("Printing (you get)")).toBeTruthy();
-  expect(screen.getByText("₱108")).toBeTruthy();
-  expect(screen.getByText("Accept · ₱108")).toBeTruthy();
-  expect(screen.getByText("Dawaton")).toBeTruthy();
+  expect(screen.getByText("Accept · ₱108.00")).toBeTruthy();
+  // An Owner on an accept-first offer also gets Discuss price (report 14BC3220).
+  expect(screen.getByTestId("express-alert-discuss")).toBeTruthy();
   // The client's total never reaches the shop's screen.
   expect(screen.queryByText(api.formatPhp(13350))).toBeNull();
+  await view.unmount();
+});
+
+it("says how many pages GRIDGO measured as full colour under the file (report 14BC3220, image 4)", async () => {
+  const order = offer();
+  const print = (order.expressOrder as unknown as { printSettings: Record<string, unknown>[] }).printSettings[0];
+  Object.assign(print, { colour: "colour", copies: 1, pagePricing: { counts: { bw: 1, light: 3, full: 8 }, pages: [] } });
+  (api.getOrder as jest.Mock).mockResolvedValue(order);
+  const view = await render(<ExpressOfferScreen />);
+  expect(await screen.findByText("12 pages · A4 · Colour · 1 copy")).toBeTruthy();
+  expect(screen.getByTestId("express-alert-colour")).toHaveTextContent("8 pages full colour");
+  expect(screen.queryByText(/photo/i)).toBeNull();
+  await view.unmount();
+});
+
+it("draws no colour line on a B&W file", async () => {
+  (api.getOrder as jest.Mock).mockResolvedValue(offer());
+  const view = await render(<ExpressOfferScreen />);
+  await screen.findByText("12 pages · A4 · B&W · 3 copies");
+  expect(screen.queryByTestId("express-alert-colour")).toBeNull();
   await view.unmount();
 });
 
@@ -81,9 +107,9 @@ it("staff accept for the shop without seeing its money", async () => {
   (api.getOrder as jest.Mock).mockResolvedValue(offer());
   const view = await render(<ExpressOfferScreen />);
   expect(await screen.findByText("Accept")).toBeTruthy();
-  expect(screen.getByText("J", { includeHiddenElements: true })).toBeTruthy();
-  expect(screen.queryByText("Printing (you get)")).toBeNull();
-  expect(screen.queryByText("₱108")).toBeNull();
+  expect(screen.queryByText("You earn")).toBeNull();
+  expect(screen.queryByText(/₱/)).toBeNull();
+  expect(screen.getByTestId("express-alert-pages")).toBeTruthy();
   await view.unmount();
 });
 
@@ -132,6 +158,36 @@ it("says time is up when the minute ran out", async () => {
   expect(screen.getByText("Back to To do")).toBeTruthy();
   expect(screen.queryByTestId("express-alert-clock")).toBeNull();
   await view.unmount();
+});
+
+describe("in a browser, where GRIDGO's time cannot be read", () => {
+  beforeEach(() => resetServerClock(0, false));
+
+  it("never says time's up on the phone's clock alone: every answer stays while GRIDGO says pending, and it asks GRIDGO again", async () => {
+    // On this phone's clock the minute ended 10 s ago; GRIDGO still says pending, then says it timed out.
+    const late = offer({ secondsLeft: -10 });
+    const expired = { ...late, shopAcceptance: { ...late.shopAcceptance!, status: "timed_out" as const } } as api.Order;
+    (api.getOrder as jest.Mock).mockResolvedValueOnce(late).mockResolvedValueOnce(late).mockResolvedValue(expired);
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByTestId("express-alert-decline")).toBeTruthy();
+    expect(screen.getByTestId("express-alert-accept")).toBeTruthy();
+    expect(screen.getByTestId("express-alert-discuss")).toBeTruthy();
+    expect(screen.queryByText("Time's up")).toBeNull();
+    expect(screen.getByTestId("express-alert-clock")).toHaveTextContent("Checking…");
+    // GRIDGO is asked again, and its own answer ends the minute.
+    expect(await screen.findByText("Back to To do", {}, { timeout: 8000 })).toBeTruthy();
+    expect(screen.queryByTestId("express-alert-decline")).toBeNull();
+    expect((api.getOrder as jest.Mock).mock.calls.length).toBeGreaterThan(2);
+    await view.unmount();
+  }, 15000);
+
+  it("shows no figure while the minute runs either, since the phone's clock may be off in either direction", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(offer({ secondsLeft: 40 }));
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByTestId("express-alert-clock")).toHaveTextContent("Checking…");
+    expect(screen.getByTestId("express-alert-clock").props.accessibilityLabel).toBe("Checking the time left with GRIDGO");
+    await view.unmount();
+  });
 });
 
 it("says so when someone on the team already answered", async () => {

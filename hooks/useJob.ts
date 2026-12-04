@@ -10,6 +10,12 @@ type JobState = {
   loading: boolean;
   error: string | null;
   reload: () => Promise<void>;
+  /**
+   * Read again and say whether GRIDGO answered: the job, or that it is not
+   * this shop's any more (403/404). False when the read did not get through,
+   * and the job held is the last one seen.
+   */
+  refresh: () => Promise<boolean>;
 };
 
 /**
@@ -32,19 +38,24 @@ export function useJob(id: string | undefined): JobState {
   }
 
   const nextRead = useReadVersion();
-  const load = useCallback(async () => {
+  const load = useCallback(async (): Promise<boolean> => {
     const current = nextRead();
-    if (!id) return;
-    await api.getOrder(id)
+    if (!id) return false;
+    return api.getOrder(id)
       .then((job) => {
-        if (!current()) return;
-        setJob(job);
-        setError(null);
+        if (current()) {
+          setJob(job);
+          setError(null);
+        }
+        return true;
       })
       .catch((e: unknown) => {
-        if (!current()) return;
-        if (e instanceof api.ApiError && (e.status === 403 || e.status === 404)) setJob(null);
-        setError(humanizeApiError(e, offlineMessage("open this job")));
+        const gone = e instanceof api.ApiError && (e.status === 403 || e.status === 404);
+        if (current()) {
+          if (gone) setJob(null);
+          setError(humanizeApiError(e, offlineMessage("open this job")));
+        }
+        return gone;
       })
       .finally(() => {
         if (current()) setLoading(false);
@@ -54,6 +65,11 @@ export function useJob(id: string | undefined): JobState {
   const reload = useCallback(async () => {
     setLoading(true);
     await load();
+  }, [load]);
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    return load();
   }, [load]);
 
   useLiveRefresh(["orders", "jobs", "dispatch", "escalations", "claims", "payouts"], reload);
@@ -67,5 +83,6 @@ export function useJob(id: string | undefined): JobState {
     loading: Boolean(id) && loading,
     error: id ? error : "This job link is incomplete. Open the job from Jobs or Schedule.",
     reload,
+    refresh,
   };
 }

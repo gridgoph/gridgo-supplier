@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { serverClockOffsetMs } from "@/lib/serverClock";
 
 /**
  * The current time, redrawn every `intervalMs`. Null stops the clock, so a
@@ -13,4 +14,13 @@ export function useNow(intervalMs: number | null): Date {
     return () => clearInterval(timer);
   }, [intervalMs]);
   return now;
+}
+
+/**
+ * Now on GRIDGO's clock (`lib/serverClock.ts`), redrawn like `useNow`. Use it
+ * wherever a server deadline decides whether an action is still offered.
+ */
+export function useServerNow(intervalMs: number | null): Date {
+  const now = useNow(intervalMs);
+  return new Date(now.getTime() + serverClockOffsetMs());
 }

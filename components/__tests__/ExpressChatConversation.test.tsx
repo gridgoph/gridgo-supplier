@@ -1,8 +1,12 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
+import { router } from "expo-router";
+
 import { ExpressChatConversation } from "@/components/ExpressChatConversation";
+import { parsePriceDiscussion } from "@/lib/priceDiscussion";
 import * as api from "@/lib/api";
 import { useSession } from "@/store/session";
+import { resetServerClock } from "@/lib/serverClock";
 
 /**
  * One Express chat from the shop's side (report 2F969819 screen S6): every
@@ -12,6 +16,7 @@ import { useSession } from "@/store/session";
  */
 
 jest.mock("expo-router", () => ({
+  router: { push: jest.fn() },
   useFocusEffect: (effect: () => void | (() => void)) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     require("react").useEffect(effect, []);
@@ -78,6 +83,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   useSession.setState({ user: { id: "u1", email: "b@example.test", name: "Bea Santos", role: "supplier", supplierName: "Sample Print Hub" } as api.User });
   jest.mocked(api.getClientChat).mockResolvedValue({ chat, messages, nextAfter: null });
+  // A phone that has read GRIDGO's time (lib/serverClock.ts).
+  resetServerClock();
 });
 
 it("names each teammate on their replies and says who is typing", async () => {
@@ -125,4 +132,131 @@ it("offers no composer once the chat has closed", async () => {
   expect(await screen.findByTestId("express-chat-closed")).toBeTruthy();
   expect(screen.queryByTestId("express-chat-input")).toBeNull();
   expect(screen.queryByText("Cora is typing…")).toBeNull();
+});
+
+describe("price discussion (report 14BC3220)", () => {
+  const discussion = (overrides: Record<string, unknown> = {}) =>
+    parsePriceDiscussion({
+      status: "discussing",
+      startedAt: new Date(Date.now() - 30_000).toISOString(),
+      deadlineAt: new Date(Date.now() + 4 * 60_000 + 12_000).toISOString(),
+      listedPrintingMinor: 3600,
+      product: { unit: "page", unitCount: 12 },
+      offer: null,
+      destination: null,
+      ...overrides,
+    });
+  const opening = { ...base, id: "p1", senderLabel: "Print shop" as const, senderFirstName: "Bea", systemEvent: "price_discussion_started" as const, body: "The shop wants to discuss the price.", createdAt: "2026-12-03T00:00:15.000Z" };
+  const sentOffer = {
+    id: "p2", sentAt: "2026-12-03T00:02:00.000Z", reason: "heavy_ink_or_photos" as const, note: "8 pages are full-page photos",
+    oldPrice: { printingMinor: 3600, perUnitMinor: 300, gridgoFeeMinor: 750 },
+    newPrice: { printingMinor: 5400, perUnitMinor: 450, gridgoFeeMinor: 1100 },
+  };
+
+  it("holds the listed price and the five minutes in a yellow bar, opens with the shop's line, and offers Send agreed price", async () => {
+    jest.mocked(api.getClientChat).mockResolvedValue({ chat: { ...chat, priceDiscussion: discussion() }, messages: [opening], nextAfter: null });
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} />);
+    expect(await screen.findByTestId("price-discussion-bar")).toHaveTextContent(/^Discussing price · Your listed price ₱36\.00 \(₱3\.00 per page\)/);
+    expect(screen.getByTestId("price-discussion-clock-time").props.children).toMatch(/^4:1\d$/);
+    expect(screen.getByTestId("express-chat-system")).toHaveTextContent("Sample Print Hub wants to discuss the price");
+    await fireEvent.press(screen.getByTestId("express-chat-send-price"));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/express-price", params: { orderId: "ord_1" } });
+  });
+
+  it("shows the one card once sent, and Send agreed price is gone", async () => {
+    jest.mocked(api.getClientChat).mockResolvedValue({
+      chat: { ...chat, priceDiscussion: discussion({ status: "price_sent", offer: { ...sentOffer } }) },
+      messages: [opening, { ...base, id: "p2", senderLabel: "Print shop" as const, senderFirstName: "Bea", systemEvent: "price_offer" as const, priceOffer: sentOffer, body: "The shop sent an agreed price for you to review.", createdAt: "2026-12-03T00:02:00.000Z" }],
+      nextAfter: null,
+    });
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} />);
+    const card = await screen.findByTestId("price-offer-card");
+    expect(card).toHaveTextContent(/NEW PRICE FROM SAMPLE PRINT HUB/);
+    expect(card).toHaveTextContent(/Heavy ink or photos\. “8 pages are full-page photos”/);
+    expect(card).toHaveTextContent(/Printing · 12 pages/);
+    expect(card).toHaveTextContent(/₱3\.00 → ₱4\.50 per page/);
+    expect(screen.getByTestId("price-offer-new")).toHaveTextContent("₱54.00");
+    expect(screen.getByTestId("price-offer-status")).toHaveTextContent("Sent. Waiting for the client to agree.");
+    // The client's money is never on the shop's screen.
+    expect(card).not.toHaveTextContent(/GRIDGO fee|total/i);
+    expect(screen.queryByTestId("express-chat-send-price")).toBeNull();
+  });
+
+  it("says the result when the discussion ends: agreed, or no deal", async () => {
+    jest.mocked(api.getClientChat).mockResolvedValue({ chat: { ...chat, priceDiscussion: discussion({ status: "agreed" }) }, messages: [opening], nextAfter: null });
+    const first = await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} />);
+    expect(await screen.findByTestId("price-discussion-result")).toHaveTextContent("Client agreed. It's on To do.");
+    await first.unmount();
+
+    jest.mocked(api.getClientChat).mockResolvedValue({
+      chat: { ...chat, status: "read_only", priceDiscussion: discussion({ status: "timed_out", destination: "another_shop" }) },
+      messages: [opening],
+      nextAfter: null,
+    });
+    const second = await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} />);
+    expect(await screen.findByTestId("price-discussion-result")).toHaveTextContent("No deal. It went to another shop.");
+    expect(screen.queryByTestId("express-chat-send-price")).toBeNull();
+    await second.unmount();
+
+    // The client is still choosing, or took the map: no next shop is claimed.
+    jest.mocked(api.getClientChat).mockResolvedValue({
+      chat: { ...chat, status: "read_only", priceDiscussion: discussion({ status: "disagreed", destination: null }) },
+      messages: [opening],
+      nextAfter: null,
+    });
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} />);
+    expect(await screen.findByTestId("price-discussion-result")).toHaveTextContent(/^No deal\.$/);
+  });
+
+  it("draws report 14BC3220's chat while discussing: plain opening line, no team strip or quick replies, a Message composer", async () => {
+    const client = { ...base, id: "c1", senderLabel: "Client" as const, senderFirstName: null, mine: false, body: "Can it be ₱4.50?", createdAt: "2026-12-03T00:01:00.000Z" };
+    const mate = { ...base, id: "s1", senderLabel: "Print shop" as const, senderFirstName: "Cora", mine: false, body: "Sure.", createdAt: "2026-12-03T00:01:30.000Z" };
+    jest.mocked(api.getClientChat).mockResolvedValue({
+      chat: { ...chat, quickReplies: [{ code: "ready", text: "Ready na po" }], priceDiscussion: discussion() },
+      messages: [opening, client, mate],
+      nextAfter: null,
+    });
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} />);
+    expect(await screen.findByTestId("price-discussion-bar")).toBeTruthy();
+    expect(screen.queryByTestId("express-chat-shared")).toBeNull();
+    expect(screen.queryByText("Ready na po")).toBeNull();
+    expect(screen.getByPlaceholderText("Message")).toBeTruthy();
+    // A teammate's name stays over their line on a shared phone.
+    expect(screen.getByText("Cora")).toBeTruthy();
+    expect(screen.getByText("Can it be ₱4.50?")).toBeTruthy();
+  });
+
+  it("Send agreed price goes away when the five minutes run out, with nobody touching the chat", async () => {
+    jest.mocked(api.getClientChat).mockResolvedValue({
+      chat: { ...chat, priceDiscussion: discussion({ deadlineAt: new Date(Date.now() + 1200).toISOString() }) },
+      messages: [opening],
+      nextAfter: null,
+    });
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} />);
+    expect(await screen.findByTestId("express-chat-send-price")).toBeTruthy();
+    await waitFor(() => expect(screen.queryByTestId("express-chat-send-price")).toBeNull(), { timeout: 3000 });
+  });
+
+  it("Staff see that the price is being discussed, without the shop's price or the button", async () => {
+    useSession.setState({ user: { id: "u2", email: "j@example.test", name: "Jo", role: "supplier", supplierName: "Sample Print Hub", shopRole: "staff", shopStatus: "active", shopId: "shop" } as api.User });
+    jest.mocked(api.getClientChat).mockResolvedValue({ chat: { ...chat, priceDiscussion: discussion() }, messages: [opening], nextAfter: null });
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} />);
+    expect(await screen.findByTestId("price-discussion-bar")).toHaveTextContent(/^Discussing price/);
+    expect(screen.getByTestId("price-discussion-bar")).not.toHaveTextContent(/₱/);
+    expect(screen.queryByTestId("express-chat-send-price")).toBeNull();
+  });
+
+  it("Staff read the sent card's reason and status, never its amounts", async () => {
+    useSession.setState({ user: { id: "u2", email: "j@example.test", name: "Jo", role: "supplier", supplierName: "Sample Print Hub", shopRole: "staff", shopStatus: "active", shopId: "shop" } as api.User });
+    jest.mocked(api.getClientChat).mockResolvedValue({
+      chat: { ...chat, priceDiscussion: discussion({ status: "price_sent", offer: sentOffer }) },
+      messages: [opening, { ...base, id: "p2", senderLabel: "Print shop" as const, senderFirstName: "Bea", systemEvent: "price_offer" as const, priceOffer: sentOffer, body: "The shop sent an agreed price for you to review.", createdAt: "2026-12-03T00:02:00.000Z" }],
+      nextAfter: null,
+    });
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} />);
+    const card = await screen.findByTestId("price-offer-card");
+    expect(card).toHaveTextContent(/Heavy ink or photos/);
+    expect(card).not.toHaveTextContent(/₱/);
+    expect(screen.queryByTestId("price-offer-new")).toBeNull();
+  });
 });

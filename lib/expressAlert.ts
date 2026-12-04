@@ -97,6 +97,59 @@ export function expressAlertSummary(
   return { overline, title, specs: specs || null, printingMinor };
 }
 
+/** One file in the alert's "To print" card: its name and its own settings. */
+export type ExpressPrintRow = {
+  key: string;
+  name: string;
+  specs: string;
+  /** "8 pages full colour": GRIDGO's own measure, never called photos. Null when not sent. */
+  colour: string | null;
+};
+
+/**
+ * The "To print" card (report 14BC3220, P1-R1): one row per file, each with
+ * the name it was uploaded with and its own pages, paper, colour and copies.
+ * A file not named yet falls back to the job's own title.
+ */
+export function expressPrintRows(
+  order: Pick<Order, "title"> & Partial<Pick<Order, "orderType" | "expressOrder">>,
+  names: Record<string, string> = {},
+): ExpressPrintRow[] {
+  const view = expressView(order);
+  if (!view) return [];
+  const many = view.prints.length > 1;
+  return view.prints.map((print, index) => {
+    const named = print.fileId ? names[print.fileId] : undefined;
+    const name = named ?? (many ? `File ${index + 1}` : (order.title ?? "Your file"));
+    const specs = [
+      print.pages != null ? pagesWord(print.pages) : null,
+      PAPER[print.paper] ?? print.paper,
+      colourWord(print.colour),
+      print.copies === 1 ? "1 copy" : `${print.copies} copies`,
+    ]
+      .filter(Boolean)
+      .join(" · ");
+    const full = print.colour === "bw" ? null : print.fullColourPages;
+    const colour = full == null ? null : `${full === 1 ? "1 page" : `${full} pages`} full colour`;
+    return { key: `${print.fileId ?? "file"}-${index}`, name, specs, colour };
+  });
+}
+
+/** Where the work leaves the shop: said under the page count. */
+export function handoffLine(order: Partial<Pick<Order, "fulfillmentMode">>): string {
+  return order.fulfillmentMode === "delivery" ? "A rider picks it up here" : "Client picks up here";
+}
+
+/**
+ * Whether a missed minute sends this offer straight to the next shop. A3 and
+ * Plans are the client's manual choice (`requiresManualSelection`), so for
+ * them the alert does not promise a next shop.
+ */
+export function goesToNextShop(order: Partial<Pick<Order, "expressOrder">>): boolean {
+  const express = order.expressOrder as { product?: { requiresManualSelection?: unknown } } | null | undefined;
+  return express?.product?.requiresManualSelection !== true;
+}
+
 /** The letter in the alert's round badge: whoever is holding the phone. */
 export function initialOf(name: string | null | undefined): string {
   const letter = name?.trim().charAt(0);

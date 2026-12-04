@@ -87,8 +87,8 @@ it("shows the extras agreed in chat and accepts for the printing plus extras", a
   expect(screen.getByText("+ Add extra (staple, binding, lamination…)")).toBeTruthy();
   expect(screen.getByText("The client sees the new total before paying. Only add what you agreed in chat.")).toBeTruthy();
   expect(await screen.findByText("Chat with the client · “Pwede ba i-staple by set?”")).toBeTruthy();
-  expect(screen.getByText("Accept · ₱111")).toBeTruthy();
-  expect(screen.getByText("Dawaton")).toBeTruthy();
+  expect(screen.getByText("Accept · ₱111.00")).toBeTruthy();
+  expect(screen.getByTestId("express-alert-discuss")).toBeTruthy();
   await view.unmount();
 });
 
@@ -134,11 +134,11 @@ it("adds an extra against the client's message", async () => {
 it("reads the job again when an extra is added in the panel over the card", async () => {
   jest.mocked(api.getOrder).mockResolvedValueOnce(offer(null)).mockResolvedValue(offer());
   const view = await render(<ExpressOfferScreen />);
-  expect(await screen.findByText("Accept · ₱108")).toBeTruthy();
+  expect(await screen.findByText("Accept · ₱108.00")).toBeTruthy();
   await act(async () => {
     useExtraAgreements.getState().remember("ord_x", "Staple by set|1|100", clientMessage.id);
   });
-  expect(await screen.findByText("Accept · ₱111")).toBeTruthy();
+  expect(await screen.findByText("Accept · ₱111.00")).toBeTruthy();
   await view.unmount();
 });
 

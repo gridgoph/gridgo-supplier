@@ -2,9 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { MessageSquare, X } from "lucide-react-native";
+import { ArrowLeft, MessageSquare, X } from "lucide-react-native";
 
 import { ErrorNotice } from "@/components/ErrorNotice";
+import { CountdownPill, EXPIRED_RETRY_MS, MAX_RETRIES as EXPIRED_RETRY_LIMIT } from "@/components/express/CountdownPill";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { Pressable } from "@/components/Pressable";
 import { SkeletonBlock } from "@/components/Skeleton";
@@ -12,23 +13,40 @@ import { CheckboxRow } from "@/components/controls/CheckboxRow";
 import { useChatAgreement } from "@/hooks/useChatAgreement";
 import { useJob } from "@/hooks/useJob";
 import { useLastExpressJob } from "@/hooks/useLastExpressJob";
-import { useNow } from "@/hooks/useNow";
+import { useServerNow } from "@/hooks/useNow";
+import { serverClockKnown } from "@/lib/serverClock";
+import { usePriceDiscussion } from "@/hooks/usePriceDiscussion";
 import { useThemeColors } from "@/hooks/useTheme";
 import { useUploadedNames } from "@/hooks/useUploadedNames";
 import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
-import { apiErrorCode, expressExtrasError, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
-import { ALERT_DECLINE_REASON, expressAlertSummary, initialOf } from "@/lib/expressAlert";
+import { apiErrorCode, expressExtrasError, humanizeApiError, offlineMessage, priceDiscussionError } from "@/lib/apiErrors";
+import {
+  ALERT_DECLINE_REASON,
+  expressAlertSummary,
+  expressPrintRows,
+  goesToNextShop,
+  handoffLine,
+} from "@/lib/expressAlert";
 import { EXTRAS_NOTE, acceptTotalMinor, canEditExtras, extraCountLine, nextExtras, shopExtrasOf } from "@/lib/expressExtras";
 import { expressView, isAcceptFirstExpress } from "@/lib/expressOrder";
-import { formatPhpShort } from "@/lib/money";
+import { formatPhp, formatPhpShort } from "@/lib/money";
 import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
+import {
+  DISCUSS_PRICE_TIP,
+  canDiscussPrice,
+  discussionResult,
+  expressProductOf,
+  isDiscussing,
+  perUnitLine,
+  priceDiscussionOf,
+} from "@/lib/priceDiscussion";
 import { useExpressAlert } from "@/store/expressAlert";
 import { useExtraAgreements } from "@/store/expressExtras";
 import { isShopStaff, useSession } from "@/store/session";
 import { useToasts, useViewing } from "@/store/toasts";
 
-type Outcome = "accepted" | "declined" | "timed_out" | "gone";
+type Outcome = "accepted" | "declined" | "timed_out" | "gone" | "priced";
 
 /**
  * The new Express job alert (gridgo-supplier#304; report 2F969819 screen
@@ -43,12 +61,24 @@ type Outcome = "accepted" | "declined" | "timed_out" | "gone";
  *
  * It opens by itself when an offer lands with the app open
  * (`hooks/useExpressAlertScreen.ts`) and from a tapped offer push.
+ *
+ * Discuss price (report 14BC3220, P1-R1): when a file costs more to print
+ * than the listed price, the Owner can pause the minute and talk it over in
+ * the Express chat for five minutes instead of declining
+ * (`lib/priceDiscussion.ts`). While that runs this screen says so and leads
+ * back to the chat; when it ends it says how, without blame. The layout is
+ * that report's: a back header, the minute on a charcoal panel, what the shop
+ * earns beside the page count, then the files to print.
+ *
+ * Coming back to it (from the chat, most often) reads the job and the
+ * discussion again, and no action is drawn until GRIDGO has answered: the
+ * client may have agreed, or walked away, while the shop was in the chat.
  */
 export default function ExpressOfferScreen() {
   const params = useLocalSearchParams<{ orderId?: string }>();
   const orderId = typeof params.orderId === "string" ? params.orderId : "";
   const insets = useSafeAreaInsets();
-  const { job: live, loading, error, reload } = useJob(orderId || undefined);
+  const { job: live, loading, error, reload, refresh } = useJob(orderId || undefined);
   // An offer that timed out or was declined leaves this shop at once; keep it for the outcome.
   const job = useLastExpressJob(live);
   const user = useSession((s) => s.user);
@@ -59,10 +89,13 @@ export default function ExpressOfferScreen() {
     [view],
   );
   const names = useUploadedNames(fileIds);
-  const now = useNow(job ? acceptWindowTickMs(acceptWindow(job)) : null);
+  const now = useServerNow(job ? acceptWindowTickMs(acceptWindow(job)) : null);
   const window = job ? acceptWindow(job, now) : ({ kind: "none" } as const);
+  // Without GRIDGO's time (a browser) the phone's clock only guesses: the
+  // minute is over when GRIDGO says so, never on this phone's say alone.
+  const clockKnown = serverClockKnown();
 
-  const [busy, setBusy] = useState<"accept" | "decline" | null>(null);
+  const [busy, setBusy] = useState<"accept" | "decline" | "discuss" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [answered, setOutcome] = useState<Outcome | null>(null);
   const [read, setRead] = useState(false);
@@ -88,19 +121,103 @@ export default function ExpressOfferScreen() {
     else router.replace("/(tabs)/home");
   }, []);
 
+  // A price discussion outlives the job's own read: after no deal the job is
+  // another shop's, and only the discussion route still answers this one —
+  // which is also how a tapped "No deal" notice opens on its result.
+  const {
+    discussion: heldDiscussion,
+    settled: heldSettled,
+    failed: heldFailed,
+    reload: reloadDiscussion,
+  } = usePriceDiscussion(orderId || undefined, !loading && !live);
+
+  // Back on this screen: read both again, and hold every action until GRIDGO
+  // has answered. A read that does not get through keeps them held — the job
+  // on screen is then the one from before the chat — and offers to try again.
+  const [confirming, setConfirming] = useState(false);
+  const [confirmFailed, setConfirmFailed] = useState(false);
+  const focusedBefore = useRef(false);
+  const confirmRun = useRef(0);
+  const readAgain = useRef({ refresh, reloadDiscussion });
+  useEffect(() => {
+    readAgain.current = { refresh, reloadDiscussion };
+  }, [refresh, reloadDiscussion]);
+  const confirm = useCallback(async () => {
+    const run = ++confirmRun.current;
+    setConfirming(true);
+    setConfirmFailed(false);
+    const [answered] = await Promise.all([readAgain.current.refresh(), readAgain.current.reloadDiscussion()]);
+    if (run !== confirmRun.current) return;
+    if (answered) setConfirming(false);
+    else setConfirmFailed(true);
+  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      if (!focusedBefore.current) {
+        focusedBefore.current = true;
+        return;
+      }
+      void confirm();
+      return () => {
+        // Leaving again: whatever that read says is for a screen nobody sees.
+        confirmRun.current += 1;
+      };
+    }, [confirm]),
+  );
+  // A live refresh that gets through after a failed check answers it as well.
+  const recovered = confirmFailed && !loading && !error;
+  const holding = confirming && !recovered;
+  const discussion = live ? priceDiscussionOf(live) : (heldDiscussion ?? priceDiscussionOf(job));
+  // A job that left this shop mid-discussion: its result comes from the
+  // discussion's own route, so nothing is said until that route has answered.
+  const awaitingHeld = !live && !loading && Boolean(priceDiscussionOf(job)) && !heldSettled;
+  const checkFailed = (holding && confirmFailed) || (awaitingHeld && heldFailed);
+  const withheld = holding || awaitingHeld;
+  // Only a live read says a discussion is still running; a held job may be stale.
+  const discussing = !withheld && isDiscussing(discussion) && live?.state === "supplier_assigned";
+  const result = discussing ? null : discussionResult(discussion);
+
   // Already answered — by this phone or by someone else on the team — gone to
   // another shop, or out of time: said, never offered again.
   const pending = job?.state === "supplier_assigned" && job.shopAcceptance?.status === "pending";
   const settled: Outcome | null = !job
-    ? null
-    : !loading && !live
+    ? result
+      ? "priced"
+      : null
+    : discussing
+      ? null
+      : result
+        ? "priced"
+        : !loading && !live
       ? "gone"
       : !pending
         ? job.shopAcceptance?.status === "accepted" ? "accepted" : "gone"
-        : window.kind === "expired"
+        : window.kind === "expired" && clockKnown
           ? "timed_out"
           : null;
-  const outcome = answered ?? (busy ? null : settled);
+  const outcome = answered ?? (busy || withheld ? null : settled);
+
+  // Past the minute on this phone's guess while GRIDGO still says pending:
+  // keep every answer open and ask GRIDGO again, a few times, a few seconds apart.
+  const askGridgo = !clockKnown && pending && window.kind === "expired" && !outcome;
+  const readJobAgain = useRef(reload);
+  useEffect(() => {
+    readJobAgain.current = reload;
+  }, [reload]);
+  useEffect(() => {
+    if (!askGridgo) return;
+    let reads = 1;
+    void readJobAgain.current();
+    const timer = setInterval(() => {
+      if (reads >= EXPIRED_RETRY_LIMIT) {
+        clearInterval(timer);
+        return;
+      }
+      reads += 1;
+      void readJobAgain.current();
+    }, EXPIRED_RETRY_MS);
+    return () => clearInterval(timer);
+  }, [askGridgo]);
 
   const needsTick = job ? hasSpecialInstructions(job) : false;
   const notes = job && needsTick ? itemInstructions(job).map((note) => note.text).filter(Boolean).join("\n") : "";
@@ -121,6 +238,12 @@ export default function ExpressOfferScreen() {
   const [extrasBusy, setExtrasBusy] = useState(false);
   const total = acceptTotalMinor(price, extras);
   const latest = candidates[0] ?? null;
+  const perUnit = price != null ? perUnitLine(price, expressProductOf(job)) : null;
+  const discussable = Boolean(job && !outcome && !withheld && canDiscussPrice(job, { staff, now }));
+  const rows = job ? expressPrintRows(job, names) : [];
+  const product = expressProductOf(job);
+  const unitCount = product?.unitCount ?? view?.totalPages ?? null;
+  const openChat = () => router.push({ pathname: "/job/[id]/client-messages", params: { id: orderId } });
 
   async function removeExtra(index: number) {
     if (!job || !extras || extrasBusy) return;
@@ -164,16 +287,37 @@ export default function ExpressOfferScreen() {
     }
   }
 
+  async function discuss() {
+    if (!job || busy) return;
+    setBusy("discuss");
+    setActionError(null);
+    try {
+      await api.startPriceDiscussion(job.id);
+      void reload();
+      openChat();
+    } catch (e) {
+      if (apiErrorCode(e) === "shop_acceptance_expired") setOutcome("timed_out");
+      else setActionError(priceDiscussionError(e, "start"));
+      void reload();
+    } finally {
+      setBusy(null);
+    }
+  }
+
   async function decline() {
     if (!job || busy) return;
     setBusy("decline");
     setActionError(null);
+    const before = (job.expressOrder as { currentSupplierId?: string | null } | null | undefined)?.currentSupplierId ?? null;
     try {
-      await api.declineExpress(job.id, ALERT_DECLINE_REASON);
+      const expressOrder = (await api.declineExpress(job.id, ALERT_DECLINE_REASON))?.expressOrder;
+      // Said only when GRIDGO's answer shows the job with another shop.
+      const after = expressOrder?.currentSupplierId ?? null;
+      const movedOn = Boolean(after && before && after !== before && !expressOrder?.repickRequired);
       useToasts.getState().show({
         id: `express-declined-${job.id}`,
         title: "Declined",
-        body: "It went to the next shop.",
+        body: movedOn ? "It went to the next shop." : "",
       });
       leave();
     } catch (e) {
@@ -187,72 +331,143 @@ export default function ExpressOfferScreen() {
     }
   }
 
-  const shopName = user?.supplierName?.trim() || "Your shop";
-  const holder = user?.worker?.name ?? user?.name;
-  const running = window.kind === "running" || window.kind === "spans_closed";
-  const remainingMs = running ? window.deadlineAt.getTime() - now.getTime() : 0;
-  const closing = window.kind === "running" && window.closing;
+  const running =
+    window.kind === "running" || window.kind === "spans_closed" || (!clockKnown && pending && window.kind === "expired");
+  const remainingMs = window.kind === "running" || window.kind === "spans_closed" ? window.deadlineAt.getTime() - now.getTime() : 0;
+  const acceptLabel = busy === "accept" ? "Accepting…" : total != null ? `Accept · ${formatPhp(total)}` : "Accept";
 
   return (
-    <View
-      className="flex-1 bg-canvas px-4"
-      style={{ paddingTop: insets.top + 16, paddingBottom: insets.bottom + 16 }}
-      testID="express-alert"
-    >
-      <View className="flex-row items-center gap-3">
-        <View className="h-12 w-12 items-center justify-center rounded-pill border-2 border-action-yellow" aria-hidden>
-          <Text className="text-h3 text-text-primary">{initialOf(holder)}</Text>
-        </View>
-        <View className="min-w-0 flex-1">
-          <Text className="text-h3 text-text-primary" numberOfLines={1}>
-            {shopName}
-          </Text>
-          <Text className="text-body-lg text-text-secondary">New Express order</Text>
-        </View>
-        {running && !outcome ? (
-          <Text
-            className={closing ? "text-h1 text-error" : "text-h1 text-brand"}
-            style={{ fontVariant: ["tabular-nums"] }}
-            accessibilityRole="timer"
-            accessibilityLabel={`${formatCountdown(remainingMs)} left to accept`}
-            testID="express-alert-clock"
-          >
-            {formatCountdown(remainingMs)}
-          </Text>
-        ) : null}
+    <View className="flex-1 bg-canvas" style={{ paddingBottom: insets.bottom + 16 }} testID="express-alert">
+      <View
+        className="flex-row items-center gap-2 border-b border-outline-subtle bg-surface px-2 pb-2"
+        style={{ paddingTop: insets.top + 8 }}
+      >
+        <Pressable
+          onPress={leave}
+          accessibilityRole="button"
+          accessibilityLabel="Back"
+          className="gg-touch items-center justify-center"
+          style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
+          testID="express-alert-back"
+        >
+          <ArrowLeft size={24} color={colors.textPrimary} strokeWidth={2} aria-hidden />
+        </Pressable>
+        <Text className="min-w-0 flex-1 text-h3 font-bold text-text-primary" accessibilityRole="header" numberOfLines={1}>
+          New Express order
+        </Text>
       </View>
 
-      <ScrollView className="mt-6 flex-1" contentContainerClassName="gap-4 pb-4" showsVerticalScrollIndicator={false}>
-        {!job && loading ? (
-          <SkeletonBlock className="h-44 w-full rounded-card" />
-        ) : !job ? (
-          <ErrorNotice message={error ?? "This job is not open to your shop any more."} onRetry={() => void reload()} />
-        ) : summary ? (
-          <View className="gap-3 rounded-card bg-surface-variant p-4" testID="express-alert-job">
-            <Text className="text-overline text-brand">{summary.overline}</Text>
-            {summary.title ? (
-              <Text className="text-h2 text-text-primary" numberOfLines={2} testID="express-alert-title">
-                {summary.title}
+      <ScrollView className="flex-1" contentContainerClassName="gap-3 px-4 pt-4 pb-4" showsVerticalScrollIndicator={false}>
+        {running && !outcome && !discussing && !withheld ? (
+          <View className="flex-row items-center gap-3 rounded-card bg-accent px-4 py-3" testID="express-alert-timer">
+            <View className="min-w-0 flex-1">
+              <Text className="text-body text-accent-on" style={{ opacity: 0.8, lineHeight: TIGHT_LINE }}>
+                Answer within
               </Text>
-            ) : null}
-            {summary.specs ? (
-              <Text className="text-body-lg text-text-secondary" testID="express-alert-specs">
-                {summary.specs}
+              <Text
+                className="text-display font-bold text-accent-on"
+                style={{ fontVariant: ["tabular-nums"], lineHeight: 34 }}
+                accessibilityRole="timer"
+                accessibilityLabel={clockKnown ? `${formatCountdown(remainingMs)} left to accept` : "Checking the time left with GRIDGO"}
+                testID="express-alert-clock"
+              >
+                {clockKnown ? formatCountdown(remainingMs) : "Checking…"}
               </Text>
-            ) : null}
-            {price != null ? (
-              <>
-                <View className="gg-divider" />
-                <View className="flex-row items-center justify-between gap-3" testID="express-alert-earn">
-                  <Text className="text-body-lg text-text-secondary">Printing (you get)</Text>
-                  <Text className="text-h3 text-text-primary">{formatPhpShort(price)}</Text>
-                </View>
-              </>
+            </View>
+            {job && goesToNextShop(job) ? (
+              <Text className="text-body text-accent-on" style={{ opacity: 0.8 }} testID="express-alert-next-shop">
+                Next shop at 0:00
+              </Text>
             ) : null}
           </View>
         ) : null}
 
-        {extrasOpen ? (
+        {!job && loading ? (
+          <SkeletonBlock className="h-44 w-full rounded-card" />
+        ) : !job ? (
+          result || awaitingHeld ? null : (
+            <ErrorNotice message={error ?? "This job is not open to your shop any more."} onRetry={() => void reload()} />
+          )
+        ) : summary ? (
+          <>
+            <View className="flex-row gap-3">
+              {price != null ? (
+                <View className="min-w-0 flex-1 rounded-card bg-surface px-4 py-3" testID="express-alert-earn">
+                  <Text className="text-body text-text-secondary" style={CARD_LINE}>
+                    You earn
+                  </Text>
+                  <Text className="text-h1 font-bold text-text-primary" style={CARD_FIGURE} numberOfLines={1}>
+                    {formatPhp(price)}
+                  </Text>
+                  {perUnit ? (
+                    <Text className="text-body text-text-secondary" style={CARD_LINE} testID="express-alert-per-unit">
+                      {perUnit}
+                    </Text>
+                  ) : null}
+                </View>
+              ) : null}
+              <View className="min-w-0 flex-1 rounded-card bg-surface px-4 py-3" testID="express-alert-pages">
+                <Text className="text-body text-text-secondary" style={CARD_LINE}>
+                  {product?.unit === "sheet" ? "Sheets" : "Pages"}
+                </Text>
+                <Text className="text-h1 font-bold text-text-primary" style={CARD_FIGURE} numberOfLines={1}>
+                  {unitCount != null ? String(unitCount) : "—"}
+                </Text>
+                <Text className="text-body text-text-secondary" style={CARD_LINE}>
+                  {handoffLine(job)}
+                </Text>
+              </View>
+            </View>
+
+            <View className="gap-2 rounded-card bg-surface p-4" testID="express-alert-job">
+              <Text className="text-overline text-text-secondary">TO PRINT</Text>
+              {rows.length ? (
+                rows.map((row) => (
+                  <View key={row.key} className="flex-row items-center gap-3">
+                    <View className="h-14 w-11 rounded-sm border border-outline bg-surface-variant" aria-hidden />
+                    <View className="min-w-0 flex-1">
+                      <FileName name={row.name} />
+                      <Text className="text-body text-text-secondary" style={CARD_LINE} testID="express-alert-specs">
+                        {row.specs}
+                      </Text>
+                      {row.colour ? (
+                        <Text className="text-body text-text-secondary" style={CARD_LINE} testID="express-alert-colour">
+                          {row.colour}
+                        </Text>
+                      ) : null}
+                    </View>
+                  </View>
+                ))
+              ) : (
+                <View className="min-w-0">
+                  {summary.title ? (
+                    <Text className="text-body-lg font-bold text-text-primary" testID="express-alert-title">
+                      {summary.title}
+                    </Text>
+                  ) : null}
+                  {summary.specs ? (
+                    <Text className="text-body text-text-secondary" testID="express-alert-specs">
+                      {summary.specs}
+                    </Text>
+                  ) : null}
+                </View>
+              )}
+            </View>
+          </>
+        ) : null}
+
+        {discussable ? (
+          <View className="rounded-card border border-action-yellow bg-action-yellow-soft px-3.5 py-3" testID="express-alert-discuss-tip">
+            {/* P1-R1's tip: 15pt type on 19pt lines, three lines in an 82pt panel. */}
+            <Text className="text-body text-text-primary" style={{ fontSize: 15, lineHeight: 19 }}>
+              {DISCUSS_PRICE_TIP.before}
+              <Text className="font-bold">{DISCUSS_PRICE_TIP.bold}</Text>
+              {DISCUSS_PRICE_TIP.after}
+            </Text>
+          </View>
+        ) : null}
+
+        {extrasOpen && !withheld ? (
           <View className="gap-2" testID="express-alert-extras">
             <Text className="text-overline text-text-muted">EXTRAS AGREED IN CHAT</Text>
             {extras?.items.map((extra, index) => (
@@ -300,7 +515,7 @@ export default function ExpressOfferScreen() {
             </Pressable>
             <Text className="text-body text-text-muted">{EXTRAS_NOTE}</Text>
             <Pressable
-              onPress={() => router.push({ pathname: "/job/[id]/client-messages", params: { id: orderId } })}
+              onPress={openChat}
               accessibilityRole="button"
               accessibilityLabel={latest ? `Chat with the client. Last message: ${latest.body}` : "Chat with the client"}
               className="gg-touch flex-row items-center gap-3 rounded-card bg-surface-variant px-4 py-3"
@@ -314,7 +529,7 @@ export default function ExpressOfferScreen() {
           </View>
         ) : null}
 
-        {job && needsTick && !outcome ? (
+        {job && needsTick && !outcome && !withheld ? (
           <View className="gap-2">
             <View className="gg-panel">
               <Text className="text-overline text-text-muted">CLIENT NOTES</Text>
@@ -338,12 +553,45 @@ export default function ExpressOfferScreen() {
           </View>
         ) : null}
 
+        {discussing && discussion ? (
+          <View
+            className="flex-row items-center gap-3 rounded-card border border-action-yellow bg-action-yellow-soft p-4"
+            testID="express-alert-discussing"
+          >
+            <View className="min-w-0 flex-1 gap-1" accessibilityLiveRegion="polite">
+              <Text className="text-body-lg font-bold text-text-primary">Discussing price</Text>
+              <Text className="text-body text-text-secondary">
+                {discussion.status === "price_sent"
+                  ? "Price sent. Waiting for the client to agree."
+                  : "Your clock is paused. Agree a price in chat."}
+              </Text>
+            </View>
+            {discussion.deadlineAt ? (
+              <CountdownPill
+                deadlineAt={discussion.deadlineAt}
+                purpose="left to agree a price"
+                onExpire={() => {
+                  void reload();
+                  void reloadDiscussion();
+                }}
+                testID="express-alert-discussion-clock"
+              />
+            ) : null}
+          </View>
+        ) : null}
+
         {outcome ? (
           <View className="gg-card gap-1" accessibilityLiveRegion="polite" testID="express-alert-outcome">
-            <Text className="text-h3 text-text-primary">{OUTCOME_TITLE[outcome]}</Text>
-            <Text className="text-body text-text-secondary">
-              {outcome === "accepted" && !acceptFirst ? "It's on To do." : OUTCOME_LINE[outcome]}
+            <Text className="text-h3 text-text-primary">
+              {outcome === "priced" && result ? result.title : OUTCOME_TITLE[outcome]}
             </Text>
+            {outcome === "priced" ? (
+              result?.line ? <Text className="text-body text-text-secondary">{result.line}</Text> : null
+            ) : (outcome === "timed_out" || outcome === "declined") && job && !goesToNextShop(job) ? null : (
+              <Text className="text-body text-text-secondary">
+                {outcome === "accepted" && !acceptFirst ? "It's on To do." : OUTCOME_LINE[outcome]}
+              </Text>
+            )}
           </View>
         ) : null}
 
@@ -354,42 +602,152 @@ export default function ExpressOfferScreen() {
         ) : null}
       </ScrollView>
 
-      {outcome || !job ? (
-        <PrimaryButton label="Back to To do" onPress={leave} />
-      ) : (
-        <View className="flex-row gap-3">
-          <View className="flex-1">
-            {/* As tall as Accept beside it, which carries its Bisaya line. */}
-            <Pressable
-              onPress={() => void decline()}
-              disabled={busy != null}
-              accessibilityRole="button"
-              accessibilityState={{ disabled: busy != null }}
-              className={busy != null ? "gg-btn-secondary gg-disabled h-auto min-h-14" : "gg-btn-secondary h-auto min-h-14"}
-              style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
-              testID="express-alert-decline"
-            >
-              <Text className="text-body-lg font-bold text-text-primary">
-                {busy === "decline" ? "Declining…" : "Decline"}
-              </Text>
-            </Pressable>
-          </View>
-          <View className="flex-[2]">
-            <PrimaryButton
-              label={busy === "accept" ? "Accepting…" : total != null ? `Accept · ${formatPhpShort(total)}` : "Accept"}
-              hint="Dawaton"
-              disabled={busy != null}
-              onPress={() => void accept()}
-              testID="express-alert-accept"
+      <View className="px-4 pt-3">
+        {withheld && checkFailed ? (
+          <View testID="express-alert-check-failed">
+            <ErrorNotice
+              message="Could not check this job with GRIDGO. Check your connection and try again."
+              onRetry={() => void (confirmFailed ? confirm() : reloadDiscussion())}
             />
           </View>
-        </View>
-      )}
+        ) : withheld ? (
+          <View testID="express-alert-confirming" accessibilityLabel="Checking this job with GRIDGO">
+            <SkeletonBlock className="h-14 w-full rounded-card" />
+          </View>
+        ) : outcome || !job ? (
+          <PrimaryButton label="Back to To do" onPress={leave} />
+        ) : discussing ? (
+          <View className="flex-row gap-3">
+            <View className="flex-1">
+              <DeclineButton busy={busy} onPress={() => void decline()} />
+            </View>
+            <View className="flex-[2]">
+              <PrimaryButton label="Open chat" onPress={openChat} testID="express-alert-open-chat" />
+            </View>
+          </View>
+        ) : discussable ? (
+          <View className="gap-3">
+            <View className="flex-row gap-3">
+              <View className="min-w-0 flex-1">
+                <DeclineButton busy={busy} onPress={() => void decline()} />
+              </View>
+              <View className="min-w-0 flex-1">
+                <Pressable
+                  onPress={() => void discuss()}
+                  disabled={busy != null}
+                  accessibilityRole="button"
+                  accessibilityLabel="Discuss price"
+                  accessibilityState={{ disabled: busy != null }}
+                  className={
+                    busy != null
+                      ? "gg-disabled min-h-14 flex-row items-center justify-center gap-2 rounded-card border-2 border-accent bg-action-yellow px-2"
+                      : "min-h-14 flex-row items-center justify-center gap-2 rounded-card border-2 border-accent bg-action-yellow px-2"
+                  }
+                  style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+                  testID="express-alert-discuss"
+                >
+                  <MessageSquare size={18} color={colors.actionYellowOn} strokeWidth={2} aria-hidden />
+                  <Text className="text-body-lg font-bold text-action-yellow-on" numberOfLines={1}>
+                    {busy === "discuss" ? "Opening…" : "Discuss price"}
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+            <Pressable
+              onPress={() => void accept()}
+              disabled={busy != null}
+              accessibilityRole="button"
+              accessibilityLabel={acceptLabel}
+              accessibilityState={{ disabled: busy != null }}
+              className={
+                busy != null
+                  ? "gg-disabled min-h-14 flex-row items-center justify-center rounded-card bg-accent px-4"
+                  : "min-h-14 flex-row items-center justify-center rounded-card bg-accent px-4"
+              }
+              style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+              testID="express-alert-accept"
+            >
+              <Text className="text-h3 font-bold text-accent-on">{acceptLabel}</Text>
+            </Pressable>
+          </View>
+        ) : (
+          <View className="flex-row gap-3">
+            <View className="flex-1">
+              {/* As tall as Accept beside it, which carries its Bisaya line. */}
+              <DeclineButton busy={busy} onPress={() => void decline()} />
+            </View>
+            <View className="flex-[2]">
+              <PrimaryButton
+                label={busy === "accept" ? "Accepting…" : total != null ? `Accept · ${formatPhpShort(total)}` : "Accept"}
+                hint="Dawaton"
+                disabled={busy != null}
+                onPress={() => void accept()}
+                testID="express-alert-accept"
+              />
+            </View>
+          </View>
+        )}
+      </View>
     </View>
   );
 }
 
+/**
+ * A file's name on one line. A name with no spaces would otherwise break
+ * anywhere, splitting ".pdf" onto a line of its own at 360 dp; the base
+ * shortens and the extension always shows.
+ */
+/**
+ * P1-R1 sets its cards closer than the type scale's own leading: the figure
+ * on a 30pt line between two 16pt lines makes an 86pt card, not 114.
+ */
+const TIGHT_LINE = 18;
+const CARD_LINE = { lineHeight: 16 } as const;
+const CARD_FIGURE = { lineHeight: 30 } as const;
+const NAME_LINE = { lineHeight: 20 } as const;
+
+function FileName({ name }: { name: string }) {
+  const dot = name.lastIndexOf(".");
+  const split = dot > 0 && name.length - dot <= 6;
+  const base = split ? name.slice(0, dot) : name;
+  const extension = split ? name.slice(dot) : "";
+  return (
+    <View className="flex-row" accessible accessibilityLabel={name} testID="express-alert-title">
+      <Text className="shrink text-body-lg font-bold text-text-primary" style={NAME_LINE} numberOfLines={1}>
+        {base}
+      </Text>
+      {extension ? (
+        <Text className="text-body-lg font-bold text-text-primary" style={NAME_LINE}>
+          {extension}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
+/** As tall as the buttons beside it. One tap, no question: a decline carries no warning. */
+function DeclineButton({ busy, onPress }: { busy: string | null; onPress: () => void }) {
+  return (
+    <Pressable
+      onPress={onPress}
+      disabled={busy != null}
+      accessibilityRole="button"
+      accessibilityState={{ disabled: busy != null }}
+      className={
+        busy != null
+          ? "gg-disabled min-h-14 flex-row items-center justify-center rounded-card border border-outline bg-surface px-2"
+          : "min-h-14 flex-row items-center justify-center rounded-card border border-outline bg-surface px-2"
+      }
+      style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+      testID="express-alert-decline"
+    >
+      <Text className="text-body-lg font-bold text-text-primary">{busy === "decline" ? "Declining…" : "Decline"}</Text>
+    </Pressable>
+  );
+}
+
 const OUTCOME_TITLE: Record<Outcome, string> = {
+  priced: "",
   accepted: "Accepted",
   declined: "Declined",
   timed_out: "Time's up",
@@ -397,6 +755,7 @@ const OUTCOME_TITLE: Record<Outcome, string> = {
 };
 
 const OUTCOME_LINE: Record<Outcome, string> = {
+  priced: "",
   accepted: "It's on To do. The client pays, then you print.",
   declined: "It went to the next shop.",
   timed_out: "It went to the next shop.",
