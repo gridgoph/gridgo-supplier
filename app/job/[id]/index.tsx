@@ -11,6 +11,7 @@ import { DeadlineRequestPanel } from "@/components/DeadlineRequestPanel";
 import { DispatchClosedNotice } from "@/components/DispatchClosedNotice";
 import { EmptyState } from "@/components/EmptyState";
 import { ExpressChip } from "@/components/ExpressChip";
+import { FileReplacementPanel } from "@/components/express/FileReplacementPanel";
 import { ExpressOffer } from "@/components/express/ExpressOffer";
 import { OnTheWayCard } from "@/components/express/OnTheWayCard";
 import { ExpressPrintList } from "@/components/ExpressPrintList";
@@ -45,7 +46,7 @@ import { acceptWindow } from "@/lib/acceptWindow";
 import { formatDeadlineFull, shopDueAt } from "@/lib/dates";
 import { waitsForDispatch } from "@/lib/dispatchHours";
 import { EXPRESS_JOB_NOTE, isExpressOrder } from "@/lib/express";
-import { clientOnTheWay, expressView, pinHandover } from "@/lib/expressOrder";
+import { clientOnTheWay, expressView, fileReplacement, pinHandover } from "@/lib/expressOrder";
 import { SAMPLE_JOB_NOTE, sampleTagOf, showsSampleDecision } from "@/lib/sampleFirst";
 import { defaultBriefSection, hasHandoff, workspaceBriefSections } from "@/lib/jobBrief";
 import {
@@ -183,6 +184,18 @@ export default function JobWorkspaceScreen() {
           onSecondary={() => router.navigate("/(tabs)/jobs")}
         />
       </View>
+    );
+  }
+
+  const replacement = fileReplacement(job);
+  if (replacement?.pending || replacement?.refundRequired) {
+    return (
+      <ScrollView className="gg-screen" contentContainerClassName="gg-page gap-4 pt-4"
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>
+        <Text className="text-h1 text-text-primary">{job.title}</Text>
+        <OrderReference id={job.id} />
+        <FileReplacementPanel job={job} reload={reload} />
+      </ScrollView>
     );
   }
 
@@ -366,6 +379,7 @@ export default function JobWorkspaceScreen() {
               <Text className="text-body text-text-secondary">{SAMPLE_JOB_NOTE[sampleTag]}</Text>
             </View>
           ) : null}
+          <FileReplacementPanel job={job} reload={reload} />
           <SchedulingNotice order={job} />
           {dueAt ? (
             <Text className="text-body-lg text-text-secondary">

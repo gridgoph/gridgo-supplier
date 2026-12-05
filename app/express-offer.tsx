@@ -9,6 +9,7 @@ import { CountdownPill, EXPIRED_RETRY_MS, MAX_RETRIES as EXPIRED_RETRY_LIMIT } f
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { Pressable } from "@/components/Pressable";
 import { SkeletonBlock } from "@/components/Skeleton";
+import { ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
 import { useChatAgreement } from "@/hooks/useChatAgreement";
 import { useJob } from "@/hooks/useJob";
@@ -421,6 +422,7 @@ export default function ExpressOfferScreen() {
 
             <View className="gap-2 rounded-card bg-surface p-4" testID="express-alert-job">
               <Text className="text-overline text-text-secondary">TO PRINT</Text>
+              {live ? <ResentOfferArtwork order={live} /> : null}
               {rows.length ? (
                 rows.map((row) => (
                   <View key={row.key} className="flex-row items-center gap-3">

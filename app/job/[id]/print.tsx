@@ -2,6 +2,7 @@ import { Text, View } from "react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Monitor } from "lucide-react-native";
 
+import { FileReplacementPanel } from "@/components/express/FileReplacementPanel";
 import { ArtworkPanel } from "@/components/ArtworkPanel";
 import { ClientChatRow } from "@/components/ClientChatRow";
 import { ExpressPrintList } from "@/components/ExpressPrintList";
@@ -13,7 +14,7 @@ import { useJob } from "@/hooks/useJob";
 import { useThemeColors } from "@/hooks/useTheme";
 import { clientChatHref, clientChatOf, showsClientChat } from "@/lib/clientChat";
 import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
-import { expressView } from "@/lib/expressOrder";
+import { expressView, fileReplacement } from "@/lib/expressOrder";
 import { orderReference } from "@/lib/orderReference";
 import { expressStage } from "@/lib/todo";
 import type { Order } from "@/lib/api";
@@ -31,6 +32,8 @@ export default function PrintScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { job, loading, error, reload } = useJob(id);
 
+  const replacement = job && fileReplacement(job);
+  const held = Boolean(replacement?.pending || replacement?.refundRequired);
   return (
     <FlowScreen
       loading={loading && !job}
@@ -39,9 +42,10 @@ export default function PrintScreen() {
       title="Print it"
       subject={job?.title}
       lede={job ? ledeOf(job) : undefined}
-      footer={job ? <Footer job={job} reload={reload} /> : null}
+      footer={job && !held ? <Footer job={job} reload={reload} /> : null}
     >
-      {job ? <PrintBody job={job} /> : null}
+      {job ? <FileReplacementPanel job={job} reload={reload} /> : null}
+      {job && !held ? <PrintBody job={job} /> : null}
     </FlowScreen>
   );
 }

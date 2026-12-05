@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import type { Order } from "@/lib/api";
-import { isExpressDocumentOrder } from "@/lib/expressOrder";
+import { fileReplacement, isExpressDocumentOrder } from "@/lib/expressOrder";
 
 /**
  * The Express order as this screen last saw it, once GRIDGO stops showing it.
@@ -14,5 +14,6 @@ import { isExpressDocumentOrder } from "@/lib/expressOrder";
 export function useLastExpressJob(job: Order | null): Order | null {
   const [held, setHeld] = useState<Order | null>(null);
   if (job && job !== held && isExpressDocumentOrder(job)) setHeld(job);
-  return job ?? held;
+  // Losing access to replacement artwork also withdraws the review.
+  return job ?? (held && !fileReplacement(held) ? held : null);
 }

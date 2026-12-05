@@ -131,6 +131,14 @@ describe("To do", () => {
     expect(board.after.map((row) => row.orderId).sort()).toEqual(["ord_counter", "ord_regular"]);
   });
 
+  it("ranks a replacement review by its answer deadline and shows the card once", () => {
+    const paid = express({ id: "paid", state: "payment_authorized", shopAcceptance: null });
+    const review = { ...paid, id: "review", expressOrder: { fileReplacement: { pending: {
+      id: "change", answerBy: "2026-11-21T02:01:00.000Z",
+    } } } };
+    expect(buildTodo([paid, express(), review], NOW).express.map((job) => job.id)).toEqual(["review", "ord_express", "paid"]);
+  });
+
   it("drops an offer whose five minutes ran out", () => {
     const late = new Date("2026-11-21T02:06:00.000Z");
     expect(buildTodo([express()], late).express).toEqual([]);

@@ -3,6 +3,8 @@ import { Pressable } from "@/components/Pressable";
 import { router } from "expo-router";
 import { Printer, Zap } from "lucide-react-native";
 
+import { ResentOfferArtwork } from "@/components/express/ExpressArtwork";
+import { FileReplacementPanel } from "@/components/express/FileReplacementPanel";
 import { CountdownPill } from "@/components/express/CountdownPill";
 import { GroupOrderChip } from "@/components/GroupOrderChip";
 import { OnTheWayCard } from "@/components/express/OnTheWayCard";
@@ -16,7 +18,7 @@ import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
 import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
-import { expressGroup, pinHandover } from "@/lib/expressOrder";
+import { expressGroup, fileReplacement, pinHandover } from "@/lib/expressOrder";
 import { isDiscussing, priceDiscussionOf } from "@/lib/priceDiscussion";
 import { counterWorkLine, expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
 import { useHomePrinter } from "@/store/homePrinter";
@@ -64,11 +66,23 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
 
   const details = () => router.push({ pathname: "/job/[id]", params: { id: job.id } });
 
+  const replacement = fileReplacement(job);
+  if (replacement?.pending || replacement?.refundRequired) {
+    return (
+      <View className="gap-3 rounded-card border-2 border-accent bg-surface-high p-4">
+        <OrderReference id={job.id} />
+        <FileReplacementPanel job={job} reload={reload} />
+        <TextLink label="Details" onPress={details} />
+      </View>
+    );
+  }
+
   // The client tapped I'm on my way (report 83C6494A): who, how far, what to collect, and the hand-over.
   const coming = stage === "counter" ? pinHandover(job) : null;
   if (coming?.onTheWay) {
     return (
       <View className="gap-4 rounded-card border-2 border-accent bg-surface-high p-4" testID="express-coming-card">
+        <FileReplacementPanel job={job} reload={reload} />
         <OnTheWayCard handover={coming} work={counterWorkLine(job)} />
         <PrimaryButton
           label="Hand over"
@@ -92,7 +106,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
             <Text className="text-caption font-medium text-accent-on">New Express job</Text>
           </View>
         ) : (
-          <View className="flex-row items-center gap-2">
+          <View className="max-w-full flex-row flex-wrap items-center gap-2">
             <StatusChip tone="success" icon="circle-check" label="Accepted" />
             <OrderReference id={job.id} />
           </View>
@@ -147,6 +161,9 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
           </View>
         ) : null}
       </View>
+
+      <FileReplacementPanel job={job} reload={reload} />
+      {offer && !expired ? <ResentOfferArtwork order={job} /> : null}
 
       {discussing ? (
         <View className="gap-3" testID="express-card-discussing">

@@ -3,6 +3,8 @@ import { ExternalLink, FileImage, FileText } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { ExpressArtwork } from "@/components/express/ExpressArtwork";
+import { expressArtworkReads } from "@/lib/expressOrder";
 import { ArtworkAttachments } from "@/components/ArtworkAttachments";
 import { DesignLinks } from "@/components/DesignLinks";
 import { SkeletonBlock } from "@/components/Skeleton";
@@ -37,6 +39,19 @@ type Props = {
  */
 export function ArtworkPanel({ order, kinds }: Props) {
   const files = orderArtwork(order).filter((file) => !kinds || kinds.includes(file.kind));
+  const scoped = expressArtworkReads(order);
+  if (scoped.length && (!kinds || kinds.includes("artwork"))) {
+    return (
+      <View className="gap-3">
+        {scoped.map((read, index) => (
+          <ExpressArtwork key={read.downloadPath} read={read} label={scoped.length === 1 ? "Print file" : `Print file ${index + 1}`} />
+        ))}
+        {files.filter((file) => file.kind === "mockup").map((file) => (
+          <ArtworkFile key={file.fileId} orderId={order.id} reference={file} />
+        ))}
+      </View>
+    );
+  }
   if ((!kinds || kinds.includes("artwork")) && showsAttachmentList(order)) {
     const listed = new Set(attachmentGroups(order).flatMap((group) =>
       group.entries.flatMap((entry) => (entry.kind === "file" ? [entry.fileId] : []))));

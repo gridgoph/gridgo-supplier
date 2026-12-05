@@ -421,3 +421,43 @@ export function wrongPinLine(attemptsLeft: number | null): string {
   if (attemptsLeft === 1) return `${base} 1 try left.`;
   return `${base} ${attemptsLeft} tries left.`;
 }
+
+type ReplacementOrder = Partial<Pick<Order, "orderType" | "expressOrder">>;
+
+export function fileReplacement(order: ReplacementOrder) {
+  const row = isExpressDocumentOrder(order) && obj(obj(order.expressOrder)?.fileReplacement);
+  if (!row) return null;
+  const pending = obj(row.pending);
+  const latest = obj(row.latest);
+  return {
+    locked: row.locked === true,
+    answer: str(latest?.shopAnswer),
+    refundRequired: latest?.refundRequired === true,
+    pending: pending && str(pending.id) ? {
+      id: String(pending.id),
+      answerBy: str(pending.answerBy),
+      oldCount: count(pending.oldUnitCount),
+      newCount: count(pending.newUnitCount),
+      unit: str(obj(pending.product)?.unit),
+      print: readPrint(pending.printSettings),
+    } : null,
+  };
+}
+
+export type ExpressArtworkRead = { fileId: string; previewPath: string; downloadPath: string };
+
+/** Only send shop credentials to the two routes for this order and this file. */
+export function expressArtworkReads(order: Pick<Order, "id"> & ReplacementOrder): ExpressArtworkRead[] {
+  const reads = isExpressDocumentOrder(order) && obj(order.expressOrder)?.artworkReads;
+  if (!Array.isArray(reads)) return [];
+  return reads.flatMap((entry: unknown) => {
+    const raw = obj(entry);
+    const fileId = str(raw?.fileId);
+    if (!fileId) return [];
+    const base = `/orders/${encodeURIComponent(order.id)}/express/artwork/${encodeURIComponent(fileId)}`;
+    const previewPath = base + "/preview";
+    const downloadPath = base + "/download";
+    return raw?.previewPath === previewPath && raw.downloadPath === downloadPath
+      ? [{ fileId, previewPath, downloadPath }] : [];
+  });
+}
