@@ -17,6 +17,11 @@ type Props = {
    * 14BC3220 P1-R3): bigger bold figures in a heavier outline.
    */
   size?: "default" | "large";
+  /**
+   * Whole pesos with the text kept as typed: the caller validates and names
+   * what is wrong, rather than this field quietly reshaping the amount.
+   */
+  wholePesos?: boolean;
 };
 
 /**
@@ -25,8 +30,11 @@ type Props = {
  * The peso sign belongs to the app, the keypad is numeric, and anything that is
  * not a digit or a decimal point never reaches the value.
  */
-export function MoneyField({ value, onChange, accessibilityLabel, editable = true, placeholder = "0.00", size = "default" }: Props) {
+export function MoneyField({ value, onChange, accessibilityLabel, editable = true, placeholder = "0.00", size = "default", wholePesos = false }: Props) {
   const colors = useThemeColors();
+  const change = (text: string) => onChange(wholePesos ? text : sanitizeMoneyInput(text));
+  const keyboardType = wholePesos ? "number-pad" : "decimal-pad";
+  const inputMode = wholePesos ? "numeric" : "decimal";
 
   if (size === "large") {
     return (
@@ -40,10 +48,10 @@ export function MoneyField({ value, onChange, accessibilityLabel, editable = tru
         <Text className="text-h2 font-bold text-text-primary">₱</Text>
         <TextInput
           value={value}
-          onChangeText={(text) => onChange(sanitizeMoneyInput(text))}
+          onChangeText={change}
           editable={editable}
-          keyboardType="decimal-pad"
-          inputMode="decimal"
+          keyboardType={keyboardType}
+          inputMode={inputMode}
           accessibilityLabel={accessibilityLabel}
           placeholder={placeholder}
           placeholderTextColor={colors.textMuted}
@@ -65,10 +73,10 @@ export function MoneyField({ value, onChange, accessibilityLabel, editable = tru
       <Text className="text-body text-text-muted">₱</Text>
       <TextInput
         value={value}
-        onChangeText={(text) => onChange(sanitizeMoneyInput(text))}
+        onChangeText={change}
         editable={editable}
-        keyboardType="decimal-pad"
-        inputMode="decimal"
+        keyboardType={keyboardType}
+        inputMode={inputMode}
         accessibilityLabel={accessibilityLabel}
         placeholder={placeholder}
         placeholderTextColor={colors.textMuted}

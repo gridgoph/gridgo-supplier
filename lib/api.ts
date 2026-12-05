@@ -19,6 +19,7 @@ import {
 } from "@/lib/clientChat";
 import { shopExtrasOf, type ShopExtraInput, type ShopExtras } from "@/lib/expressExtras";
 import { parsePriceDiscussion, type PriceDiscussion, type PriceReason } from "@/lib/priceDiscussion";
+import { parseAskPriceForm, parseAskPriceSaved, type AskPriceForm, type AskPriceSaved } from "@/lib/askPrice";
 import { parseShopInbox, type ShopInbox, type ShopInboxFilter } from "@/lib/shopInbox";
 import { parseRiderApproach, type RiderApproach } from "@/lib/riderApproach";
 import { pushTokenProvider, type DevicePlatform, type PushTokenProvider } from "@/lib/push";
@@ -2091,6 +2092,37 @@ export async function getPriceDiscussion(orderId: string): Promise<PriceDiscussi
     `/orders/${encodeURIComponent(orderId)}/express/price-discussion`,
   );
   return parsePriceDiscussion(result.priceDiscussion);
+}
+
+/**
+ * Ask price (gridgo-api `docs/EXPRESS_API.md`, "Ask price"; `lib/askPrice.ts`):
+ * the form a shop with no live rate fills in within the minute. Owner only.
+ */
+export async function getAskPriceForm(orderId: string): Promise<AskPriceForm | null> {
+  const result = await request<unknown>(`/orders/${encodeURIComponent(orderId)}/express/ask-price`);
+  return parseAskPriceForm(result);
+}
+
+/** Save the shop's own rates. GRIDGO accepts exactly the fields it sent, in whole pesos. */
+export async function saveAskPrices(
+  orderId: string,
+  body: { pricesMinor: Record<string, Record<string, number>>; specialInstructionsRead?: boolean },
+): Promise<AskPriceSaved> {
+  const result = await request<unknown>(`/orders/${encodeURIComponent(orderId)}/express/ask-price`, {
+    method: "POST",
+    body: JSON.stringify(body),
+  });
+  return parseAskPriceSaved(result);
+}
+
+/** "Not now": the client chooses another shop at once. */
+export async function askPriceNotNow(orderId: string): Promise<void> {
+  await request(`/orders/${encodeURIComponent(orderId)}/express/ask-price/not-now`, { method: "POST", body: "{}" });
+}
+
+/** The Owner's Express settings; only `askPrice.noPricesYet` is read here (`lib/askPrice.ts`). */
+export async function getExpressSettings(): Promise<unknown> {
+  return request<unknown>("/me/express-settings");
 }
 
 /**

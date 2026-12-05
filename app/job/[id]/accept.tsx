@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 
 import { FlowScreen } from "@/components/FlowScreen";
 import { JobBrief } from "@/components/JobBrief";
@@ -28,6 +28,8 @@ import { useNow } from "@/hooks/useNow";
 import { useJobDraft, useJobDrafts } from "@/store/jobDrafts";
 import { ExpressAcceptFlow } from "@/components/express/ExpressAcceptFlow";
 import { isExpressDocumentOrder } from "@/lib/expressOrder";
+import { isAwaitingPrices } from "@/lib/askPrice";
+import { expressAlertHref } from "@/lib/expressAlert";
 import { useShopHours } from "@/store/shopHours";
 import { isShopStaff, useSession } from "@/store/session";
 
@@ -120,6 +122,8 @@ export default function AcceptJobScreen() {
   }
 
   // Express answers in five minutes, at GRIDGO's page rate: its own short screen.
+  // Ask price (gridgo-api#530): GRIDGO refuses an ordinary Accept, so the timed price form answers instead.
+  if (job && isAwaitingPrices(job)) return <Redirect href={expressAlertHref(job.id)} />;
   if (job && isExpressDocumentOrder(job)) {
     return <ExpressAcceptFlow job={job} reload={reload} staff={staff} />;
   }

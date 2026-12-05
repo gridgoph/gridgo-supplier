@@ -25,6 +25,8 @@ jest.mock("@/lib/api", () => ({
   listJobs: jest.fn(async () => []),
   listNotifications: jest.fn(async () => []),
   getSupplierReadiness: jest.fn(async () => ({})),
+  getExpressSettings: jest.fn(async () => ({ expressEnabled: true, askPrice: { noPricesYet: false, products: [] } })),
+  getSettings: jest.fn(async () => ({ expressAskPriceVisible: true })),
   getDownloadUrl: jest.fn(async () => ({
     url: "https://example.test/sample.jpg",
     expiresInSeconds: 300,
@@ -43,7 +45,7 @@ jest.mock("@/hooks/useBoard", () => ({
 
 import HomeScreen from "@/app/(tabs)/home";
 import { router } from "expo-router";
-import type { User } from "@/lib/api";
+import { getExpressSettings, type User } from "@/lib/api";
 import type { Listing } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
 import { expressDocumentsStanding, onlyExpressDocuments } from "@/lib/productNudge";
@@ -216,4 +218,36 @@ it("leaves a shop with other products alone", async () => {
   expect(await screen.findByText("Nothing to do right now")).toBeTruthy();
   expect(screen.queryByText("MORE ORDERS WAITING")).toBeNull();
   await view.unmount();
+});
+
+describe("Set your Documents prices (Ask price, gridgo-api#530)", () => {
+  it("opens an existing Documents listing that is off the board at its Express settings", async () => {
+    (getExpressSettings as jest.Mock).mockResolvedValueOnce({ expressEnabled: true, askPrice: { noPricesYet: true, products: [] } });
+    board([flyers, listing("item_docs", { express: false, onTheBoard: false })]);
+    const view = await render(<HomeScreen />);
+    await fireEvent.press(await screen.findByText("Set prices"));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/[id]", params: { id: "item_docs", full: "1", focus: "express" } });
+    await view.unmount();
+  });
+
+  it("with no Documents listing, starts the add flow on Documents, worded as setup", async () => {
+    (getExpressSettings as jest.Mock).mockResolvedValueOnce({ expressEnabled: true, askPrice: { noPricesYet: true, products: [] } });
+    board([flyers]);
+    const view = await render(<HomeScreen />);
+    expect(await screen.findByText("Set your Documents prices")).toBeTruthy();
+    expect(screen.getByText("Add your price per page so clients can order prints from you right away.")).toBeTruthy();
+    expect(screen.queryByText(/can already ask/)).toBeNull();
+    await fireEvent.press(screen.getByText("Set prices"));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
+    await view.unmount();
+  });
+
+  it("does not deep-link a Documents listing priced per pack, whose editor has no Express switch", async () => {
+    (getExpressSettings as jest.Mock).mockResolvedValueOnce({ expressEnabled: true, askPrice: { noPricesYet: true, products: [] } });
+    board([flyers, listing("item_pack", { express: false, pricingUnit: "per_package", packageQty: 100 })]);
+    const view = await render(<HomeScreen />);
+    await fireEvent.press(await screen.findByText("Set prices"));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
+    await view.unmount();
+  });
 });

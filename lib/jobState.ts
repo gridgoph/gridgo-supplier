@@ -1,6 +1,7 @@
 import type { MilestoneCode, Order, PayoutPlanVersion } from "@/lib/api";
 import type { StatusIconName, StatusTone } from "@/components/StatusChip";
 import { acceptWindow } from "@/lib/acceptWindow";
+import { isAwaitingPrices } from "@/lib/askPrice";
 import { awaitsCounterCode, fileReplacement, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
 import { CURRENT_PAYOUT_PLAN, milestoneDefinition, nextShopProof } from "@/lib/milestones";
 import { counterCheck, presentCheckCodes } from "@/lib/pickupCheck";
@@ -248,13 +249,15 @@ export function actionsForJob(order: JobActionOrder, now: Date = new Date()): Su
   switch (state) {
     case "supplier_assigned":
       if (isExpressDocumentOrder(order)) {
+        // Ask price (gridgo-api#530): no listed price, so the minute is for naming one.
+        const asking = isAwaitingPrices(order);
         return [
           {
             kind: "accept",
-            label: "Accept",
+            label: asking ? "Set your prices" : "Accept",
             targetState: "payment_authorized",
             primary: true,
-            consequence: "At 0:00 it goes to the next shop.",
+            consequence: asking ? "At 0:00 the client chooses another shop." : "At 0:00 it goes to the next shop.",
             resultLabel: "Accepted",
           },
           {

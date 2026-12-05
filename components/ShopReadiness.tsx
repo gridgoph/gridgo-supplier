@@ -1,4 +1,5 @@
 import { ChevronRight, Circle } from "lucide-react-native";
+import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 import { Pressable } from "@/components/Pressable";
 import { router } from "expo-router";
@@ -59,8 +60,11 @@ export function ShopNotReadyCard({
   listingNames,
   listingCount,
   takesYellow,
+  lead,
 }: {
   readiness: Readiness;
+  /** One more thing the shop can do first, drawn as the card's first step (Home's Ask price setup). */
+  lead?: ReactNode;
   /** catalogItemId → name, from whatever page of the board the screen holds. */
   listingNames: Record<string, string>;
   /** Listings the shop owns, when known; 0 turns the board step into "Add a listing". */
@@ -101,6 +105,8 @@ export function ShopNotReadyCard({
           Clients cannot be matched with your shop yet
         </Text>
       </View>
+
+      {lead ? <View className="border-t border-outline-subtle pt-4">{lead}</View> : null}
 
       {steps.map((step) => {
         const isBoardStep = step.code === NO_MATCHABLE_LISTING;

@@ -11,6 +11,7 @@ import { Pressable } from "@/components/Pressable";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { RESEND_TITLE, ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
+import { AskPriceOffer } from "@/components/express/AskPriceOffer";
 import { useChatAgreement } from "@/hooks/useChatAgreement";
 import { useJob } from "@/hooks/useJob";
 import { useReplacementResult, recordReplacementResult } from "@/hooks/useReplacementResult";
@@ -24,6 +25,7 @@ import { useUploadedNames } from "@/hooks/useUploadedNames";
 import { liveGeneration } from "@/lib/live";
 import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
+import { isAwaitingPrices } from "@/lib/askPrice";
 import { apiErrorCode, expressExtrasError, humanizeApiError, offlineMessage, priceDiscussionError } from "@/lib/apiErrors";
 import {
   ALERT_DECLINE_REASON,
@@ -342,7 +344,16 @@ export default function ExpressOfferScreen() {
     }
   }
 
+  // Ask price (gridgo-api#530): a shop with no live rate names its prices
+  // instead of accepting. Once the form is up it stays, through its own outcome.
+  const askOpen = isAwaitingPrices(live);
+  const [askLatched, setAskLatched] = useState(false);
+  if (askOpen && !askLatched) setAskLatched(true);
+
   if (replacementResult) return <ReplacementResultScreen {...replacementResult} />;
+  if (job && (askOpen || askLatched)) {
+    return <AskPriceOffer job={job} live={live} liveLoading={loading} reload={reload} refresh={refresh} rows={rows} staff={staff} onLeave={leave} />;
+  }
 
   const running =
     window.kind === "running" || window.kind === "spans_closed" || (!clockKnown && pending && window.kind === "expired");
