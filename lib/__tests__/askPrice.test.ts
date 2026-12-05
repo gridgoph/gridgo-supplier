@@ -62,6 +62,10 @@ describe("Ask price form", () => {
     expect(readRate("").error).toBeNull();
     expect(readRate("5.50").error).toBe("Use whole pesos, like 5.");
     expect(readRate("0").error).toBe("Enter a price above ₱0.");
+    // Commas only as thousands marks.
+    expect(readRate("1,250")).toEqual({ minor: 125000, error: null });
+    expect(readRate("5,50")).toEqual({ minor: null, error: "Enter the price in pesos, like 5." });
+    expect(readRate("1,23,4").minor).toBeNull();
   });
 
   it("previews units × rate and builds exactly the fields sent", () => {

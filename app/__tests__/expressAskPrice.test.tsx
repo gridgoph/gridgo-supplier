@@ -295,6 +295,67 @@ describe("Ask price", () => {
     await view.unmount();
   });
 
+  it("a pasted 5,50 stays as typed, is refused, and sends nothing", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(askJob());
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm({ bwMinor: null, colourMinor: 500 })));
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.changeText(await screen.findByLabelText("Documents, Black & white, per page"), "5,50");
+    expect(screen.getByDisplayValue("5,50")).toBeTruthy();
+    expect(screen.getByText("Enter the price in pesos, like 5.")).toBeTruthy();
+    expect(screen.getByTestId("ask-price-earn-amount")).toHaveTextContent("₱20");
+    await fireEvent.press(screen.getByText("Send prices"));
+    expect(api.saveAskPrices).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it("keeps Time's up when the job then leaves the shop", async () => {
+    (api.getOrder as jest.Mock)
+      .mockResolvedValueOnce(askJob())
+      .mockRejectedValue(new api.ApiError(403, { error: "forbidden" }));
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm({ bwMinor: 200, colourMinor: 500 })));
+    (api.saveAskPrices as jest.Mock).mockRejectedValue(new api.ApiError(409, { error: "shop_acceptance_expired" }));
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.press(await screen.findByText("Send prices · ₱36"));
+    await waitFor(() => expect(api.getOrder).toHaveBeenCalledTimes(2));
+    expect(await screen.findByText("Time's up")).toBeTruthy();
+    expect(screen.queryByText("No longer open")).toBeNull();
+    await view.unmount();
+  });
+
+  it("after a lost answer and a failed check, offers only Check again until GRIDGO answers", async () => {
+    (api.getOrder as jest.Mock)
+      .mockResolvedValueOnce(askJob())
+      .mockRejectedValueOnce(new TypeError("Network request failed"))
+      .mockResolvedValue(askJob());
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm({ bwMinor: 200, colourMinor: 500 })));
+    (api.saveAskPrices as jest.Mock).mockRejectedValue(new TypeError("Network request failed"));
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.press(await screen.findByText("Send prices · ₱36"));
+    expect(await screen.findByTestId("ask-price-unconfirmed")).toBeTruthy();
+    expect(screen.queryByTestId("ask-price-send")).toBeNull();
+    expect(screen.queryByText("Not now")).toBeNull();
+    await fireEvent.press(screen.getByTestId("ask-price-check-again"));
+    // GRIDGO says the request is still open: only now is Send offered again.
+    expect(await screen.findByTestId("ask-price-send")).toBeTruthy();
+    expect(screen.queryByTestId("ask-price-unconfirmed")).toBeNull();
+    expect(api.saveAskPrices).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  });
+
+  it("a lost Not now waits for GRIDGO too", async () => {
+    (api.getOrder as jest.Mock)
+      .mockResolvedValueOnce(askJob())
+      .mockRejectedValue(new TypeError("Network request failed"));
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm({ bwMinor: 200, colourMinor: 500 })));
+    (api.askPriceNotNow as jest.Mock).mockRejectedValue(new TypeError("Network request failed"));
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.press(await screen.findByText("Not now"));
+    expect(await screen.findByTestId("ask-price-unconfirmed")).toBeTruthy();
+    expect(screen.queryByText("Not now")).toBeNull();
+    expect(screen.queryByTestId("ask-price-send")).toBeNull();
+    await view.unmount();
+  });
+
   it("is not a form for Staff, who never set the shop's prices", async () => {
     useSession.setState({ user: { ...owner, name: "Jo", shopRole: "staff", shopStatus: "active", shopId: "shop" } as api.User });
     (api.getOrder as jest.Mock).mockResolvedValue(askJob());

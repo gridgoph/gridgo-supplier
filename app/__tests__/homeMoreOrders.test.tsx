@@ -240,4 +240,13 @@ describe("Set your Documents prices (Ask price, gridgo-api#530)", () => {
     expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
     await view.unmount();
   });
+
+  it("does not deep-link a Documents listing priced per pack, whose editor has no Express switch", async () => {
+    (getExpressSettings as jest.Mock).mockResolvedValueOnce({ expressEnabled: true, askPrice: { noPricesYet: true, products: [] } });
+    board([flyers, listing("item_pack", { express: false, pricingUnit: "per_pack", packageQty: 100 })]);
+    const view = await render(<HomeScreen />);
+    await fireEvent.press(await screen.findByText("Set prices"));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
+    await view.unmount();
+  });
 });

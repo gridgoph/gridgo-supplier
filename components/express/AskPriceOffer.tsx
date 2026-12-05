@@ -44,6 +44,8 @@ type Props = {
   live: api.Order | null;
   liveLoading: boolean;
   reload: () => Promise<unknown>;
+  /** Reads the job again; true once GRIDGO answered (the job, or that it is gone). */
+  refresh: () => Promise<boolean>;
   rows: ExpressPrintRow[];
   /** Staff and Managers never name the shop's prices; GRIDGO refuses them. */
   staff: boolean;
@@ -66,7 +68,7 @@ type Outcome = { title: string; line: string; chat?: boolean };
  *
  * "Not now" is one tap and carries no warning, like Decline.
  */
-export function AskPriceOffer({ job, live, liveLoading, reload, rows, staff, onLeave }: Props) {
+export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, staff, onLeave }: Props) {
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
   const orderId = job.id;
@@ -78,6 +80,8 @@ export function AskPriceOffer({ job, live, liveLoading, reload, rows, staff, onL
   const [read, setRead] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
   const [busy, setBusy] = useState<"save" | "not_now" | "checking" | null>(null);
+  // An answer sent with no reply: nothing is offered again until a fresh read says where it stands.
+  const [unconfirmed, setUnconfirmed] = useState(false);
   // Set before the first await, so two presses in one frame send one request.
   const writing = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -91,7 +95,9 @@ export function AskPriceOffer({ job, live, liveLoading, reload, rows, staff, onL
   const acceptBy = form?.acceptBy ?? job.shopAcceptance?.deadlineAt ?? null;
   const deadline = acceptBy ? Date.parse(acceptBy) : Number.NaN;
   const clockKnown = serverClockKnown();
-  const settled = answered ?? standing ?? refused ?? (formRead.closed ? { title: ASK_PRICE_CLOSED.title, line: formRead.closed } : null);
+  // A confirmed send outranks everything; an explicit expiry outranks a generic "closed".
+  const sent = standing?.chat ? standing : null;
+  const settled = answered ?? sent ?? refused ?? standing ?? (formRead.closed ? { title: ASK_PRICE_CLOSED.title, line: formRead.closed } : null);
   const now = useServerNow(settled ? null : 1000);
   const remainingMs = Number.isNaN(deadline) ? null : deadline - now.getTime();
   // Out of time on GRIDGO's clock: GRIDGO moves the client on. Without GRIDGO's
@@ -120,8 +126,27 @@ export function AskPriceOffer({ job, live, liveLoading, reload, rows, staff, onL
     void reload();
   }
 
+  /** Ask GRIDGO where things stand after an answer whose reply never came. Stays unconfirmed until a read gets through. */
+  async function confirmAfterLostAnswer() {
+    setUnconfirmed(true);
+    setBusy("checking");
+    const answeredRead = await refresh();
+    setBusy(null);
+    if (answeredRead) setUnconfirmed(false);
+  }
+
+  async function checkAgain() {
+    if (writing.current) return;
+    writing.current = true;
+    try {
+      await confirmAfterLostAnswer();
+    } finally {
+      writing.current = false;
+    }
+  }
+
   async function save() {
-    if (writing.current || outcome || !form) return;
+    if (writing.current || unconfirmed || outcome || !form) return;
     if (!prices || (needsTick && !read)) {
       setShowErrors(true);
       return;
@@ -141,9 +166,8 @@ export function AskPriceOffer({ job, live, liveLoading, reload, rows, staff, onL
       else if (e instanceof api.ApiError) setActionError(refusal.message);
       else {
         // The prices may have reached GRIDGO with the answer lost: ask before offering Send again.
-        setBusy("checking");
-        await reload();
         setActionError(refusal.message);
+        await confirmAfterLostAnswer();
       }
     } finally {
       writing.current = false;
@@ -152,7 +176,7 @@ export function AskPriceOffer({ job, live, liveLoading, reload, rows, staff, onL
   }
 
   async function notNow() {
-    if (writing.current || outcome) return;
+    if (writing.current || unconfirmed || outcome) return;
     writing.current = true;
     setBusy("not_now");
     setActionError(null);
@@ -164,7 +188,7 @@ export function AskPriceOffer({ job, live, liveLoading, reload, rows, staff, onL
       if (refusal.closed) closeWith(refusal);
       else {
         setActionError(refusal.message);
-        if (!(e instanceof api.ApiError)) void reload();
+        if (!(e instanceof api.ApiError)) await confirmAfterLostAnswer();
       }
     } finally {
       writing.current = false;
@@ -346,6 +370,16 @@ export function AskPriceOffer({ job, live, liveLoading, reload, rows, staff, onL
           />
         ) : outcome || staff ? (
           <PrimaryButton label="Back to To do" onPress={onLeave} testID="ask-price-done" />
+        ) : unconfirmed ? (
+          <View className="gap-2" testID="ask-price-unconfirmed">
+            <Text className="text-body text-text-secondary">Could not check with GRIDGO whether your answer went through.</Text>
+            <PrimaryButton
+              label={busy === "checking" ? "Checking…" : "Check again"}
+              disabled={busy != null}
+              onPress={() => void checkAgain()}
+              testID="ask-price-check-again"
+            />
+          </View>
         ) : (
           <View className="flex-row gap-3">
             <View className="flex-1">

@@ -161,8 +161,11 @@ export type RateParse = { minor: number | null; error: string | null };
 
 /** A rate as typed: whole pesos above zero. An empty field is "not yet", not an error. The text itself is never changed. */
 export function readRate(text: string): RateParse {
-  const trimmed = text.trim().replace(/^₱\s*/, "").replace(/,/g, "");
-  if (!trimmed) return { minor: null, error: null };
+  const bare = text.trim().replace(/^₱\s*/, "");
+  if (!bare) return { minor: null, error: null };
+  // Commas only as thousands marks ("1,250"); "5,50" or "1,23,4" is never read as a number.
+  if (bare.includes(",") && !/^-?\d{1,3}(,\d{3})+(\.\d*)?$/.test(bare)) return { minor: null, error: "Enter the price in pesos, like 5." };
+  const trimmed = bare.replace(/,/g, "");
   if (/^-/.test(trimmed)) return { minor: null, error: "Enter a price above ₱0." };
   if (/^\d+\.\d*[1-9]\d*$/.test(trimmed)) return { minor: null, error: "Use whole pesos, like 5." };
   if (!/^\d+(\.0*)?$/.test(trimmed)) return { minor: null, error: "Enter the price in pesos, like 5." };
