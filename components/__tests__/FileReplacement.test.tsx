@@ -11,6 +11,7 @@ import { actionsForJob } from "@/lib/jobState";
 import { resetServerClock } from "@/lib/serverClock";
 import { useToasts } from "@/store/toasts";
 import owner from "@/lib/__tests__/fixtures/expressProductionOwner.json";
+import resendOwner from "@/lib/__tests__/fixtures/expressResendOwner.json";
 
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
 let mockFocused = true;
@@ -107,10 +108,11 @@ it("removes both decisions and reads the order again at expiry", async () => {
 });
 
 it("shows only current artwork with ordinary offer actions for an unpaid successor", async () => {
-  const offer = job({ changesLeft: 1, pending: null, latest: null, locked: false }, "supplier_assigned");
-  expect(unpaidReplacementOutcome(offer)).toBeNull();
-  offer.expressOrder = { ...(offer.expressOrder as object), fileReplacementResend: true };
-  offer.shopAcceptance = { ...owner.shopAcceptance, status: "pending", deadlineAt: new Date(Date.now() + 60_000).toISOString() };
+  // The shop's own projection of a same-shop resend (gridgo-api#559 adds the marker).
+  const offer = { ...structuredClone(resendOwner), id: jobId } as unknown as api.Order;
+  offer.expressOrder = { ...(offer.expressOrder as object), artworkReads: [read] };
+  offer.shopAcceptance = { ...offer.shopAcceptance!, deadlineAt: new Date(Date.now() + 60_000).toISOString() };
+  expect(unpaidReplacementOutcome(offer)).not.toBeNull();
   await render(<ExpressJobCard job={offer} reload={reload} staff />);
   expect(api.scopedArtworkUrl).toHaveBeenCalledWith(read, "preview");
   expect(screen.queryByRole("button", { name: "Open print file" })).toBeNull();

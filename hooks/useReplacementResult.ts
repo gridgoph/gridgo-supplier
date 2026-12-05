@@ -4,7 +4,7 @@ import { create } from "zustand";
 import { listNotifications, type Order } from "@/lib/api";
 import { unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { liveGeneration, subscribeLiveGeneration } from "@/lib/live";
-import { serverClockKnown, serverNow } from "@/lib/serverClock";
+import { serverNow } from "@/lib/serverClock";
 
 type Result = { title: string; body: string };
 export const refundLine = "GRIDGO settles the refund before the client can choose another shop.";
@@ -44,8 +44,9 @@ export function useReplacementResult(id: string | undefined, job: Order | null, 
     return () => { active = false; };
   }, [id, generation, revoked, result]);
   if (result) return result;
+  // Without a Date header, serverNow() is the phone's own clock: still the best guess at expiry.
   if (revoked && offer?.id === id && offer && offer.generation === generation &&
-      serverClockKnown() && serverNow().getTime() >= Date.parse(offer.deadline)) {
+      serverNow().getTime() >= Date.parse(offer.deadline)) {
     return { title: "Offer closed", body: offer.body };
   }
   return null;
