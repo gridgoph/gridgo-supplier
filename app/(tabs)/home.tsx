@@ -53,6 +53,7 @@ import { HomeSwitchCard } from "@/components/home/HomeSwitchCard";
 import { MoreOrdersCard } from "@/components/home/MoreOrdersCard";
 import { AskPriceBanner } from "@/components/home/AskPriceBanner";
 import { useNoPricesYet } from "@/hooks/useNoPricesYet";
+import { documentsSetupHref } from "@/lib/askPrice";
 import { expressDocumentsStanding, onlyExpressDocuments } from "@/lib/productNudge";
 import {
   EXPRESS_LAYOUT_FIX,
@@ -61,7 +62,6 @@ import {
   expressLayoutNotice,
   expressNeedsPrintLayouts,
   expressSettingsHref,
-  showExpressSwitch,
 } from "@/lib/express";
 import { EXPRESS_PLAN_PRICES_FIX, EXPRESS_PLAN_PRICES_REQUIRED } from "@/lib/expressPlanPricing";
 import { useHomeLocationFixes } from "@/hooks/useHomeLocationFixes";
@@ -324,7 +324,7 @@ export default function HomeScreen() {
       : null;
   const nudgeTakesYellow = !todo.express.length && !first && !notReady;
   // Only a listing whose editor has the Express switch; any other Documents listing goes through the add flow.
-  const documentsListingId = listings.find(showExpressSwitch)?.id ?? null;
+  const documentsSetup = documentsSetupHref(listings);
   // With Not ready up, setting prices is its first step: one card, not two that disagree.
   const askInNotReady = askPriceBanner && notReady;
 
@@ -511,7 +511,7 @@ export default function HomeScreen() {
         ) : null}
 
         {askPriceBanner && !askInNotReady ? (
-          <AskPriceBanner takesYellow={nudgeTakesYellow} documentsListingId={documentsListingId} />
+          <AskPriceBanner takesYellow={nudgeTakesYellow} href={documentsSetup} />
         ) : null}
 
         {expressRepair && expressNotice ? (
@@ -598,7 +598,7 @@ export default function HomeScreen() {
                   takesYellow={!first && !askInNotReady}
                   lead={
                     askInNotReady ? (
-                      <AskPriceBanner embedded takesYellow={!first} documentsListingId={documentsListingId} />
+                      <AskPriceBanner embedded takesYellow={!first} href={documentsSetup} />
                     ) : undefined
                   }
                 />

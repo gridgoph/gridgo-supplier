@@ -6,6 +6,7 @@ import AcceptJobScreen from "@/app/job/[id]/accept";
 import { PriceOfferCard } from "@/components/express/PriceOfferCard";
 import * as api from "@/lib/api";
 import { parseAskPriceForm } from "@/lib/askPrice";
+import { loadBoard } from "@/lib/listingsApi";
 import { parsePriceOffer } from "@/lib/priceDiscussion";
 import { resetServerClock } from "@/lib/serverClock";
 import { useSession } from "@/store/session";
@@ -38,6 +39,10 @@ jest.mock("react-native-keyboard-controller", () => {
     KeyboardAwareScrollView: (props: Record<string, unknown>) => <ScrollView {...props} />,
   };
 });
+jest.mock("@/lib/listingsApi", () => ({
+  ...jest.requireActual("@/lib/listingsApi"),
+  loadBoard: jest.fn(async () => ({ status: "ok", value: { listings: [], total: 0, nextCursor: null } })),
+}));
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   getOrder: jest.fn(),
@@ -155,6 +160,10 @@ describe("Ask price", () => {
     await fireEvent.press(screen.getByText("Send prices · ₱36"));
     expect(await screen.findByText("Prices saved")).toBeTruthy();
     expect(screen.getByText(/GRIDGO checks your new listing first/)).toBeTruthy();
+    // The rates are recapped, but this client will not get the quote: no earning for this job.
+    expect(screen.getByTestId("ask-price-recap")).toHaveTextContent(/Colour · ₱5 per page/);
+    expect(screen.queryByText(/You earn/)).toBeNull();
+    expect(screen.queryByText("₱36")).toBeNull();
     expect(screen.getByTestId("ask-price-done")).toBeTruthy();
     await view.unmount();
   });
@@ -399,8 +408,51 @@ describe("Ask price", () => {
     expect(await screen.findByText("Not this time")).toBeTruthy();
     expect(screen.getByText("The client will choose another shop. Set your prices so clients can order from you.")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("ask-price-set-prices"));
-    expect(router.replace).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } }));
     expect(screen.getByTestId("ask-price-done")).toHaveTextContent("Back to To do");
+    await view.unmount();
+  });
+
+  it("Set prices opens the Documents listing that already has Express settings", async () => {
+    (loadBoard as jest.Mock).mockResolvedValueOnce({
+      status: "ok",
+      value: { listings: [{ id: "item_docs", express: false, subcategoryCode: "document_printing", pricingUnit: "per_page" }], total: 1, nextCursor: null },
+    });
+    (api.getOrder as jest.Mock).mockResolvedValue(askJob());
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm()));
+    (api.askPriceNotNow as jest.Mock).mockResolvedValue({});
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.press(await screen.findByText("Not now"));
+    await fireEvent.press(await screen.findByTestId("ask-price-set-prices"));
+    await waitFor(() =>
+      expect(router.replace).toHaveBeenCalledWith({ pathname: "/shop/[id]", params: { id: "item_docs", full: "1", focus: "express" } }),
+    );
+    await view.unmount();
+  });
+
+  it("a missed Plans request never sends the owner to set up Documents", async () => {
+    const plans = { type: "plans", code: "plans", name: "Plans", unit: "sheet" };
+    (api.getOrder as jest.Mock).mockResolvedValue(askJob());
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(
+      parseAskPriceForm({
+        ...askForm(),
+        product: plans,
+        priceGroups: [
+          {
+            key: "whiteprint:20x30:bw", product: plans, paper: "20x30", planType: "whiteprint", ink: "bw",
+            fields: [{ key: "sheetMinor", label: "Whiteprint", unit: "sheet" }],
+            unitCounts: { sheetMinor: 3 }, valuesMinor: { sheetMinor: null },
+          },
+        ],
+      }),
+    );
+    (api.askPriceNotNow as jest.Mock).mockResolvedValue({});
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.press(await screen.findByText("Not now"));
+    expect(await screen.findByText("Not this time")).toBeTruthy();
+    expect(screen.queryByTestId("ask-price-set-prices")).toBeNull();
+    await fireEvent.press(screen.getByTestId("ask-price-done"));
+    expect(router.replace).not.toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
     await view.unmount();
   });
 
@@ -413,7 +465,7 @@ describe("Ask price", () => {
     const recap = await screen.findByTestId("ask-price-recap");
     expect(recap).toHaveTextContent(/Black & white · ₱3 per page/);
     expect(recap).toHaveTextContent(/Colour · ₱10 per page/);
-    expect(recap).toHaveTextContent(/You earn₱64/);
+    expect(recap).toHaveTextContent(/You earn if the client agrees₱64/);
     expect(screen.queryByTestId("ask-price-set-prices")).toBeNull();
     await view.unmount();
   });

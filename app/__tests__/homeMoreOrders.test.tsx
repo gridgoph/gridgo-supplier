@@ -26,6 +26,7 @@ jest.mock("@/lib/api", () => ({
   listNotifications: jest.fn(async () => []),
   getSupplierReadiness: jest.fn(async () => ({})),
   getExpressSettings: jest.fn(async () => ({ expressEnabled: true, askPrice: { noPricesYet: false, products: [] } })),
+  getSettings: jest.fn(async () => ({ expressAskPriceVisible: true })),
   getDownloadUrl: jest.fn(async () => ({
     url: "https://example.test/sample.jpg",
     expiresInSeconds: 300,

@@ -23,6 +23,8 @@ import {
   ASK_PRICE_NOT_NOW,
   askPriceStanding,
   ASK_PRICE_TIMED_OUT,
+  DOCUMENTS_PRODUCT,
+  documentsSetupHref,
   earningsPreview,
   fieldLine,
   fieldsInOrder,
@@ -35,7 +37,7 @@ import {
   type AskPriceDraft,
 } from "@/lib/askPrice";
 import type { ExpressPrintRow } from "@/lib/expressAlert";
-import type { Href } from "expo-router";
+import { loadBoard } from "@/lib/listingsApi";
 import { formatPhpShort } from "@/lib/money";
 import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
 import { serverClockKnown } from "@/lib/serverClock";
@@ -60,8 +62,6 @@ type Outcome = { title: string; line: string; chat?: boolean; setup?: boolean; r
 /** The last stretch of the minute: the clock changes to the warning style. */
 const HURRY_MS = 15_000;
 
-/** Same destination as Home's "Set your Documents prices": the Documents product, then on into Express. */
-const SET_PRICES_HREF = { pathname: "/shop/add", params: { express: "documents" } } as unknown as Href;
 
 /**
  * Ask price (gridgo-api#530, `lib/askPrice.ts`): a client asked a shop that
@@ -144,6 +144,12 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
     if (answeredRead) setUnconfirmed(false);
   }
 
+  /** Documents only (the one product with a setup path here): the same destination Home's banner opens. */
+  async function openSetup() {
+    const board = await loadBoard();
+    router.replace(documentsSetupHref(board.status === "ok" ? board.value.listings : []));
+  }
+
   async function checkAgain() {
     if (writing.current) return;
     writing.current = true;
@@ -172,7 +178,8 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
         ...savedOutcome(saved),
         chat: saved.listingStatus === "live",
         rates: sentRates(groups, prices),
-        earnMinor: preview.minor,
+        // Only a live quote can become this job; a listing held for review ends the attempt.
+        earnMinor: saved.listingStatus === "live" ? preview.minor : undefined,
       });
     } catch (e) {
       const refusal = askPriceError(e, "save");
@@ -280,7 +287,7 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
                   ))}
                   {outcome.earnMinor ? (
                     <View className="mt-1 flex-row items-baseline justify-between">
-                      <Text className="text-body-lg text-text-secondary">You earn</Text>
+                      <Text className="text-body-lg text-text-secondary">You earn if the client agrees</Text>
                       <Text className="text-h2 font-bold text-text-primary">{formatPhpShort(outcome.earnMinor)}</Text>
                     </View>
                   ) : null}
@@ -409,10 +416,10 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
             onPress={() => router.replace({ pathname: "/job/[id]/client-messages", params: { id: orderId } })}
             testID="ask-price-open-chat"
           />
-        ) : outcome?.setup && !staff ? (
+        ) : outcome?.setup && !staff && form?.product?.code === DOCUMENTS_PRODUCT ? (
           <View className="items-center gap-1">
             <View className="self-stretch">
-              <PrimaryButton label="Set prices" onPress={() => router.replace(SET_PRICES_HREF)} testID="ask-price-set-prices" />
+              <PrimaryButton label="Set prices" onPress={() => void openSetup()} testID="ask-price-set-prices" />
             </View>
             <Pressable
               onPress={onLeave}

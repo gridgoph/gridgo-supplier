@@ -4,7 +4,6 @@ import { router, type Href } from "expo-router";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { NO_PRICES_BANNER as COPY } from "@/lib/askPrice";
-import { expressSettingsHref } from "@/lib/express";
 
 /**
  * "Set your Documents prices" (gridgo-api#530), while GRIDGO says the shop has
@@ -15,17 +14,16 @@ import { expressSettingsHref } from "@/lib/express";
  */
 export function AskPriceBanner({
   takesYellow,
-  documentsListingId,
+  href,
   embedded = false,
 }: {
   takesYellow: boolean;
-  documentsListingId: string | null;
+  /** `documentsSetupHref`: the Documents listing's Express settings, or the add flow. */
+  href: Href;
   /** Inside Home's Not ready card, as its first step: one message, not two cards. */
   embedded?: boolean;
 }) {
-  // A Documents listing already: straight to its Express settings. None yet: add one, then on into Express.
-  const open = () =>
-    router.push(documentsListingId ? expressSettingsHref(documentsListingId) : ({ pathname: "/shop/add", params: { express: "documents" } } as unknown as Href));
+  const open = () => router.push(href);
   return (
     <View
       className={embedded ? "gap-3" : "mb-4 gap-3 rounded-card border-2 border-action-yellow bg-surface p-4"}

@@ -18,7 +18,11 @@
   - **GRIDGO owns the minute.** `acceptBy` is drawn, never computed.
 */
 
+import type { Href } from "expo-router";
+
 import { CATALOG_MONEY_MAX_MINOR } from "@/lib/catalogBounds";
+import { expressSettingsHref, showExpressSwitch } from "@/lib/express";
+import type { Listing } from "@/lib/listings";
 import { formatPhpShort } from "@/lib/money";
 
 export type AskPriceProduct = {
@@ -311,9 +315,27 @@ export function askPriceStanding(
   return ASK_PRICE_CLOSED;
 }
 
+/** GRIDGO's rollout switch (`GET /settings` `expressAskPriceVisible`, default off). Off: nothing about Ask price is drawn. */
+export function askPriceSwitchedOn(settings: unknown): boolean {
+  return obj(settings)?.expressAskPriceVisible === true;
+}
+
 /** The Home banner (`GET /me/express-settings`): Owners only, while GRIDGO says Documents has no live price. */
 export function noPricesYet(raw: unknown): boolean {
   return obj(obj(raw)?.askPrice)?.noPricesYet === true;
+}
+
+/** The one Ask price product this app can take the Owner to set up: Documents (A4, Short, Long). */
+export const DOCUMENTS_PRODUCT = "documents";
+
+/**
+ * Where "Set prices" leads for Documents: the listing whose editor has the
+ * Express switch, at its Express settings; with none, the add flow on
+ * Documents, which then continues into Express. Home and the form share it.
+ */
+export function documentsSetupHref(listings: Pick<Listing, "id" | "express" | "subcategoryCode" | "pricingUnit">[]): Href {
+  const listing = listings.find(showExpressSwitch);
+  return listing ? expressSettingsHref(listing.id) : ({ pathname: "/shop/add", params: { express: DOCUMENTS_PRODUCT } } as unknown as Href);
 }
 
 export const NO_PRICES_BANNER = {

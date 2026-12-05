@@ -26,6 +26,7 @@ jest.mock("@/lib/api", () => ({
   acceptExpress: jest.fn(),
   transitionOrder: jest.fn(),
   getExpressSettings: jest.fn(async () => ({ expressEnabled: true, askPrice: { noPricesYet: false, products: [] } })),
+  getSettings: jest.fn(async () => ({ expressAskPriceVisible: true })),
 }));
 
 jest.mock("@/lib/listingsApi", () => ({
@@ -41,7 +42,7 @@ jest.mock("@/hooks/useBoard", () => ({
 import HomeScreen from "@/app/(tabs)/home";
 import { useTour } from "@/store/tour";
 import { router } from "expo-router";
-import { acceptExpress, getExpressSettings, getSupplierReadiness, listJobs, transitionOrder, type Order, type User } from "@/lib/api";
+import { acceptExpress, getExpressSettings, getSettings, getSupplierReadiness, listJobs, transitionOrder, type Order, type User } from "@/lib/api";
 import { useSession } from "@/store/session";
 
 const owner: User = { id: "u1", email: "shop@example.com", name: "Owner", role: "supplier", supplierName: "Shop", verificationStatus: "approved" };
@@ -215,6 +216,18 @@ describe("Ask price (gridgo-api#530)", () => {
     expect(screen.getByText("Set your Documents prices")).toBeTruthy();
     await fireEvent.press(screen.getByText("Set prices"));
     expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
+    await view.unmount();
+  });
+
+  it("stays inert while GRIDGO's Ask price switch is off", async () => {
+    signIn(owner);
+    (getSettings as jest.Mock).mockResolvedValueOnce({ expressAskPriceVisible: false });
+    (getExpressSettings as jest.Mock).mockResolvedValueOnce({ expressEnabled: true, askPrice: { noPricesYet: true, products: [] } });
+    const view = await render(<HomeScreen />);
+    await waitFor(() => expect(getExpressSettings).toHaveBeenCalled());
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    expect(screen.queryByTestId("ask-price-banner")).toBeNull();
+    expect(screen.queryByText("Set your Documents prices")).toBeNull();
     await view.unmount();
   });
 
