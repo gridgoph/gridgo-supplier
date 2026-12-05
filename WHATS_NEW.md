@@ -21,6 +21,11 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.595 (New feature)
+
+- Express jobs: review a client's new file before printing, and tap Start printing to open the file.
+- When a student asks your shop for prints you have no price for, set your own prices within a minute.
+
 ## 1.0.578 (New feature)
 
 - On a new Express order, tap Discuss price to agree a higher price with the client in chat.
