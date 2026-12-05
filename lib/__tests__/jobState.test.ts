@@ -161,12 +161,99 @@ describe("payment on an accepted job", () => {
   });
 
   it("reads any one paid-in-full signal, as the client app does", () => {
-    const partial = { id: "o1", state: "payment_authorized" } as const;
+    const initial = installment("confirmed", 112500);
+    const partial = { id: "o1", state: "payment_authorized", payments: { initial } } as const;
     expect(presentJobStatus(job({ ...partial, downpaymentPercent: 100 })).label).toBe("Client paid in full");
     expect(presentJobStatus(job({ ...partial, balanceMinor: 0 })).label).toBe("Client paid in full");
     expect(
-      presentJobStatus(job({ ...partial, payments: { balance: installment("not_required", 0) } })).label,
+      presentJobStatus(job({ ...partial, payments: { initial, balance: installment("not_required", 0) } })).label,
     ).toBe("Client paid in full");
+  });
+
+  it("says the payment was sent, not paid in full, until GRIDGO confirms it (gridgo-supplier#350)", () => {
+    // An Express QR receipt under the review limit releases the shop before
+    // Operations checks it: the order is payment_authorized, the money is not.
+    const sent = job({
+      id: "o1",
+      state: "payment_authorized",
+      downpaymentPercent: 100,
+      balanceMinor: 0,
+      payments: { initial: installment("pending_confirmation", 14650) },
+    });
+    expect(presentJobStatus(sent)).toMatchObject({ label: "Payment sent, awaiting confirmation", tone: "info" });
+    expect(presentJobStatus(sent).label).not.toMatch(/paid in full/i);
+    const confirmed = job({ ...sent, payments: { initial: installment("confirmed", 14650) } });
+    expect(presentJobStatus(confirmed).label).toBe("Client paid in full");
+  });
+
+  it("never says paid while the in-app payment has not arrived, a receipt was rejected included", () => {
+    // Operations rejected an early-release receipt: the installment goes back
+    // to not_submitted and the order stays payment_authorized.
+    const rejected = job({
+      id: "o1",
+      state: "payment_authorized",
+      downpaymentPercent: 100,
+      balanceMinor: 0,
+      paymentMethod: "qr_manual",
+      payments: { initial: installment("not_submitted", 14650) },
+    });
+    expect(presentJobStatus(rejected)).toMatchObject({ label: "Payment not received yet", tone: "warning" });
+    const split = job({ ...rejected, downpaymentPercent: 75, balanceMinor: 3000 });
+    expect(presentJobStatus(split).label).toBe("Payment not received yet");
+  });
+
+  it("reads the legacy downpayment alias the same way as initial", () => {
+    const legacy = job({
+      id: "o1",
+      state: "payment_authorized",
+      downpaymentPercent: 100,
+      payments: { downpayment: installment("pending_confirmation", 14650) },
+    });
+    expect(presentJobStatus(legacy).label).toBe("Payment sent, awaiting confirmation");
+    const confirmed = job({ ...legacy, payments: { downpayment: installment("confirmed", 14650) } });
+    expect(presentJobStatus(confirmed).label).toBe("Client paid in full");
+  });
+
+  it("says cash is to collect at pickup, never paid, until the cash is taken", () => {
+    const cash = job({
+      id: "o1",
+      state: "payment_authorized",
+      downpaymentPercent: 100,
+      balanceMinor: 0,
+      paymentMethod: "counter_cash",
+      payments: { initial: { ...installment("not_submitted", 14650), method: "cash" } },
+    });
+    expect(presentJobStatus(cash)).toMatchObject({ label: "Cash to collect at pickup" });
+  });
+
+  it("never claims payment when the payload carries no payment status (Staff reads, older payloads)", () => {
+    const bare = job({ id: "o1", state: "payment_authorized", downpaymentPercent: 100, balanceMinor: 0 });
+    expect(presentJobStatus(bare)).toMatchObject({ label: "Ready to start", tone: "info" });
+    expect(presentJobStatus(job({ ...bare, downpaymentPercent: 75 })).label).toBe("Ready to start");
+    expect(presentOrderState("payment_authorized").label).toBe("Ready to start");
+  });
+
+  it("never reads an initial installment marked not_required as paid", () => {
+    const odd = job({
+      id: "o1",
+      state: "payment_authorized",
+      downpaymentPercent: 100,
+      payments: { initial: installment("not_required", 0) },
+    });
+    expect(presentJobStatus(odd).label).toBe("Ready to start");
+    const legacy = job({ ...odd, payments: { initial: installment("legacy_confirmed", 14650) } });
+    expect(presentJobStatus(legacy).label).toBe("Client paid in full");
+  });
+
+  it("says cash to the rider, never pickup, on a cash-on-delivery order not yet paid", () => {
+    const cod = job({
+      id: "o1",
+      state: "payment_authorized",
+      fulfillmentMode: "delivery",
+      paymentMethod: "cash",
+      payments: { initial: { ...installment("not_submitted", 14650), method: "cash" } },
+    });
+    expect(presentJobStatus(cod).label).toBe("Cash to the rider");
   });
 
   it("keeps \"Downpayment in\" for a real 75% downpayment", () => {
@@ -177,7 +264,6 @@ describe("payment on an accepted job", () => {
       payments: { initial: installment("confirmed", 84375), final_online: installment("not_submitted", 28125) },
     });
     expect(presentJobStatus(split).label).toBe("Downpayment in");
-    expect(presentOrderState("payment_authorized").label).toBe("Downpayment in");
   });
 
   it("never puts an amount in the label", () => {

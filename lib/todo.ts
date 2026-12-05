@@ -1,5 +1,6 @@
 import type { Order } from "@/lib/api";
 import { printColourLabel, awaitsCounterCode, expressView, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
+import { clientPaymentStanding, unconfirmedPaymentLabel } from "@/lib/payment";
 import { clientPaymentLine, readClientPayment } from "@/lib/shopMoney";
 import { actionsForJob, primaryAction, type SupplierActionKind, type SupplierActionRoute } from "@/lib/jobState";
 
@@ -40,12 +41,35 @@ const PAYMENT_LINE: Record<PaymentKind, string> = {
 export function paymentLine(
   order: Pick<Order, "paymentMethod" | "payments"> & Partial<Pick<Order, "clientPayment">>,
 ): string | null {
+  // A payment GRIDGO does not hold yet reads exactly as the status chip does
+  // (`unconfirmedPaymentLabel`), plus a voucher part GRIDGO recorded.
+  const standing = clientPaymentStanding(order);
+  const waiting = unconfirmedPaymentLabel(standing);
+  if (waiting) {
+    const voucher = readClientPayment(order.clientPayment)?.methods.includes("voucher");
+    return voucher && standing !== "sent" && standing !== "not_received" ? `${waiting} + voucher` : waiting;
+  }
+  // Without a known confirmation (Staff reads carry no payments) the line
+  // names the method and claims nothing.
+  const paid = standing === "confirmed";
   // GRIDGO's own record of every method the client used wins: it is the only
   // one that says a job was paid partly by voucher and partly in the app.
   const recorded = clientPaymentLine(readClientPayment(order.clientPayment));
-  if (recorded) return recorded;
+  if (recorded) return paid ? recorded : unclaimed(recorded);
   const kind = paymentKind(order);
-  return kind ? PAYMENT_LINE[kind] : null;
+  if (!kind) return null;
+  return paid ? PAYMENT_LINE[kind] : METHOD_ONLY_LINE[kind];
+}
+
+const METHOD_ONLY_LINE: Record<PaymentKind, string> = {
+  in_app: "In-app payment",
+  cash: "Cash to the rider",
+  voucher: "Voucher payment",
+};
+
+/** "Paid in app + voucher" → "In-app payment + voucher": the method, not a claim. */
+function unclaimed(line: string): string {
+  return line.replace(/^Paid in app/, METHOD_ONLY_LINE.in_app).replace(/^Paid by voucher/, METHOD_ONLY_LINE.voucher);
 }
 
 /**
