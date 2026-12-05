@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), navigate: jest.fn() },
@@ -25,6 +25,8 @@ jest.mock("@/lib/api", () => ({
   getSupplierReadiness: jest.fn(async () => ({ readyForApproval: false, missing: [] })),
   acceptExpress: jest.fn(),
   transitionOrder: jest.fn(),
+  getExpressSettings: jest.fn(async () => ({ expressEnabled: true, askPrice: { noPricesYet: false, products: [] } })),
+  getSettings: jest.fn(async () => ({ expressAskPriceVisible: true })),
 }));
 
 jest.mock("@/lib/listingsApi", () => ({
@@ -38,8 +40,9 @@ jest.mock("@/hooks/useBoard", () => ({
 }));
 
 import HomeScreen from "@/app/(tabs)/home";
+import { useTour } from "@/store/tour";
 import { router } from "expo-router";
-import { acceptExpress, listJobs, transitionOrder, type Order, type User } from "@/lib/api";
+import { acceptExpress, getExpressSettings, getSettings, getSupplierReadiness, listJobs, transitionOrder, type Order, type User } from "@/lib/api";
 import { useSession } from "@/store/session";
 
 const owner: User = { id: "u1", email: "shop@example.com", name: "Owner", role: "supplier", supplierName: "Shop", verificationStatus: "approved" };
@@ -94,26 +97,26 @@ it("accepts from the card in one tap", async () => {
   await view.unmount();
 });
 
-it("It's ready puts an accepted job on the press and marks it ready in one tap", async () => {
+it("opens the printing step before offering to mark a paid job ready", async () => {
   signIn(owner);
   const working = express({ state: "payment_authorized", shopAcceptance: null });
   (listJobs as jest.Mock).mockResolvedValue([working]);
   (transitionOrder as jest.Mock).mockImplementation(async (_id: string, state: string) => ({ ...working, state }));
   const view = await render(<HomeScreen />);
-  await fireEvent.press(await screen.findByTestId("express-card-ready"));
-  await waitFor(() => expect(transitionOrder).toHaveBeenCalledTimes(2));
-  expect((transitionOrder as jest.Mock).mock.calls.map((call) => call[1])).toEqual(["production", "ready_for_dispatch"]);
-  expect(router.push).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("express-card-ready")).toBeNull();
+  // The card opens the Print screen; only that screen's Start printing sends production.
+  await fireEvent.press(await screen.findByText("Print"));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/print", params: { id: working.id } });
+  expect(transitionOrder).not.toHaveBeenCalled();
   await view.unmount();
 });
 
 it("opens the finished-photo step when GRIDGO wants photos before ready", async () => {
   signIn(owner);
-  const working = express({ state: "payment_authorized", shopAcceptance: null });
+  const working = express({ state: "production", shopAcceptance: null });
   (listJobs as jest.Mock).mockResolvedValue([working]);
   const { ApiError } = jest.requireActual("@/lib/api");
   (transitionOrder as jest.Mock)
-    .mockResolvedValueOnce({ ...working, state: "production" })
     .mockRejectedValueOnce(new ApiError(409, { error: "production_finished_required" }));
   const view = await render(<HomeScreen />);
   await fireEvent.press(await screen.findByTestId("express-card-ready"));
@@ -175,4 +178,133 @@ it("cards a client on the way with the walk, the cash to collect and Hand over",
   await fireEvent.press(screen.getByTestId("express-card-hand-over"));
   expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/counter-code", params: { id: coming.id } });
   await view.unmount();
+});
+
+describe("Ask price (gridgo-api#530)", () => {
+  const asking = () =>
+    express({
+      supplierPriceMinor: null,
+      expressOrder: { status: "sending", askPrice: true, printSettings: [print], events: [], priceDiscussion: { status: "awaiting_prices" } },
+    });
+
+  it("asks the Owner to set prices instead of Accept, with no amount on the card", async () => {
+    signIn(owner);
+    (listJobs as jest.Mock).mockResolvedValue([asking()]);
+    const view = await render(<HomeScreen />);
+    await fireEvent.press(await screen.findByTestId("express-card-set-prices"));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/express-offer", params: { orderId: "ord_3ff0128e105a" } });
+    expect(screen.queryByTestId("express-card-accept")).toBeNull();
+    expect(screen.queryByTestId("express-card-earn")).toBeNull();
+    await view.unmount();
+  });
+
+  it("tells Staff only the Owner can set prices", async () => {
+    signIn(staff);
+    (listJobs as jest.Mock).mockResolvedValue([asking()]);
+    const view = await render(<HomeScreen />);
+    expect(await screen.findByText("A client asked your shop. Only the shop owner can set prices.")).toBeTruthy();
+    expect(screen.queryByTestId("express-card-set-prices")).toBeNull();
+    expect(screen.queryByTestId("express-card-accept")).toBeNull();
+    await view.unmount();
+  });
+
+  it("invites the Owner to set Documents prices while GRIDGO says there are none", async () => {
+    signIn(owner);
+    (getExpressSettings as jest.Mock).mockResolvedValueOnce({ expressEnabled: true, askPrice: { noPricesYet: true, products: [] } });
+    const view = await render(<HomeScreen />);
+    expect(await screen.findByTestId("ask-price-banner")).toBeTruthy();
+    expect(screen.getByText("Set your Documents prices")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Set prices"));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
+    await view.unmount();
+  });
+
+  it("stays inert while GRIDGO's Ask price switch is off", async () => {
+    signIn(owner);
+    (getSettings as jest.Mock).mockResolvedValueOnce({ expressAskPriceVisible: false });
+    (getExpressSettings as jest.Mock).mockResolvedValueOnce({ expressEnabled: true, askPrice: { noPricesYet: true, products: [] } });
+    const view = await render(<HomeScreen />);
+    await waitFor(() => expect(getExpressSettings).toHaveBeenCalled());
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    expect(screen.queryByTestId("ask-price-banner")).toBeNull();
+    expect(screen.queryByText("Set your Documents prices")).toBeNull();
+    await view.unmount();
+  });
+
+  it("does not read or show the banner for Staff", async () => {
+    signIn(staff);
+    const view = await render(<HomeScreen />);
+    await waitFor(() => expect(listJobs).toHaveBeenCalled());
+    expect(getExpressSettings).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("ask-price-banner")).toBeNull();
+    await view.unmount();
+  });
+
+  const sent = (offer: unknown) =>
+    express({
+      supplierPriceMinor: 0,
+      shopAcceptance: { status: "discussing" },
+      expressOrder: { status: "sending", askPrice: true, printSettings: [print], events: [], priceDiscussion: { status: "price_sent", offer } },
+    });
+
+  it("after prices are sent, the card shows what the shop priced and that the client has not paid yet", async () => {
+    signIn(owner);
+    (listJobs as jest.Mock).mockResolvedValue([
+      sent({ id: "pof_1", source: "ask_price", oldPrice: null, newPrice: { printingMinor: 3600 }, sentAt: "2026-12-05T10:00:00Z" }),
+    ]);
+    const view = await render(<HomeScreen />);
+    expect(await screen.findByTestId("express-card-earn")).toHaveTextContent("You earn₱36.00");
+    expect(within(screen.getByTestId("express-offer-card")).queryByText("₱0.00")).toBeNull();
+    expect(screen.getByTestId("express-card-meta")).toHaveTextContent(/Client pays after agreeing your price/);
+    expect(screen.queryByText(/Paid in app/)).toBeNull();
+    await view.unmount();
+  });
+
+  it("never shows a zero earning when there is no price yet", async () => {
+    signIn(owner);
+    (listJobs as jest.Mock).mockResolvedValue([sent(null)]);
+    const view = await render(<HomeScreen />);
+    expect(await screen.findByTestId("express-card-discussing")).toBeTruthy();
+    expect(screen.queryByTestId("express-card-earn")).toBeNull();
+    await view.unmount();
+  });
+
+  it("with Not ready up, setting prices is the card's first step, not a second card", async () => {
+    signIn(owner);
+    (getExpressSettings as jest.Mock).mockResolvedValueOnce({ expressEnabled: true, askPrice: { noPricesYet: true, products: [] } });
+    (getSupplierReadiness as jest.Mock).mockResolvedValueOnce({
+      readyForApproval: true,
+      missing: [],
+      operational: {
+        ready: false,
+        missing: [{ code: "no_matchable_listing", message: "No listing is eligible for matching. Complete the steps listed for your listings, or add a listing.", action: "edit_listings" }],
+        listings: [],
+      },
+    });
+    const view = await render(<HomeScreen />);
+    const notReady = await screen.findByLabelText("Not ready for new work");
+    expect(within(notReady).getByTestId("ask-price-banner")).toBeTruthy();
+    expect(screen.getAllByTestId("ask-price-banner")).toHaveLength(1);
+    expect(screen.getAllByText("Set your Documents prices")).toHaveLength(1);
+    expect(screen.queryByText(/students/i)).toBeNull();
+    await view.unmount();
+  });
+
+  it("keeps the first-run tour off an offer's minute", async () => {
+    signIn(owner);
+    useTour.setState({ hydrated: true });
+    const arrive = jest.spyOn(useTour.getState(), "arrive");
+    (listJobs as jest.Mock).mockResolvedValue([asking()]);
+    const view = await render(<HomeScreen />);
+    await screen.findByTestId("express-card-set-prices");
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(arrive).not.toHaveBeenCalledWith(expect.anything(), "home");
+    await view.unmount();
+    // Control: with no offer on the floor, the tour comes up as before.
+    (listJobs as jest.Mock).mockResolvedValue([]);
+    const quiet = await render(<HomeScreen />);
+    await waitFor(() => expect(arrive).toHaveBeenCalledWith("u1", "home"));
+    await quiet.unmount();
+    arrive.mockRestore();
+  });
 });

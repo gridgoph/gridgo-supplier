@@ -29,7 +29,8 @@ export type ExpressPrint = {
   totalPages: number | null;
   copies: number;
   paper: string;
-  colour: "bw" | "colour" | null;
+  colour: "bw" | "colour" | "as_prepared" | null;
+  autoOrientation?: boolean;
   sides: "one" | "two" | null;
   layout: string | null;
   paperStock: string | null;
@@ -98,17 +99,20 @@ function readPrint(raw: unknown): ExpressPrint | null {
   if (!row) return null;
   const pages = obj(row.pages);
   const colour = row.colour === "bw" || row.colour === "colour" ? row.colour : null;
+  const prepared = row.outputAlreadyApplied === true;
+  const production = prepared ? obj(row.productionPrint) : null;
   const sides = row.sides === "one" || row.sides === "two" ? row.sides : null;
   return {
     fileId: str(row.fileId),
     pages: count(pages?.printed),
-    range: str(pages?.range),
-    totalPages: count(pages?.total),
+    range: prepared ? str(production?.pageRange) : str(pages?.range),
+    totalPages: count(prepared ? pages?.printed : pages?.total),
     copies: count(row.copies) ?? 1,
     paper: str(row.paper) ?? "",
-    colour,
+    colour: prepared ? "as_prepared" : colour,
+    ...(prepared ? { autoOrientation: (production?.orientation ?? "auto") === "auto" } : {}),
     sides,
-    layout: str(row.layout),
+    layout: prepared ? str(production?.layout) ?? "actual_size_centered" : str(row.layout),
     paperStock: str(row.paperStock),
     note: typeof row.note === "string" ? row.note.trim() : "",
     fullColourPages: count(obj(obj(row.pagePricing ?? row.pageMix)?.counts)?.full),
@@ -212,22 +216,29 @@ const LAYOUT: Record<string, string> = {
   actual_size_original_position: "Actual size, top-left",
 };
 
+export function printColourLabel(colour: ExpressPrint["colour"]): string | null {
+  if (colour === "as_prepared") return "Colours as prepared";
+  return colour === "bw" ? "B&W" : colour === "colour" ? "Colour" : null;
+}
+
 /** The chips under a file, in the order a printer sets them up. */
 export function printChips(print: ExpressPrint): string[] {
   return [
     print.pages != null ? (print.pages === 1 ? "1 page" : `${print.pages} pages`) : null,
     `× ${print.copies}`,
     PAPER[print.paper] ?? (print.paper || null),
-    print.colour === "bw" ? "B&W" : print.colour === "colour" ? "Colour" : null,
+    printColourLabel(print.colour),
     print.sides === "two" ? "2-sided" : print.sides === "one" ? "1-sided" : null,
     print.layout ? (LAYOUT[print.layout] ?? null) : null,
+    print.autoOrientation ? "Auto orientation" : null,
   ].filter((chip): chip is string => Boolean(chip));
 }
 
 /** "Pages 1-3, 5 of 8" when only part of the file prints. */
 export function rangeLine(print: ExpressPrint): string | null {
-  if (!print.range) return null;
-  return print.totalPages ? `Pages ${print.range} of ${print.totalPages}` : `Pages ${print.range}`;
+  if (!print.range) return print.colour === "as_prepared" ? "All output pages" : null;
+  const word = /^\d+$/.test(print.range.trim()) ? "Page" : "Pages";
+  return print.totalPages ? `${word} ${print.range} of ${print.totalPages}` : `${word} ${print.range}`;
 }
 
 /**
@@ -420,4 +431,67 @@ export function wrongPinLine(attemptsLeft: number | null): string {
   if (attemptsLeft == null) return `${base} Check it with the client.`;
   if (attemptsLeft === 1) return `${base} 1 try left.`;
   return `${base} ${attemptsLeft} tries left.`;
+}
+
+type ReplacementOrder = Partial<Pick<Order, "orderType" | "expressOrder">>;
+
+export function fileReplacement(order: ReplacementOrder) {
+  const row = isExpressDocumentOrder(order) && obj(obj(order.expressOrder)?.fileReplacement);
+  if (!row) return null;
+  const pending = obj(row.pending);
+  const latest = obj(row.latest);
+  // gridgo-api#559: while the client tops up, work waits. Absent on an older GRIDGO.
+  const hold = obj(row.workHold);
+  const workHold = hold ? { deadlineAt: str(hold.deadlineAt) } : null;
+  const refundRequired = latest?.refundRequired === true;
+  return {
+    locked: row.locked === true,
+    /** A same-shop unpaid resend: its own history is empty, but the client did replace the file. */
+    resend: obj(order.expressOrder)?.fileReplacementResend === true,
+    workHold,
+    answer: str(latest?.shopAnswer),
+    refundRequired,
+    pending: pending && str(pending.id) ? {
+      id: String(pending.id),
+      answerBy: str(pending.answerBy),
+      oldCount: count(pending.oldUnitCount),
+      newCount: count(pending.newUnitCount),
+      unit: str(obj(pending.product)?.unit),
+      print: readPrint(pending.printSettings),
+    } : null,
+    /** No printing, no ready, no production file: a review, a refusal or a top-up hold. */
+    stopsWork: Boolean((pending && str(pending.id)) || refundRequired || workHold),
+  };
+}
+
+/** The chip a job wears while a replacement stops its work: icon, label and tone, never colour alone. */
+export function replacementStatus(replacement: ReturnType<typeof fileReplacement>) {
+  if (!replacement?.stopsWork) return null;
+  if (replacement.refundRequired) return { tone: "error", icon: "ban", label: "Do not print" } as const;
+  if (replacement.pending) return { tone: "warning", icon: "square-pen", label: "Review new file" } as const;
+  return { tone: "warning", icon: "circle-pause", label: "Waiting for client" } as const;
+}
+
+/** A re-sent unpaid offer leaves the client with Disagree choices or the shop map. */
+export function unpaidReplacementOutcome(order: ReplacementOrder & { state?: string }) {
+  if (order.state !== "supplier_assigned" || !isExpressDocumentOrder(order) || obj(order.expressOrder)?.fileReplacementResend !== true) return null;
+  return "The client can choose another printer or cancel. They haven't paid for this offer.";
+}
+
+export type ExpressArtworkRead = { fileId: string; previewPath: string; downloadPath: string };
+
+/** Only send shop credentials to the two routes for this order and this file. */
+export function expressArtworkReads(order: Pick<Order, "id"> & ReplacementOrder): ExpressArtworkRead[] {
+  const reads = isExpressDocumentOrder(order) && obj(order.expressOrder)?.artworkReads;
+  if (!Array.isArray(reads)) return [];
+  return reads.flatMap((entry: unknown) => {
+    const raw = obj(entry);
+    const fileId = str(raw?.fileId);
+    if (!fileId) return [];
+    const base = `/orders/${encodeURIComponent(order.id)}/express/artwork/${encodeURIComponent(fileId)}`;
+    const previewPath = base + "/preview";
+    const downloadPath = base + "/download";
+    return raw?.previewPath === previewPath && raw.downloadPath === downloadPath
+      ? [{ fileId, previewPath, downloadPath }] : [];
+  });
 }

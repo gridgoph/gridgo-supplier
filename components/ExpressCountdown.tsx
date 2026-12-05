@@ -6,10 +6,11 @@ import { StatusChip } from "@/components/StatusChip";
 import { useNow } from "@/hooks/useNow";
 import { useThemeColors } from "@/hooks/useTheme";
 import type { Order } from "@/lib/api";
+import { unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
 
 type Props = {
-  order: Pick<Order, "state" | "shopAcceptance" | "shopRecovery">;
+  order: Pick<Order, "state" | "shopAcceptance" | "shopRecovery" | "expressOrder" | "orderType">;
   /** Called once when the five minutes run out on this screen. */
   onExpire?: () => void;
 };
@@ -26,6 +27,7 @@ export function ExpressCountdown({ order, onExpire }: Props) {
   const colors = useThemeColors();
   const now = useNow(acceptWindowTickMs(acceptWindow(order)));
   const window = acceptWindow(order, now);
+  const unpaidOutcome = unpaidReplacementOutcome(order);
 
   const fired = useRef(false);
   useEffect(() => {
@@ -43,7 +45,7 @@ export function ExpressCountdown({ order, onExpire }: Props) {
         <View className="flex-row">
           <StatusChip tone="neutral" label="Time's up" icon="circle-x" />
         </View>
-        <Text className="text-body-lg font-medium text-text-primary">Sent to the next shop</Text>
+        <Text className="text-body-lg font-medium text-text-primary">{unpaidOutcome ?? "Sent to the next shop"}</Text>
       </View>
     );
   }
@@ -59,7 +61,7 @@ export function ExpressCountdown({ order, onExpire }: Props) {
       testID="express-countdown"
       accessible
       accessibilityRole="timer"
-      accessibilityLabel={`${formatCountdown(remainingMs)} left to accept. At zero it goes to the next shop.`}
+      accessibilityLabel={`${formatCountdown(remainingMs)} left to accept. ${unpaidOutcome ?? "At zero it goes to the next shop."}`}
     >
       <View className="flex-row items-end justify-between gap-3">
         <Text
@@ -72,7 +74,7 @@ export function ExpressCountdown({ order, onExpire }: Props) {
         <View className="flex-row items-center gap-1.5 pb-1">
           <ArrowRightLeft size={14} color={colors.textMuted} strokeWidth={2} />
           <Text className="text-caption text-text-muted">
-            {closing ? "Last minute" : "Next shop at 0:00"}
+            {closing ? "Last minute" : unpaidOutcome ? "Time to answer" : "Next shop at 0:00"}
           </Text>
         </View>
       </View>

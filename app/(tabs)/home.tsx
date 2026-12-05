@@ -33,7 +33,7 @@ import * as api from "@/lib/api";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { clerkDisplayName } from "@/lib/clerk";
 import { buildTodo, greeting, homeHeadline, type Obligation } from "@/lib/homeBoard";
-import { quickAction, todoTitle } from "@/lib/todo";
+import { expressStage, quickAction, todoTitle } from "@/lib/todo";
 import { boardCountLine, boardPrompt, photoViewUrl, type Listing, type ServiceLine } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
 import { isTightBeforeAccepting } from "@/lib/scheduling";
@@ -51,6 +51,9 @@ import { missingPapers, todoVerifyNotice } from "@/lib/shopVerification";
 import { useVerifyOffer } from "@/store/verifyOffer";
 import { HomeSwitchCard } from "@/components/home/HomeSwitchCard";
 import { MoreOrdersCard } from "@/components/home/MoreOrdersCard";
+import { AskPriceBanner } from "@/components/home/AskPriceBanner";
+import { useNoPricesYet } from "@/hooks/useNoPricesYet";
+import { documentsSetupHref } from "@/lib/askPrice";
 import { expressDocumentsStanding, onlyExpressDocuments } from "@/lib/productNudge";
 import {
   EXPRESS_LAYOUT_FIX,
@@ -281,7 +284,11 @@ export default function HomeScreen() {
     (`lib/tour.ts`). A shop still with Operations has none by definition. Its
     Home step lights the Jobs tab, so the floor only has to have arrived.
   */
-  useTourScreen("home", waitingOnOps || !firstLoad);
+  // A new Express offer has a minute on it: nothing may cover it, the tour included.
+  const offerPending = todo.express.some((job) => expressStage(job) === "offer");
+  useTourScreen("home", (waitingOnOps || !firstLoad) && !offerPending);
+  // No live Documents price yet (gridgo-api#530): the Owner is invited to set them.
+  const askPriceBanner = useNoPricesYet(isShopOwner(user) && !waitingOnOps);
   // Not over a half-finished sign-up: its card is the one thing to do first.
   const guided = useGuidedSignup((st) => st.signup);
   const shopRead = useGuidedSignup((st) => st.shopRead);
@@ -293,7 +300,8 @@ export default function HomeScreen() {
   // The onboarding line left after the shop opened goes back to its step;
   // an older shop gets one missing item at a time (report 2EBCAAF0).
   useSetupResume(canRunShop(user));
-  useSetupNudgeCheck(readiness, user?.id ?? null, isShopOwner(user) && !setupPending);
+  // Not over an offer, and not while Home already says to set Documents prices: one message at a time.
+  useSetupNudgeCheck(readiness, user?.id ?? null, isShopOwner(user) && !setupPending && !offerPending && !askPriceBanner);
   useTourAutoStart(!setupPending && (waitingOnOps || (loaded && !error && jobs.length === 0)));
 
   const board = boardOpen ? boardPrompt(listings, services, !waitingOnOps) : null;
@@ -315,6 +323,10 @@ export default function HomeScreen() {
       ? expressDocumentsStanding(listings, services, !waitingOnOps, readiness)
       : null;
   const nudgeTakesYellow = !todo.express.length && !first && !notReady;
+  // Only a listing whose editor has the Express switch; any other Documents listing goes through the add flow.
+  const documentsSetup = documentsSetupHref(listings);
+  // With Not ready up, setting prices is its first step: one card, not two that disagree.
+  const askInNotReady = askPriceBanner && notReady;
 
   function openJob(orderId: string) {
     router.push({ pathname: "/job/[id]", params: { id: orderId } });
@@ -498,6 +510,10 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
+        {askPriceBanner && !askInNotReady ? (
+          <AskPriceBanner takesYellow={nudgeTakesYellow} href={documentsSetup} />
+        ) : null}
+
         {expressRepair && expressNotice ? (
           <View className="gg-card mb-4 gap-2">
             <Text className="text-body-lg font-medium text-text-primary">{expressRepair.name}</Text>
@@ -579,7 +595,12 @@ export default function HomeScreen() {
                   readiness={readiness}
                   listingNames={listingNames}
                   listingCount={boardTotal}
-                  takesYellow={!first}
+                  takesYellow={!first && !askInNotReady}
+                  lead={
+                    askInNotReady ? (
+                      <AskPriceBanner embedded takesYellow={!first} href={documentsSetup} />
+                    ) : undefined
+                  }
                 />
               </View>
             ) : null}

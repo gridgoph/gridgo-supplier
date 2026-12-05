@@ -54,8 +54,11 @@ export type PriceOffer = {
   sentAt: string | null;
   reason: PriceReason | null;
   note: string | null;
-  oldPrice: PriceSide;
+  /** Null only on an Ask price card (`source: "ask_price"`): the shop had no price before. */
+  oldPrice: PriceSide | null;
   newPrice: PriceSide;
+  /** "ask_price" when the card came from the shop's Ask price form (`lib/askPrice.ts`). */
+  source?: "ask_price" | null;
 };
 
 export type PriceDiscussion = {
@@ -144,10 +147,12 @@ export function parsePriceOffer(raw: unknown): PriceOffer | null {
   const id = str(row?.id);
   const oldPrice = readSide(row?.oldPrice);
   const newPrice = readSide(row?.newPrice);
-  if (!row || !id || !oldPrice || !newPrice) return null;
+  const source = row?.source === "ask_price" ? "ask_price" : null;
+  // An Ask price card has no earlier price to compare; every other card must have one.
+  if (!row || !id || !newPrice || (!oldPrice && !(source && row.oldPrice == null))) return null;
   const reason = PRICE_REASONS.find((item) => item.value === row.reason)?.value ?? null;
   const note = typeof row.note === "string" && row.note.trim() ? row.note.trim() : null;
-  return { id, sentAt: str(row.sentAt), reason, note, oldPrice, newPrice };
+  return { id, sentAt: str(row.sentAt), reason, note, oldPrice, newPrice, source };
 }
 
 /** The discussion as GRIDGO sends it; null for none, or one this app cannot read. */

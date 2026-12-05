@@ -1,7 +1,8 @@
 import type { MilestoneCode, Order, PayoutPlanVersion } from "@/lib/api";
 import type { StatusIconName, StatusTone } from "@/components/StatusChip";
 import { acceptWindow } from "@/lib/acceptWindow";
-import { awaitsCounterCode, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
+import { isAwaitingPrices } from "@/lib/askPrice";
+import { awaitsCounterCode, fileReplacement, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
 import { CURRENT_PAYOUT_PLAN, milestoneDefinition, nextShopProof } from "@/lib/milestones";
 import { counterCheck, presentCheckCodes } from "@/lib/pickupCheck";
 import { needsPackingPhoto } from "@/lib/packingPhoto";
@@ -218,7 +219,8 @@ function presentRiderPacksStatus(
  * step with `refund_fulfillment_stopped`, and a settlement closes the job.
  */
 export function actionsForJob(order: JobActionOrder, now: Date = new Date()): SupplierAction[] {
-  if (refundStanding(order) !== "none") return [];
+  const replacement = fileReplacement(order);
+  if (replacement?.stopsWork || refundStanding(order) !== "none") return [];
   // A job the shop let go, or one a declined deadline request stopped, is held
   // by GRIDGO while the client chooses; it refuses every step.
   if (shopRelease(order)) return [];
@@ -247,13 +249,15 @@ export function actionsForJob(order: JobActionOrder, now: Date = new Date()): Su
   switch (state) {
     case "supplier_assigned":
       if (isExpressDocumentOrder(order)) {
+        // Ask price (gridgo-api#530): no listed price, so the minute is for naming one.
+        const asking = isAwaitingPrices(order);
         return [
           {
             kind: "accept",
-            label: "Accept",
+            label: asking ? "Set your prices" : "Accept",
             targetState: "payment_authorized",
             primary: true,
-            consequence: "At 0:00 it goes to the next shop.",
+            consequence: asking ? "At 0:00 the client chooses another shop." : "At 0:00 it goes to the next shop.",
             resultLabel: "Accepted",
           },
           {

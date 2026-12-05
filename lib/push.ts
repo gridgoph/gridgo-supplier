@@ -55,6 +55,7 @@ import { CHAT_LIST_ROUTE, isChatThreadId } from "@/lib/chatThreads";
 import { EXPRESS_OFFER_TYPE, expressAlertPath } from "@/lib/expressAlert";
 import { PERFORMANCE_ALERT, PERFORMANCE_ROUTE } from "@/lib/performance";
 import { isPriceDiscussionNotice } from "@/lib/priceDiscussion";
+import { ASK_PRICE_MISSED_TYPE } from "@/lib/askPrice";
 import { SHOP_HOURS_NOTICE, SHOP_HOURS_ROUTE } from "@/lib/shopHours";
 import { PLAY_OPTIN_PUSH_TYPE, PLAY_OPTIN_ROUTE } from "@/lib/playOptIn";
 
@@ -293,6 +294,8 @@ export function pushTargetRoute(data: PushData, threadId: string | null = null):
   if (data.type === PERFORMANCE_ALERT) return data.orderId ? `${PERFORMANCE_ROUTE}?orderId=${encodeURIComponent(data.orderId)}` : PERFORMANCE_ROUTE;
   // Someone joined by link or QR: the Team screen, where the owner approves them.
   if (data.type === "shop_invite_claimed") return "/team";
+  // A missed Ask price job (gridgo-api#530) is another shop's now: Jobs, where the banner asks for prices.
+  if (data.type === ASK_PRICE_MISSED_TYPE) return "/(tabs)/home";
   if (!data.orderId) return "/alerts";
   // A message from the rider collecting the job opens the conversation itself;
   // its back control leads to the job (`app/job/[id]/messages.tsx`).

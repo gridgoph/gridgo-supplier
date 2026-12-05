@@ -9,17 +9,23 @@ import { CountdownPill, EXPIRED_RETRY_MS, MAX_RETRIES as EXPIRED_RETRY_LIMIT } f
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { Pressable } from "@/components/Pressable";
 import { SkeletonBlock } from "@/components/Skeleton";
+import { RESEND_TITLE, ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
+import { AskPriceOffer } from "@/components/express/AskPriceOffer";
 import { useChatAgreement } from "@/hooks/useChatAgreement";
 import { useJob } from "@/hooks/useJob";
+import { useReplacementResult, recordReplacementResult } from "@/hooks/useReplacementResult";
+import { ReplacementResultScreen } from "@/components/express/ReplacementResultScreen";
 import { useLastExpressJob } from "@/hooks/useLastExpressJob";
 import { useServerNow } from "@/hooks/useNow";
 import { serverClockKnown } from "@/lib/serverClock";
 import { usePriceDiscussion } from "@/hooks/usePriceDiscussion";
 import { useThemeColors } from "@/hooks/useTheme";
 import { useUploadedNames } from "@/hooks/useUploadedNames";
+import { liveGeneration } from "@/lib/live";
 import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
+import { isAwaitingPrices } from "@/lib/askPrice";
 import { apiErrorCode, expressExtrasError, humanizeApiError, offlineMessage, priceDiscussionError } from "@/lib/apiErrors";
 import {
   ALERT_DECLINE_REASON,
@@ -29,7 +35,7 @@ import {
   handoffLine,
 } from "@/lib/expressAlert";
 import { EXTRAS_NOTE, acceptTotalMinor, canEditExtras, extraCountLine, nextExtras, shopExtrasOf } from "@/lib/expressExtras";
-import { expressView, isAcceptFirstExpress } from "@/lib/expressOrder";
+import { expressView, isAcceptFirstExpress, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { formatPhp, formatPhpShort } from "@/lib/money";
 import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
 import {
@@ -78,12 +84,14 @@ export default function ExpressOfferScreen() {
   const params = useLocalSearchParams<{ orderId?: string }>();
   const orderId = typeof params.orderId === "string" ? params.orderId : "";
   const insets = useSafeAreaInsets();
-  const { job: live, loading, error, reload, refresh } = useJob(orderId || undefined);
+  const { job: live, revoked, loading, error, reload, refresh } = useJob(orderId || undefined);
   // An offer that timed out or was declined leaves this shop at once; keep it for the outcome.
   const job = useLastExpressJob(live);
+  const replacementResult = useReplacementResult(orderId, live, revoked);
   const user = useSession((s) => s.user);
   const staff = isShopStaff(user);
   const view = job ? expressView(job) : null;
+  const unpaidOutcome = job ? unpaidReplacementOutcome(job) : null;
   const fileIds = useMemo(
     () => (view?.prints ?? []).map((print) => print.fileId).filter((id): id is string => Boolean(id)),
     [view],
@@ -306,18 +314,23 @@ export default function ExpressOfferScreen() {
 
   async function decline() {
     if (!job || busy) return;
+    const generation = liveGeneration();
     setBusy("decline");
     setActionError(null);
     const before = (job.expressOrder as { currentSupplierId?: string | null } | null | undefined)?.currentSupplierId ?? null;
     try {
       const expressOrder = (await api.declineExpress(job.id, ALERT_DECLINE_REASON))?.expressOrder;
+      if (unpaidOutcome) {
+        recordReplacementResult(job.id, { title: "Offer refused", body: unpaidOutcome }, generation);
+        return;
+      }
       // Said only when GRIDGO's answer shows the job with another shop.
       const after = expressOrder?.currentSupplierId ?? null;
       const movedOn = Boolean(after && before && after !== before && !expressOrder?.repickRequired);
       useToasts.getState().show({
         id: `express-declined-${job.id}`,
         title: "Declined",
-        body: movedOn ? "It went to the next shop." : "",
+        body: movedOn ? "It went to the next shop." : unpaidOutcome ?? "",
       });
       leave();
     } catch (e) {
@@ -329,6 +342,17 @@ export default function ExpressOfferScreen() {
     } finally {
       setBusy(null);
     }
+  }
+
+  // Ask price (gridgo-api#530): a shop with no live rate names its prices
+  // instead of accepting. Once the form is up it stays, through its own outcome.
+  const askOpen = isAwaitingPrices(live);
+  const [askLatched, setAskLatched] = useState(false);
+  if (askOpen && !askLatched) setAskLatched(true);
+
+  if (replacementResult) return <ReplacementResultScreen {...replacementResult} />;
+  if (job && (askOpen || askLatched)) {
+    return <AskPriceOffer job={job} live={live} liveLoading={loading} reload={reload} refresh={refresh} rows={rows} staff={staff} onLeave={leave} />;
   }
 
   const running =
@@ -353,7 +377,7 @@ export default function ExpressOfferScreen() {
           <ArrowLeft size={24} color={colors.textPrimary} strokeWidth={2} aria-hidden />
         </Pressable>
         <Text className="min-w-0 flex-1 text-h3 font-bold text-text-primary" accessibilityRole="header" numberOfLines={1}>
-          New Express order
+          {live && unpaidReplacementOutcome(live) ? RESEND_TITLE : "New Express order"}
         </Text>
       </View>
 
@@ -374,7 +398,7 @@ export default function ExpressOfferScreen() {
                 {clockKnown ? formatCountdown(remainingMs) : "Checking…"}
               </Text>
             </View>
-            {job && goesToNextShop(job) ? (
+            {job && !unpaidOutcome && goesToNextShop(job) ? (
               <Text className="text-body text-accent-on" style={{ opacity: 0.8 }} testID="express-alert-next-shop">
                 Next shop at 0:00
               </Text>
@@ -421,6 +445,7 @@ export default function ExpressOfferScreen() {
 
             <View className="gap-2 rounded-card bg-surface p-4" testID="express-alert-job">
               <Text className="text-overline text-text-secondary">TO PRINT</Text>
+              {live ? <ResentOfferArtwork order={live} /> : null}
               {rows.length ? (
                 rows.map((row) => (
                   <View key={row.key} className="flex-row items-center gap-3">
@@ -587,6 +612,8 @@ export default function ExpressOfferScreen() {
             </Text>
             {outcome === "priced" ? (
               result?.line ? <Text className="text-body text-text-secondary">{result.line}</Text> : null
+            ) : (outcome === "timed_out" || outcome === "declined") && unpaidOutcome ? (
+              <Text className="text-body text-text-secondary">{unpaidOutcome}</Text>
             ) : (outcome === "timed_out" || outcome === "declined") && job && !goesToNextShop(job) ? null : (
               <Text className="text-body text-text-secondary">
                 {outcome === "accepted" && !acceptFirst ? "It's on To do." : OUTCOME_LINE[outcome]}

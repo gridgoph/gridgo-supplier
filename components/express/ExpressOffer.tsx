@@ -1,6 +1,7 @@
 import { Text, View } from "react-native";
 import { Banknote, Layers } from "lucide-react-native";
 
+import { ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { ExpressCountdown } from "@/components/ExpressCountdown";
 import { ExpressPrintList } from "@/components/ExpressPrintList";
 import { useThemeColors } from "@/hooks/useTheme";
@@ -47,6 +48,7 @@ export function ExpressOffer({ order, view, hideEarnings = false, onExpire }: Pr
           </Text>
         </View>
       </View>
+      <ResentOfferArtwork order={order} />
       <ExpressPrintList view={view} />
     </View>
   );

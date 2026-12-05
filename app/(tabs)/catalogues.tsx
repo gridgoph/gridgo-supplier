@@ -436,6 +436,11 @@ export default function BoardScreen() {
   );
 }
 
+function openListing(listing: Listing) {
+  if (expressLayoutNotice(listing)) router.push(expressSettingsHref(listing.id));
+  else router.push(productHref(listing));
+}
+
 /** The shop's own order: a wall of samples, or a stack of quotes. */
 function Wall({
   listings,
@@ -468,7 +473,7 @@ function Wall({
             shopApproved={shopApproved}
             readiness={listingReadinessFor(readiness, listing.id)}
             hunt={hunt}
-            onPress={() => router.push(expressLayoutNotice(listing) ? expressSettingsHref(listing.id) : productHref(listing))}
+            onPress={() => openListing(listing)}
             onRemove={onRemove ? () => onRemove(listing) : undefined}
           />
         ))}
@@ -487,7 +492,7 @@ function Wall({
             shopApproved={shopApproved}
             readiness={listingReadinessFor(readiness, listing.id)}
             hunt={hunt}
-            onPress={() => router.push(expressLayoutNotice(listing) ? expressSettingsHref(listing.id) : productHref(listing))}
+            onPress={() => openListing(listing)}
             onRemove={onRemove ? () => onRemove(listing) : undefined}
           />
         </View>

@@ -251,6 +251,7 @@ const MESSAGES: Record<string, string> = {
     "A refund settlement replaced the rest of this job's payout. Operations sends the agreed settlement instead.",
 
   // Express (gridgo-api docs/EXPRESS_API.md). Expiry has its own words on the Express screens.
+  express_file_replacement_pending: "Do not print yet. Open the job to check the file replacement.",
   express_acceptance_not_pending: "This Express order is no longer waiting for your answer. Refresh to see where it is.",
   artwork_file_check_required: "GRIDGO is still checking the client's files. Try again in a moment.",
   payment_required: "GRIDGO is still confirming the client's payment. Try again in a moment.",
@@ -865,6 +866,60 @@ export function priceDiscussionError(error: unknown, action: "start" | "send"): 
       return action === "start"
         ? "Could not start the price chat. Check your connection and try again."
         : "Could not send the price. Check your connection and try again.";
+  }
+}
+
+/**
+ * Why an Ask price action did not go through (`lib/askPrice.ts`). `closed`
+ * is true when the minute is over and GRIDGO has moved the client on, so the
+ * screen says so instead of offering the form again.
+ */
+export function askPriceError(
+  error: unknown,
+  action: "load" | "save" | "not_now",
+): { message: string; closed: boolean; expired?: boolean } {
+  switch (apiErrorCode(error)) {
+    case "shop_acceptance_expired":
+      return { message: "Time's up. The client will choose another shop.", closed: true, expired: true };
+    case "express_ask_price_closed":
+      // GRIDGO says closed without saying why: not necessarily the clock.
+      return { message: "This request is closed. The client will choose another shop.", closed: true };
+    case "express_delivery_minimum_not_met":
+      return { message: "This total is below the delivery minimum. Raise your prices, then send again.", closed: false };
+    case "express_price_unpayable":
+      return { message: "The client can't pay a total this high. Lower your prices, then send again.", closed: false };
+    case "shop_owner_required":
+      return { message: "Only the shop owner can set prices.", closed: true };
+    case "order_not_found":
+    case "forbidden":
+      return { message: "This job is not open to your shop any more.", closed: true };
+    case "invalid_express_ask_prices":
+    case "invalid_money":
+      return { message: "Enter every price in whole pesos, above ₱0.", closed: false };
+    case "special_instructions_acknowledgement_required":
+      return { message: "Read the client's notes on the job first.", closed: false };
+    case "artwork_file_check_required":
+      return { message: "GRIDGO is still checking the client's file. Try again in a moment.", closed: false };
+    case "express_listing_unavailable":
+      return { message: "Your Express listing for this product is turned off. Turn it on in Products, then try again.", closed: false };
+    case "express_shop_unavailable":
+      return { message: "Your shop can't take this job right now. Check that your shop is open.", closed: false };
+    default:
+      if (error instanceof ApiError) {
+        return {
+          message: action === "load" ? humanizeApiError(error, "GRIDGO could not open the prices.") : "GRIDGO could not take these prices. Check them and try again.",
+          closed: false,
+        };
+      }
+      return {
+        message:
+          action === "load"
+            ? offlineMessage("open the prices")
+            : action === "save"
+              ? offlineMessage("send your prices")
+              : offlineMessage("answer this job"),
+        closed: false,
+      };
   }
 }
 
