@@ -10,6 +10,7 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { Pressable } from "@/components/Pressable";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
+import { AskPriceOffer } from "@/components/express/AskPriceOffer";
 import { useChatAgreement } from "@/hooks/useChatAgreement";
 import { useJob } from "@/hooks/useJob";
 import { useLastExpressJob } from "@/hooks/useLastExpressJob";
@@ -20,6 +21,7 @@ import { useThemeColors } from "@/hooks/useTheme";
 import { useUploadedNames } from "@/hooks/useUploadedNames";
 import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
+import { isAwaitingPrices } from "@/lib/askPrice";
 import { apiErrorCode, expressExtrasError, humanizeApiError, offlineMessage, priceDiscussionError } from "@/lib/apiErrors";
 import {
   ALERT_DECLINE_REASON,
@@ -329,6 +331,15 @@ export default function ExpressOfferScreen() {
     } finally {
       setBusy(null);
     }
+  }
+
+  // Ask price (gridgo-api#530): a shop with no live rate names its prices
+  // instead of accepting. Once the form is up it stays, through its own outcome.
+  const askOpen = isAwaitingPrices(live);
+  const [askLatched, setAskLatched] = useState(false);
+  if (askOpen && !askLatched) setAskLatched(true);
+  if (job && (askOpen || askLatched)) {
+    return <AskPriceOffer job={job} rows={rows} staff={staff} onLeave={leave} />;
   }
 
   const running =

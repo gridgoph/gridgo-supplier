@@ -51,6 +51,8 @@ import { missingPapers, todoVerifyNotice } from "@/lib/shopVerification";
 import { useVerifyOffer } from "@/store/verifyOffer";
 import { HomeSwitchCard } from "@/components/home/HomeSwitchCard";
 import { MoreOrdersCard } from "@/components/home/MoreOrdersCard";
+import { AskPriceBanner } from "@/components/home/AskPriceBanner";
+import { useNoPricesYet } from "@/hooks/useNoPricesYet";
 import { expressDocumentsStanding, onlyExpressDocuments } from "@/lib/productNudge";
 import {
   EXPRESS_LAYOUT_FIX,
@@ -315,6 +317,8 @@ export default function HomeScreen() {
       ? expressDocumentsStanding(listings, services, !waitingOnOps, readiness)
       : null;
   const nudgeTakesYellow = !todo.express.length && !first && !notReady;
+  // No live Documents price yet (gridgo-api#530): students can still ask, so the Owner is invited to set them.
+  const askPriceBanner = useNoPricesYet(isShopOwner(user) && !waitingOnOps);
 
   function openJob(orderId: string) {
     router.push({ pathname: "/job/[id]", params: { id: orderId } });
@@ -497,6 +501,8 @@ export default function HomeScreen() {
             <PushEnableCard spacing="above" quietAfterExplainer />
           </View>
         ) : null}
+
+        {askPriceBanner ? <AskPriceBanner takesYellow={nudgeTakesYellow} /> : null}
 
         {expressRepair && expressNotice ? (
           <View className="gg-card mb-4 gap-2">

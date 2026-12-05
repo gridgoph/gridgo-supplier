@@ -18,6 +18,8 @@ import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
 import { expressGroup, pinHandover } from "@/lib/expressOrder";
 import { isDiscussing, priceDiscussionOf } from "@/lib/priceDiscussion";
+import { isAwaitingPrices } from "@/lib/askPrice";
+import { expressAlertHref } from "@/lib/expressAlert";
 import { counterWorkLine, expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
 import { useHomePrinter } from "@/store/homePrinter";
 
@@ -61,6 +63,8 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   // Discuss price holds the minute (report 14BC3220): the card leads back to the chat, not to an Accept GRIDGO would refuse.
   const discussion = offer ? priceDiscussionOf(job) : null;
   const discussing = isDiscussing(discussion);
+  // Ask price (gridgo-api#530): no listed price yet, so the minute is for naming one, not for Accept.
+  const asking = offer && isAwaitingPrices(job);
 
   const details = () => router.push({ pathname: "/job/[id]", params: { id: job.id } });
 
@@ -140,7 +144,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
             </View>
           ) : null}
         </View>
-        {offer && !staff && price != null ? (
+        {offer && !staff && price != null && !asking ? (
           <View className="items-end" testID="express-card-earn">
             <Text className="text-caption text-text-muted">You earn</Text>
             <Text className="text-h2 text-text-primary">{api.formatPhp(price)}</Text>
@@ -162,6 +166,22 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
         <Text className="text-body text-text-secondary" testID="express-card-expired">
           Time&apos;s up. GRIDGO sent it to the next shop.
         </Text>
+      ) : asking ? (
+        <View className="gap-3" testID="express-card-ask-price">
+          <Text className="text-body text-text-secondary">
+            {staff
+              ? "A student asked your shop. Only the shop owner can set prices."
+              : "A student asked your shop. Set your prices to take this job."}
+          </Text>
+          {staff ? null : (
+            <PrimaryButton
+              label="Set your prices"
+              onPress={() => router.push(expressAlertHref(job.id))}
+              testID="express-card-set-prices"
+            />
+          )}
+          <TextLink label="Details" onPress={details} />
+        </View>
       ) : offer ? (
         <View className="gap-3">
           <PrimaryButton
