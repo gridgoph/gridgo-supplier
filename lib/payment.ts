@@ -25,20 +25,29 @@ export function paysInFull(
  * `not_submitted`, while the order stays `payment_authorized` throughout — so
  * the order state never says the money is in; only a confirmed installment does.
  *
- * - `confirmed`: GRIDGO has the money.
+ * - `confirmed`: GRIDGO has the money (`confirmed`, or `legacy_confirmed` on a
+ *   backfilled order). `not_required` describes a zero balance, never a first
+ *   payment, so on the initial installment it confirms nothing.
  * - `sent`: a receipt waits for Operations.
  * - `not_received`: an in-app payment that has not arrived (or was rejected).
  * - `cash_due`: cash the shop collects at pickup — only on the order's own
  *   `counter_cash` method, since a rider's cash-on-delivery order carries the
  *   same unpaid cash installment.
- * - `cash_to_rider`: any other cash not yet taken.
+ * - `cash_to_rider`: unpaid cash on an order whose own method is `cash`.
+ * - `cash`: unpaid cash with no order-level method to say who collects it.
  * - `null`: the payload says nothing usable (Staff reads carry no `payments`).
  *   Nothing is paid until it is known to be, so callers name the work or the
  *   method, never a payment.
  */
-export type ClientPaymentStanding = "confirmed" | "sent" | "not_received" | "cash_due" | "cash_to_rider";
+export type ClientPaymentStanding =
+  | "confirmed"
+  | "sent"
+  | "not_received"
+  | "cash_due"
+  | "cash_to_rider"
+  | "cash";
 
-const SETTLED = new Set(["confirmed", "legacy_confirmed", "not_required"]);
+const CONFIRMED = new Set(["confirmed", "legacy_confirmed"]);
 
 export function clientPaymentStanding(
   order: Partial<Pick<Order, "payments" | "paymentMethod">>,
@@ -46,17 +55,32 @@ export function clientPaymentStanding(
   const initial = order.payments?.initial ?? order.payments?.downpayment;
   const status = initial?.status;
   if (!status) return null;
-  if (SETTLED.has(status)) return "confirmed";
+  if (CONFIRMED.has(status)) return "confirmed";
   if (status === "pending_confirmation") return "sent";
-  const method = initial.method ?? order.paymentMethod ?? null;
+  // A zero balance's code on a first payment is unexpected data: say nothing.
+  if (status === "not_required") return null;
   if (order.paymentMethod === "counter_cash") return "cash_due";
-  if (method === "cash" || method === "counter_cash") return "cash_to_rider";
+  const method = initial.method ?? order.paymentMethod ?? null;
+  if (method === "cash" || method === "counter_cash") {
+    return order.paymentMethod === "cash" ? "cash_to_rider" : "cash";
+  }
   if (method === "qr_manual") return "not_received";
   return null;
 }
 
-/** The words for a payment still on its way, on the status chip and the payment line alike. */
-export const PAYMENT_SENT_LABEL = "Payment sent, awaiting confirmation";
-export const PAYMENT_NOT_RECEIVED_LABEL = "Payment not received yet";
-export const CASH_DUE_LABEL = "Cash to collect at pickup";
-export const CASH_TO_RIDER_LABEL = "Cash to the rider";
+/**
+ * The one set of words for a payment GRIDGO does not hold yet. The status chip
+ * and the payment line both read it, from the same standing, so the two on one
+ * card can never disagree.
+ */
+const UNCONFIRMED_LABEL: Record<Exclude<ClientPaymentStanding, "confirmed">, string> = {
+  sent: "Payment sent, awaiting confirmation",
+  not_received: "Payment not received yet",
+  cash_due: "Cash to collect at pickup",
+  cash_to_rider: "Cash to the rider",
+  cash: "Cash payment",
+};
+
+export function unconfirmedPaymentLabel(standing: ClientPaymentStanding | null): string | null {
+  return standing && standing !== "confirmed" ? UNCONFIRMED_LABEL[standing] : null;
+}

@@ -233,6 +233,18 @@ describe("payment on an accepted job", () => {
     expect(presentOrderState("payment_authorized").label).toBe("Ready to start");
   });
 
+  it("never reads an initial installment marked not_required as paid", () => {
+    const odd = job({
+      id: "o1",
+      state: "payment_authorized",
+      downpaymentPercent: 100,
+      payments: { initial: installment("not_required", 0) },
+    });
+    expect(presentJobStatus(odd).label).toBe("Ready to start");
+    const legacy = job({ ...odd, payments: { initial: installment("legacy_confirmed", 14650) } });
+    expect(presentJobStatus(legacy).label).toBe("Client paid in full");
+  });
+
   it("says cash to the rider, never pickup, on a cash-on-delivery order not yet paid", () => {
     const cod = job({
       id: "o1",

@@ -1,3 +1,4 @@
+import { presentJobStatus } from "@/lib/jobState";
 import type { Order } from "@/lib/api";
 import { buildTodo } from "@/lib/homeBoard";
 import {
@@ -87,7 +88,32 @@ describe("how the client paid", () => {
       payments: { initial: { method: "cash", status: "not_submitted" } },
       clientPayment: { methods: ["counter_cash"], settlement: "daily" },
     } as never);
-    expect(paymentLine(cash)).toBe("Cash at your counter");
+    expect(paymentLine(cash)).toBe("Cash to collect at pickup");
+  });
+
+  it("gives the chip and the payment line one cash decision, snapshot or not", () => {
+    const counter = { state: "payment_authorized", paymentMethod: "counter_cash", payments: { initial: { method: "cash", status: "not_submitted" } } };
+    const cases: [Order, string][] = [
+      // Counter cash with and without GRIDGO's method snapshot.
+      [express({ ...counter, clientPayment: { methods: ["counter_cash"], settlement: "daily" } } as never), "Cash to collect at pickup"],
+      [express({ ...counter, clientPayment: undefined } as never), "Cash to collect at pickup"],
+      // Rider cash on delivery.
+      [regular({ state: "payment_authorized", payments: { initial: { method: "cash", status: "not_submitted" } } } as never), "Cash to the rider"],
+      // Cash with no order-level method: one neutral label for both.
+      [regular({ state: "payment_authorized", paymentMethod: null, payments: { initial: { method: "cash", status: "not_submitted" } } } as never), "Cash payment"],
+    ];
+    for (const [order, label] of cases) {
+      expect(presentJobStatus(order).label).toBe(label);
+      expect(paymentLine(order)).toBe(label);
+    }
+    // A known voucher part stays on the line.
+    const mixed = express({ ...counter, clientPayment: { methods: ["counter_cash", "voucher"], settlement: "daily" } } as never);
+    expect(paymentLine(mixed)).toBe("Cash to collect at pickup + voucher");
+  });
+
+  it("never reads an initial installment marked not_required as paid", () => {
+    const odd = express({ payments: { initial: { method: "qr_manual", status: "not_required" } } } as never);
+    expect(paymentLine(odd)).toBe("In-app payment");
   });
 
   it("names the method without claiming payment when the payload carries no status", () => {

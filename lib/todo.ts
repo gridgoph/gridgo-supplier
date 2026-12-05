@@ -1,6 +1,6 @@
 import type { Order } from "@/lib/api";
 import { printColourLabel, awaitsCounterCode, expressView, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
-import { PAYMENT_NOT_RECEIVED_LABEL, PAYMENT_SENT_LABEL, clientPaymentStanding } from "@/lib/payment";
+import { clientPaymentStanding, unconfirmedPaymentLabel } from "@/lib/payment";
 import { clientPaymentLine, readClientPayment } from "@/lib/shopMoney";
 import { actionsForJob, primaryAction, type SupplierActionKind, type SupplierActionRoute } from "@/lib/jobState";
 
@@ -41,11 +41,14 @@ const PAYMENT_LINE: Record<PaymentKind, string> = {
 export function paymentLine(
   order: Pick<Order, "paymentMethod" | "payments"> & Partial<Pick<Order, "clientPayment">>,
 ): string | null {
-  // An in-app payment GRIDGO has not confirmed is not "Paid in app" yet. Cash
-  // not yet taken keeps its cash instruction below, which never says paid.
+  // A payment GRIDGO does not hold yet reads exactly as the status chip does
+  // (`unconfirmedPaymentLabel`), plus a voucher part GRIDGO recorded.
   const standing = clientPaymentStanding(order);
-  if (standing === "sent") return PAYMENT_SENT_LABEL;
-  if (standing === "not_received") return PAYMENT_NOT_RECEIVED_LABEL;
+  const waiting = unconfirmedPaymentLabel(standing);
+  if (waiting) {
+    const voucher = readClientPayment(order.clientPayment)?.methods.includes("voucher");
+    return voucher && standing !== "sent" && standing !== "not_received" ? `${waiting} + voucher` : waiting;
+  }
   // Without a known confirmation (Staff reads carry no payments) the line
   // names the method and claims nothing.
   const paid = standing === "confirmed";
