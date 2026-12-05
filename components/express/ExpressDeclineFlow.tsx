@@ -9,9 +9,11 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { NoteField } from "@/components/controls/NoteField";
 import { OptionList } from "@/components/controls/OptionList";
+import { recordReplacementResult } from "@/hooks/useReplacementResult";
+import { liveGeneration } from "@/lib/live";
 import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
-import { EXPRESS_DECLINE_REASONS, isAcceptFirstExpress } from "@/lib/expressOrder";
+import { EXPRESS_DECLINE_REASONS, isAcceptFirstExpress, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { askConfirm } from "@/store/sheets";
 import { isShopStaff, useSession } from "@/store/session";
 
@@ -42,12 +44,14 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
   // paid yet, and a decline carries no warning — it only lowers the accept rate.
   const acceptFirst = isAcceptFirstExpress(job);
 
+  const unpaidOutcome = unpaidReplacementOutcome(job);
+
   async function decline() {
     if (!text) {
       setShowErrors(true);
       return;
     }
-    const ok = acceptFirst || await askConfirm({
+    const ok = Boolean(unpaidOutcome) || acceptFirst || await askConfirm({
       question: "Send this job to another shop?",
       consequence: "It goes to the next nearest shop now. The client pays the same.",
       confirmLabel: "Send it",
@@ -55,10 +59,12 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
       destructive: true,
     });
     if (!ok) return;
+    const generation = liveGeneration();
     setBusy(true);
     setError(null);
     try {
       await api.declineExpress(job.id, text);
+      if (unpaidOutcome) recordReplacementResult(job.id, { title: "Offer refused", body: unpaidOutcome }, generation);
       setOutcome("declined");
     } catch (e) {
       if (apiErrorCode(e) === "shop_acceptance_expired") setOutcome("timed_out");
@@ -77,14 +83,14 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
         loading={false}
         error={null}
         onRetry={() => void reload()}
-        title={outcome === "declined" ? "Sent to another shop" : "Time's up"}
+        title={outcome === "timed_out" ? "Time's up" : unpaidOutcome ? "Offer refused" : "Sent to another shop"}
         subject={job.title}
         lede={
-          outcome === "declined"
+          unpaidOutcome ?? (outcome === "declined"
             ? acceptFirst
               ? "No warning. It only lowers your accept rate."
               : "Nothing goes on your record."
-            : "GRIDGO sent it to the next shop."
+            : "GRIDGO sent it to the next shop.")
         }
         footer={<PrimaryButton label="Back to To do" onPress={() => router.navigate("/(tabs)/home")} />}
       >
@@ -100,15 +106,15 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
       onRetry={() => void reload()}
       title="Why can't you take it?"
       lede={
-        acceptFirst
+        unpaidOutcome ?? (acceptFirst
           ? "We'll send it to the next shop. The client hasn't paid yet."
-          : "We'll send it to the next nearest shop. The client pays the same."
+          : "We'll send it to the next nearest shop. The client pays the same.")
       }
       subject={job.title}
       actionError={error}
       footer={
         <>
-          <DangerButton label={busy ? "Sending…" : "Send to another shop"} disabled={busy} onPress={() => void decline()} />
+          <DangerButton label={busy ? "Sending…" : unpaidOutcome ? "Refuse offer" : "Send to another shop"} disabled={busy} onPress={() => void decline()} />
           <SecondaryButton label="Keep it" disabled={busy} onPress={() => router.back()} />
           <Text className="text-center text-caption text-text-muted" testID="express-decline-no-penalty">
             {acceptFirst

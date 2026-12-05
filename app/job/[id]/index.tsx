@@ -11,6 +11,7 @@ import { DeadlineRequestPanel } from "@/components/DeadlineRequestPanel";
 import { DispatchClosedNotice } from "@/components/DispatchClosedNotice";
 import { EmptyState } from "@/components/EmptyState";
 import { ExpressChip } from "@/components/ExpressChip";
+import { FileReplacementPanel } from "@/components/express/FileReplacementPanel";
 import { ExpressOffer } from "@/components/express/ExpressOffer";
 import { OnTheWayCard } from "@/components/express/OnTheWayCard";
 import { ExpressPrintList } from "@/components/ExpressPrintList";
@@ -45,7 +46,7 @@ import { acceptWindow } from "@/lib/acceptWindow";
 import { formatDeadlineFull, shopDueAt } from "@/lib/dates";
 import { waitsForDispatch } from "@/lib/dispatchHours";
 import { EXPRESS_JOB_NOTE, isExpressOrder } from "@/lib/express";
-import { clientOnTheWay, expressView, pinHandover } from "@/lib/expressOrder";
+import { clientOnTheWay, expressView, fileReplacement, pinHandover } from "@/lib/expressOrder";
 import { SAMPLE_JOB_NOTE, sampleTagOf, showsSampleDecision } from "@/lib/sampleFirst";
 import { defaultBriefSection, hasHandoff, workspaceBriefSections } from "@/lib/jobBrief";
 import {
@@ -87,6 +88,8 @@ import { deadlineUrgency } from "@/lib/urgency";
 import { useViewing } from "@/store/toasts";
 import { useDispatchHours } from "@/hooks/useDispatchHours";
 import { useJob } from "@/hooks/useJob";
+import { useReplacementResult } from "@/hooks/useReplacementResult";
+import { ReplacementResultScreen } from "@/components/express/ReplacementResultScreen";
 import { useLastExpressJob } from "@/hooks/useLastExpressJob";
 import { useOrderCalls } from "@/hooks/useOrderCalls";
 import { useProductionLapses } from "@/hooks/useProductionLapses";
@@ -102,9 +105,10 @@ export default function JobWorkspaceScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const navigation = useNavigation();
   const colors = useThemeColors();
-  const { job: live, loading, error, reload } = useJob(id);
+  const { job: live, revoked, loading, error, reload } = useJob(id);
   // An Express order that ran out of time goes to the next shop; it still reads "Time's up" here.
   const job = useLastExpressJob(live);
+  const replacementResult = useReplacementResult(id, live, revoked);
   // Staff work the order; its money, record, calls and Operations chat are the Owner's.
   const staff = useSession((s) => isShopStaff(s.user));
   const lapses = useProductionLapses(!staff);
@@ -147,6 +151,8 @@ export default function JobWorkspaceScreen() {
     if (job) navigation.setOptions({ title: job.title });
   }, [job, navigation]);
 
+  if (replacementResult) return <ReplacementResultScreen {...replacementResult} />;
+
   if (loading && !job) {
     return (
       <View
@@ -185,6 +191,7 @@ export default function JobWorkspaceScreen() {
       </View>
     );
   }
+
 
   const status = presentJobStatus(job);
   // An Express document order: its offer and print list lead the screen.
@@ -273,8 +280,10 @@ export default function JobWorkspaceScreen() {
 
   // What GRIDGO still needs before packaging, shown before the button is pressed.
   const packaging = packagingCheck(job);
-  const canAskForTime = canRequestNewDeadline(job);
-  const canCancel = canCancelJob(job);
+  // A replacement under review or on hold leaves the job readable, but GRIDGO refuses changes to it.
+  const replacementHeld = Boolean(fileReplacement(job)?.stopsWork);
+  const canAskForTime = !replacementHeld && canRequestNewDeadline(job);
+  const canCancel = !replacementHeld && canCancelJob(job);
   /*
     The client's special instructions, in front of the work from the offer
     until the job is ready; after that they live under each item in the
@@ -283,7 +292,7 @@ export default function JobWorkspaceScreen() {
   const notes = itemInstructions(job);
   const stopped = Boolean(release) || refundStanding(job) !== "none";
   const showNotes = notes.some((note) => note.text) && changeWindowOpen(job) && !stopped;
-  const canChange = canRequestChange(job);
+  const canChange = !replacementHeld && canRequestChange(job);
   const change = release ? null : currentChangeRequest(job);
   const earlierChanges = change ? changeRequestsOf(job).filter((row) => row.id !== change.id) : [];
   const requestChange = () => router.push({ pathname: "/job/[id]/change", params: { id: job.id } });
@@ -366,6 +375,7 @@ export default function JobWorkspaceScreen() {
               <Text className="text-body text-text-secondary">{SAMPLE_JOB_NOTE[sampleTag]}</Text>
             </View>
           ) : null}
+          <FileReplacementPanel job={job} reload={reload} />
           <SchedulingNotice order={job} />
           {dueAt ? (
             <Text className="text-body-lg text-text-secondary">

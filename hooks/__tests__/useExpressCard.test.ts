@@ -9,10 +9,10 @@ import ownerRead from "@/lib/__tests__/fixtures/expressProductionOwner.json";
 import staffRead from "@/lib/__tests__/fixtures/expressProductionStaff.json";
 
 /**
- * "It's ready" on an Express card when its two requests do not both land
- * (gridgo-supplier#269): the job is already on the press, and the next tap —
- * or the next time the job is opened — must send ready, not open the
- * finished-photo screen. The reads are real API projections (see
+ * "It's ready" on an Express card (gridgo-supplier#269): it sends only
+ * `ready_for_dispatch`, because "Start printing" on the Print screen owns
+ * `production`. A failed send keeps It's ready on the card rather than
+ * opening the finished-photo screen. The reads are real API projections (see
  * `lib/__tests__/expressReadiness.test.ts`).
  */
 jest.mock("expo-router", () => ({ router: { push: jest.fn(), navigate: jest.fn() } }));
@@ -47,12 +47,19 @@ describe.each([
   ["Owner", ownerRead],
   ["Staff", staffRead],
 ])("It's ready, as %s", (_who, read) => {
-  it("an interrupted chain leaves It's ready on the card, not the photo screen", async () => {
-    transition
-      .mockResolvedValueOnce(inProduction(read))
-      .mockRejectedValueOnce(new TypeError("Network request failed"));
-    const reload = jest.fn(async () => undefined);
-    const { result } = await renderHook(() => useExpressCard(accepted(read), reload));
+  it("a job not yet printing sends nothing: printing starts on the Print screen", async () => {
+    const { result } = await renderHook(() => useExpressCard(accepted(read), jest.fn(async () => undefined)));
+
+    await act(async () => {
+      await result.current.ready();
+    });
+
+    expect(transition).not.toHaveBeenCalled();
+  });
+
+  it("a failed ready leaves It's ready on the card, not the photo screen", async () => {
+    transition.mockRejectedValueOnce(new TypeError("Network request failed"));
+    const { result } = await renderHook(() => useExpressCard(inProduction(read), jest.fn(async () => undefined)));
 
     let done = true;
     await act(async () => {
@@ -60,7 +67,7 @@ describe.each([
     });
 
     expect(done).toBe(false);
-    expect(transition.mock.calls.map((call) => call[1])).toEqual(["production", "ready_for_dispatch"]);
+    expect(transition.mock.calls.map((call) => call[1])).toEqual(["ready_for_dispatch"]);
     expect(push).not.toHaveBeenCalled();
     expect(result.current.error).toBeTruthy();
   });

@@ -251,6 +251,7 @@ const MESSAGES: Record<string, string> = {
     "A refund settlement replaced the rest of this job's payout. Operations sends the agreed settlement instead.",
 
   // Express (gridgo-api docs/EXPRESS_API.md). Expiry has its own words on the Express screens.
+  express_file_replacement_pending: "Do not print yet. Open the job to check the file replacement.",
   express_acceptance_not_pending: "This Express order is no longer waiting for your answer. Refresh to see where it is.",
   artwork_file_check_required: "GRIDGO is still checking the client's files. Try again in a moment.",
   payment_required: "GRIDGO is still confirming the client's payment. Try again in a moment.",
