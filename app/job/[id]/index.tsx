@@ -88,6 +88,8 @@ import { deadlineUrgency } from "@/lib/urgency";
 import { useViewing } from "@/store/toasts";
 import { useDispatchHours } from "@/hooks/useDispatchHours";
 import { useJob } from "@/hooks/useJob";
+import { useReplacementResult } from "@/hooks/useReplacementResult";
+import { ReplacementResultScreen } from "@/components/express/ReplacementResultScreen";
 import { useLastExpressJob } from "@/hooks/useLastExpressJob";
 import { useOrderCalls } from "@/hooks/useOrderCalls";
 import { useProductionLapses } from "@/hooks/useProductionLapses";
@@ -103,9 +105,10 @@ export default function JobWorkspaceScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const navigation = useNavigation();
   const colors = useThemeColors();
-  const { job: live, loading, error, reload } = useJob(id);
+  const { job: live, revoked, loading, error, reload } = useJob(id);
   // An Express order that ran out of time goes to the next shop; it still reads "Time's up" here.
   const job = useLastExpressJob(live);
+  const replacementResult = useReplacementResult(id, live, revoked);
   // Staff work the order; its money, record, calls and Operations chat are the Owner's.
   const staff = useSession((s) => isShopStaff(s.user));
   const lapses = useProductionLapses(!staff);
@@ -147,6 +150,8 @@ export default function JobWorkspaceScreen() {
   useEffect(() => {
     if (job) navigation.setOptions({ title: job.title });
   }, [job, navigation]);
+
+  if (replacementResult) return <ReplacementResultScreen {...replacementResult} />;
 
   if (loading && !job) {
     return (

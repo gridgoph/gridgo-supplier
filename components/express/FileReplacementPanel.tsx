@@ -1,11 +1,14 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { CountdownPill } from "@/components/express/CountdownPill";
 import { ExpressArtwork } from "@/components/express/ExpressArtwork";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { useServerNow } from "@/hooks/useNow";
-import { respondToFileReplacement, type Order } from "@/lib/api";
+import { askConfirm } from "@/store/sheets";
+import { liveGeneration } from "@/lib/live";
+import { paidReplacementResult, recordReplacementResult, refundLine } from "@/hooks/useReplacementResult";
+import { getOrder, respondToFileReplacement, type Order } from "@/lib/api";
 import { formatClockTime } from "@/lib/dates";
 import { expressArtworkReads, fileReplacement, printChips, rangeLine } from "@/lib/expressOrder";
 import { serverClockKnown, serverNow } from "@/lib/serverClock";
@@ -15,7 +18,7 @@ type Props = { job: Order; reload: () => Promise<unknown> };
 type Review = NonNullable<NonNullable<ReturnType<typeof fileReplacement>>["pending"]>;
 function refusalLine(job: Order) {
   return job.reviewData ? "GRIDGO records a simulated refund before the client can choose another shop."
-    : "GRIDGO arranges a full refund before the client can choose another shop.";
+    : refundLine;
 }
 
 export function FileReplacementPanel({ job, reload }: Props) {
@@ -35,6 +38,8 @@ function ReviewPanel({ job, reload, review }: Props & { review: Review }) {
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
   const pending = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false; }; }, []);
   const now = useServerNow(1000);
   const deadline = Date.parse(review.answerBy ?? "");
   const expired = serverClockKnown() && now.getTime() >= deadline;
@@ -47,11 +52,24 @@ function ReviewPanel({ job, reload, review }: Props & { review: Review }) {
     pending.current = true;
     setBusy(true);
     setError("");
+    const generation = liveGeneration();
     try {
+      if (decision === "decline") {
+        const confirmed = await askConfirm({
+          question: "Refuse this replacement?", consequence: `Your shop will lose this job. ${refusalLine(job)}`,
+          confirmLabel: "Refuse replacement", cancelLabel: "Keep reviewing", destructive: true,
+        });
+        if (!confirmed || generation !== liveGeneration()) return;
+        const latest = fileReplacement(await getOrder(job.id));
+        if (generation !== liveGeneration() || latest?.pending?.id !== review.id || latest.locked ||
+            (serverClockKnown() && serverNow().getTime() >= Date.parse(latest.pending.answerBy ?? ""))) return;
+      }
       const result = await respondToFileReplacement(job.id, review.id, decision);
       const outcome = fileReplacement({ orderType: job.orderType, expressOrder: result.expressOrder });
+      if (generation !== liveGeneration()) return;
       setSent(true);
       if (outcome?.refundRequired) {
+        recordReplacementResult(job.id, paidReplacementResult(outcome.answer === "timed_out"), generation);
         useToasts.getState().show({
           id: review.id,
           title: outcome.answer === "timed_out" ? "Review time is up" : "Replacement refused",
@@ -61,7 +79,7 @@ function ReviewPanel({ job, reload, review }: Props & { review: Review }) {
     } catch {
       setError("Could not confirm your answer. Check the current review before trying again.");
     } finally {
-      try { await reload(); }
+      try { if (mounted.current) await reload(); }
       finally { pending.current = false; setBusy(false); }
     }
   }
@@ -83,7 +101,7 @@ function ReviewPanel({ job, reload, review }: Props & { review: Review }) {
             <Text className="text-body-lg font-medium text-text-primary">{review.oldCount} → {review.newCount} {unit}{review.newCount === 1 ? "" : "s"}</Text>
           ) : null}
           {settings ? <Text className="text-body text-text-secondary">{settings}</Text> : null}
-          {read ? <ExpressArtwork key={read.fileId} read={read} label="Replacement file" /> :
+          {read ? <ExpressArtwork key={read.fileId} read={read} label="Replacement file" previewOnly /> :
             <Text className="text-body text-text-secondary">The replacement preview is unavailable.</Text>}
           <Text className="text-body text-text-secondary">Accept to print the new file. Refusing or missing the deadline ends this job for your shop. {refusalLine(job)}</Text>
           <PrimaryButton label="Accept replacement" disabled={busy} onPress={() => void respond("accept")} />

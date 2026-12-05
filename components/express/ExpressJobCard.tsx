@@ -37,8 +37,8 @@ type Props = {
  * shop earns, and one big Accept — tap one. Details and "Can't do it" are
  * links, because neither is how most of these end.
  *
- * Accepted: the same card turns into Print (optional) and "It's ready" — tap
- * two. The client's code at the counter is tap three, on its own screen.
+ * Once paid, the shop starts printing before opening the production file.
+ * The ready step and the client's code follow on the printed job.
  *
  * Raised off the floor with a charcoal edge rather than painted yellow: the
  * yellow is the Accept, and a yellow card would leave it nothing to be.
@@ -196,6 +196,8 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
             />
           </View>
         </View>
+      ) : job.state === "payment_authorized" ? (
+        <PrimaryButton label="Start printing" onPress={() => router.push({ pathname: "/job/[id]/print", params: { id: job.id } })} />
       ) : (
         <View className="flex-row gap-3">
           <Pressable

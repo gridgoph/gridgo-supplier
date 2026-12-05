@@ -8,6 +8,7 @@ import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 type JobState = {
   job: api.Order | null;
   loading: boolean;
+  revoked: boolean;
   error: string | null;
   reload: () => Promise<void>;
   /**
@@ -27,6 +28,7 @@ type JobState = {
  */
 export function useJob(id: string | undefined): JobState {
   const [job, setJob] = useState<api.Order | null>(null);
+  const [revoked, setRevoked] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [requestedId, setRequestedId] = useState(id);
@@ -34,6 +36,8 @@ export function useJob(id: string | undefined): JobState {
   // A changed link starts loading before paint, without an effect-only render.
   if (requestedId !== id) {
     setRequestedId(id);
+    setRevoked(false);
+    setJob(null);
     setLoading(true);
   }
 
@@ -44,6 +48,7 @@ export function useJob(id: string | undefined): JobState {
     return api.getOrder(id)
       .then((job) => {
         if (current()) {
+          setRevoked(false);
           setJob(job);
           setError(null);
         }
@@ -52,6 +57,7 @@ export function useJob(id: string | undefined): JobState {
       .catch((e: unknown) => {
         const gone = e instanceof api.ApiError && (e.status === 403 || e.status === 404);
         if (current()) {
+          setRevoked(gone);
           if (gone) setJob(null);
           setError(humanizeApiError(e, offlineMessage("open this job")));
         }
@@ -80,6 +86,7 @@ export function useJob(id: string | undefined): JobState {
 
   return {
     job,
+    revoked,
     loading: Boolean(id) && loading,
     error: id ? error : "This job link is incomplete. Open the job from Jobs or Schedule.",
     reload,

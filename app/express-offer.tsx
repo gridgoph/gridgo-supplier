@@ -13,12 +13,15 @@ import { ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
 import { useChatAgreement } from "@/hooks/useChatAgreement";
 import { useJob } from "@/hooks/useJob";
+import { useReplacementResult, recordReplacementResult } from "@/hooks/useReplacementResult";
+import { ReplacementResultScreen } from "@/components/express/ReplacementResultScreen";
 import { useLastExpressJob } from "@/hooks/useLastExpressJob";
 import { useServerNow } from "@/hooks/useNow";
 import { serverClockKnown } from "@/lib/serverClock";
 import { usePriceDiscussion } from "@/hooks/usePriceDiscussion";
 import { useThemeColors } from "@/hooks/useTheme";
 import { useUploadedNames } from "@/hooks/useUploadedNames";
+import { liveGeneration } from "@/lib/live";
 import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
 import { apiErrorCode, expressExtrasError, humanizeApiError, offlineMessage, priceDiscussionError } from "@/lib/apiErrors";
@@ -79,9 +82,10 @@ export default function ExpressOfferScreen() {
   const params = useLocalSearchParams<{ orderId?: string }>();
   const orderId = typeof params.orderId === "string" ? params.orderId : "";
   const insets = useSafeAreaInsets();
-  const { job: live, loading, error, reload, refresh } = useJob(orderId || undefined);
+  const { job: live, revoked, loading, error, reload, refresh } = useJob(orderId || undefined);
   // An offer that timed out or was declined leaves this shop at once; keep it for the outcome.
   const job = useLastExpressJob(live);
+  const replacementResult = useReplacementResult(orderId, live, revoked);
   const user = useSession((s) => s.user);
   const staff = isShopStaff(user);
   const view = job ? expressView(job) : null;
@@ -308,11 +312,16 @@ export default function ExpressOfferScreen() {
 
   async function decline() {
     if (!job || busy) return;
+    const generation = liveGeneration();
     setBusy("decline");
     setActionError(null);
     const before = (job.expressOrder as { currentSupplierId?: string | null } | null | undefined)?.currentSupplierId ?? null;
     try {
       const expressOrder = (await api.declineExpress(job.id, ALERT_DECLINE_REASON))?.expressOrder;
+      if (unpaidOutcome) {
+        recordReplacementResult(job.id, { title: "Offer refused", body: unpaidOutcome }, generation);
+        return;
+      }
       // Said only when GRIDGO's answer shows the job with another shop.
       const after = expressOrder?.currentSupplierId ?? null;
       const movedOn = Boolean(after && before && after !== before && !expressOrder?.repickRequired);
@@ -332,6 +341,8 @@ export default function ExpressOfferScreen() {
       setBusy(null);
     }
   }
+
+  if (replacementResult) return <ReplacementResultScreen {...replacementResult} />;
 
   const running =
     window.kind === "running" || window.kind === "spans_closed" || (!clockKnown && pending && window.kind === "expired");

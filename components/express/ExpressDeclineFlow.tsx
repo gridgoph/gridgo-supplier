@@ -9,6 +9,8 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { NoteField } from "@/components/controls/NoteField";
 import { OptionList } from "@/components/controls/OptionList";
+import { recordReplacementResult } from "@/hooks/useReplacementResult";
+import { liveGeneration } from "@/lib/live";
 import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { EXPRESS_DECLINE_REASONS, isAcceptFirstExpress, unpaidReplacementOutcome } from "@/lib/expressOrder";
@@ -57,10 +59,12 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
       destructive: true,
     });
     if (!ok) return;
+    const generation = liveGeneration();
     setBusy(true);
     setError(null);
     try {
       await api.declineExpress(job.id, text);
+      if (unpaidOutcome) recordReplacementResult(job.id, { title: "Offer refused", body: unpaidOutcome }, generation);
       setOutcome("declined");
     } catch (e) {
       if (apiErrorCode(e) === "shop_acceptance_expired") setOutcome("timed_out");

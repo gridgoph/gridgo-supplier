@@ -1,5 +1,6 @@
+import { useRef, useState } from "react";
 import { Text, View } from "react-native";
-import { router, useLocalSearchParams } from "expo-router";
+import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { Monitor } from "lucide-react-native";
 
 import { FileReplacementPanel } from "@/components/express/FileReplacementPanel";
@@ -17,35 +18,68 @@ import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { expressView, fileReplacement } from "@/lib/expressOrder";
 import { orderReference } from "@/lib/orderReference";
 import { expressStage } from "@/lib/todo";
-import type { Order } from "@/lib/api";
+import { transitionOrder, type Order } from "@/lib/api";
+import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
+import { actionsForJob } from "@/lib/jobState";
+import { useReplacementResult } from "@/hooks/useReplacementResult";
+import { ReplacementResultScreen } from "@/components/express/ReplacementResultScreen";
 
-/**
- * Print it: everything the press needs for an Express job, on one screen
- * (gridgo-supplier#269). Opened from the accepted card's Print button, which
- * is optional — "It's ready" works without it.
- *
- * The PC comes first because that is where most shops print from: the same
- * job is already on the shop's dashboard for anyone signed in with this
- * account. Printing from the phone opens the client's files below.
- */
+/** Unmount the preview on blur. Returning from chat starts a new authorized read. */
 export default function PrintScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
-  const { job, loading, error, reload } = useJob(id);
+  return useIsFocused() ? <FocusedPrint key={id} id={id} /> : null;
+}
 
+function FocusedPrint({ id }: { id: string }) {
+  const { job, loading, error, reload, revoked } = useJob(id);
+  const result = useReplacementResult(id, job, revoked);
+  const [starting, setStarting] = useState(false);
+  const [race, setRace] = useState(false);
+  const [startError, setStartError] = useState<string | null>(null);
+  const sending = useRef(false);
   const replacement = job && fileReplacement(job);
   const held = Boolean(replacement?.pending || replacement?.refundRequired);
+  const canStart = job?.state === "payment_authorized" && actionsForJob(job).some((a) => a.kind === "start_production");
+  const printing = job?.state === "production" || job?.state === "supplier_self_qc";
+  if (race && held) setRace(false);
+  if (result) return <ReplacementResultScreen {...result} />;
+
+  async function start() {
+    if (!canStart || sending.current) return;
+    sending.current = true;
+    setStarting(true);
+    setStartError(null);
+    try {
+      await transitionOrder(id, "production", { note: "Printing" });
+    } catch (e) {
+      if (apiErrorCode(e) === "express_file_replacement_pending") setRace(true);
+      else setStartError(humanizeApiError(e, offlineMessage("start printing")));
+    } finally {
+      await reload();
+      sending.current = false;
+      setStarting(false);
+    }
+  }
+
+  const showRace = race && !held && !printing;
+  let controls = null;
+  if (job && !held) {
+    if (printing) controls = <Footer job={job} reload={reload} />;
+    else if (showRace) controls = <SecondaryButton label="Check again" onPress={async () => { await reload(); setRace(false); }} />;
+    else if (canStart) controls = (
+      <PrimaryButton testID="print-start" label={starting ? "Starting…" : "Start printing"}
+        disabled={starting} onPress={() => void start()} />
+    );
+    else controls = <SecondaryButton label="Back to jobs" onPress={() => router.navigate("/(tabs)/jobs")} />;
+  }
+  const instruction = showRace ? "Do not print yet. GRIDGO is processing a file replacement."
+    : canStart ? "Start printing to open the current production file." : "This job is not ready to print.";
   return (
-    <FlowScreen
-      loading={loading && !job}
-      error={job ? null : error}
-      onRetry={() => void reload()}
-      title="Print it"
-      subject={job?.title}
-      lede={job ? ledeOf(job) : undefined}
-      footer={job && !held ? <Footer job={job} reload={reload} /> : null}
-    >
+    <FlowScreen loading={loading} error={error} onRetry={() => void reload()} title="Print it"
+      subject={job?.title} lede={job ? ledeOf(job) : undefined} actionError={startError} footer={controls}>
       {job ? <FileReplacementPanel job={job} reload={reload} /> : null}
-      {job && !held ? <PrintBody job={job} /> : null}
+      {job && !held && (printing ? <PrintBody job={job} />
+        : <Text className="text-body text-text-secondary">{instruction}</Text>)}
     </FlowScreen>
   );
 }

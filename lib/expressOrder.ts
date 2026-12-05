@@ -29,7 +29,8 @@ export type ExpressPrint = {
   totalPages: number | null;
   copies: number;
   paper: string;
-  colour: "bw" | "colour" | null;
+  colour: "bw" | "colour" | "as_prepared" | null;
+  autoOrientation?: boolean;
   sides: "one" | "two" | null;
   layout: string | null;
   paperStock: string | null;
@@ -98,17 +99,20 @@ function readPrint(raw: unknown): ExpressPrint | null {
   if (!row) return null;
   const pages = obj(row.pages);
   const colour = row.colour === "bw" || row.colour === "colour" ? row.colour : null;
+  const prepared = row.outputAlreadyApplied === true;
+  const production = prepared ? obj(row.productionPrint) : null;
   const sides = row.sides === "one" || row.sides === "two" ? row.sides : null;
   return {
     fileId: str(row.fileId),
     pages: count(pages?.printed),
-    range: str(pages?.range),
-    totalPages: count(pages?.total),
+    range: prepared ? str(production?.pageRange) : str(pages?.range),
+    totalPages: count(prepared ? pages?.printed : pages?.total),
     copies: count(row.copies) ?? 1,
     paper: str(row.paper) ?? "",
-    colour,
+    colour: prepared ? "as_prepared" : colour,
+    ...(prepared ? { autoOrientation: (production?.orientation ?? "auto") === "auto" } : {}),
     sides,
-    layout: str(row.layout),
+    layout: prepared ? str(production?.layout) ?? "actual_size_centered" : str(row.layout),
     paperStock: str(row.paperStock),
     note: typeof row.note === "string" ? row.note.trim() : "",
     fullColourPages: count(obj(obj(row.pagePricing ?? row.pageMix)?.counts)?.full),
@@ -212,21 +216,27 @@ const LAYOUT: Record<string, string> = {
   actual_size_original_position: "Actual size, top-left",
 };
 
+export function printColourLabel(colour: ExpressPrint["colour"]): string | null {
+  if (colour === "as_prepared") return "Colours as prepared";
+  return colour === "bw" ? "B&W" : colour === "colour" ? "Colour" : null;
+}
+
 /** The chips under a file, in the order a printer sets them up. */
 export function printChips(print: ExpressPrint): string[] {
   return [
     print.pages != null ? (print.pages === 1 ? "1 page" : `${print.pages} pages`) : null,
     `× ${print.copies}`,
     PAPER[print.paper] ?? (print.paper || null),
-    print.colour === "bw" ? "B&W" : print.colour === "colour" ? "Colour" : null,
+    printColourLabel(print.colour),
     print.sides === "two" ? "2-sided" : print.sides === "one" ? "1-sided" : null,
     print.layout ? (LAYOUT[print.layout] ?? null) : null,
+    print.autoOrientation ? "Auto orientation" : null,
   ].filter((chip): chip is string => Boolean(chip));
 }
 
 /** "Pages 1-3, 5 of 8" when only part of the file prints. */
 export function rangeLine(print: ExpressPrint): string | null {
-  if (!print.range) return null;
+  if (!print.range) return print.colour === "as_prepared" ? "All output pages" : null;
   return print.totalPages ? `Pages ${print.range} of ${print.totalPages}` : `Pages ${print.range}`;
 }
 
@@ -446,7 +456,7 @@ export function fileReplacement(order: ReplacementOrder) {
 
 /** A re-sent unpaid offer leaves the client with Disagree choices or the shop map. */
 export function unpaidReplacementOutcome(order: ReplacementOrder & { state?: string }) {
-  if (order.state !== "supplier_assigned" || !fileReplacement(order)) return null;
+  if (order.state !== "supplier_assigned" || !isExpressDocumentOrder(order) || obj(order.expressOrder)?.fileReplacementResend !== true) return null;
   return "The client can choose another printer or cancel. They haven't paid for this offer.";
 }
 

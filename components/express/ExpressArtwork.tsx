@@ -4,9 +4,9 @@ import { Text, View } from "react-native";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { useOpenArtwork } from "@/hooks/useOpenArtwork";
 import { scopedArtworkUrl, type Order } from "@/lib/api";
-import { expressArtworkReads, fileReplacement, type ExpressArtworkRead } from "@/lib/expressOrder";
+import { expressArtworkReads, unpaidReplacementOutcome, type ExpressArtworkRead } from "@/lib/expressOrder";
 
-export function ExpressArtwork({ read, label = "Print file" }: { read: ExpressArtworkRead; label?: string }) {
+export function ExpressArtwork({ read, label = "Print file", previewOnly = false }: { read: ExpressArtworkRead; label?: string; previewOnly?: boolean }) {
   const { fileId, previewPath, downloadPath } = read;
   const [attempt, setAttempt] = useState(0);
   const [uri, setUri] = useState<string | null>(null);
@@ -35,7 +35,7 @@ export function ExpressArtwork({ read, label = "Print file" }: { read: ExpressAr
               style={{ width: "100%", height: "100%" }} cachePolicy="none" onError={() => setFailed(true)} />
           : <Text className="text-body text-text-muted">Loading preview…</Text>}
       </View>
-      <SecondaryButton label={opening ? "Opening…" : `Open ${label.toLowerCase()}`} disabled={opening} onPress={() => void open()} />
+      {!previewOnly && <SecondaryButton label={opening ? "Opening…" : `Open ${label.toLowerCase()}`} disabled={opening} onPress={() => void open()} />}
       {openError ? <Text accessibilityRole="alert" className="text-body text-error">{openError}</Text> : null}
     </View>
   );
@@ -43,6 +43,6 @@ export function ExpressArtwork({ read, label = "Print file" }: { read: ExpressAr
 
 /** An unpaid re-send is a fresh offer. Its projection contains only the current files. */
 export function ResentOfferArtwork({ order }: { order: Order }) {
-  if (order.state !== "supplier_assigned" || !fileReplacement(order)) return null;
-  return <>{expressArtworkReads(order).map((read) => <ExpressArtwork key={read.downloadPath} read={read} />)}</>;
+  if (!unpaidReplacementOutcome(order)) return null;
+  return <>{expressArtworkReads(order).map((read) => <ExpressArtwork key={read.downloadPath} read={read} previewOnly />)}</>;
 }

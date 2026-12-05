@@ -1,5 +1,9 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import * as WebBrowser from "expo-web-browser";
+import PrintScreen from "@/app/job/[id]/print";
+import { setLiveOwner } from "@/lib/live";
+import { askConfirm } from "@/store/sheets";
+import { unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { ArtworkPanel } from "@/components/ArtworkPanel";
 import { ExpressJobCard } from "@/components/express/ExpressJobCard";
 import * as api from "@/lib/api";
@@ -9,17 +13,25 @@ import { useToasts } from "@/store/toasts";
 import owner from "@/lib/__tests__/fixtures/expressProductionOwner.json";
 
 jest.mock("expo-web-browser", () => ({ openBrowserAsync: jest.fn() }));
-jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
+let mockFocused = true;
+jest.mock("expo-router", () => ({
+  router: { push: jest.fn(), navigate: jest.fn() }, useLocalSearchParams: () => ({ id: "ord_review" }),
+  useIsFocused: () => mockFocused,
+  useFocusEffect: (callback: () => void) => { jest.requireActual("react").useEffect(callback, [callback]); },
+}));
+jest.mock("@/store/sheets", () => ({ ...jest.requireActual("@/store/sheets"), askConfirm: jest.fn() }));
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   respondToFileReplacement: jest.fn(),
   scopedArtworkUrl: jest.fn(),
+  getOrder: jest.fn(), transitionOrder: jest.fn(), listNotifications: jest.fn(async () => []),
 }));
 
 const jobId = "ord_review";
 const base = `/orders/${jobId}/express/artwork/revised`;
 const read = { fileId: "revised", previewPath: base + "/preview", downloadPath: base + "/download" };
-const print = { fileId: "revised", paper: "a4", copies: 1, pages: { total: 12, printed: 2, range: "1-2" } };
+const print = { fileId: "revised", paper: "a4", copies: 1, pages: { total: 12, printed: 2, range: "5-6" }, colour: "bw", layout: "fit_to_paper",
+  outputAlreadyApplied: true, productionPrint: { colour: "as_prepared", layout: "actual_size_centered", orientation: "auto", pageRange: null } };
 
 function job(replacement?: object, state = "payment_authorized"): api.Order {
   return { ...owner, id: jobId, state, expressOrder: {
@@ -36,6 +48,11 @@ function pending(answerBy = new Date(Date.now() + 60_000).toISOString()) {
 const reload = jest.fn(async () => undefined);
 beforeEach(() => {
   jest.clearAllMocks();
+  setLiveOwner(null);
+  setLiveOwner("supplier");
+  mockFocused = true;
+  jest.mocked(askConfirm).mockResolvedValue(true);
+  jest.mocked(api.getOrder).mockResolvedValue(job(pending()));
   resetServerClock();
   useToasts.getState().clear();
   jest.mocked(api.respondToFileReplacement).mockResolvedValue({ expressOrder: { fileReplacement: { latest: { shopAnswer: "accepted" } } } });
@@ -47,11 +64,13 @@ it("replaces production actions on a live card update, then restores them for th
   const next = job(pending());
   const card = await render(<ExpressJobCard job={initial} reload={reload} staff />);
   expect(screen.queryByText("Review replacement file")).toBeNull();
-  expect(screen.getByText("It's ready")).toBeTruthy();
+  expect(screen.getByText("Start printing")).toBeTruthy();
   await card.rerender(<ExpressJobCard job={next} reload={reload} staff />);
   expect(screen.getByText("12 → 2 pages")).toBeTruthy();
   expect(screen.getByText(/Answer by/)).toBeTruthy();
   expect(api.scopedArtworkUrl).toHaveBeenCalledWith(read, "preview");
+  expect(screen.getByText(/Colours as prepared.*Actual size.*Auto orientation.*All output pages/)).toBeTruthy();
+  expect(screen.queryByText(/Pages 5-6|Fit to page/)).toBeNull();
   expect(actionsForJob(next)).toEqual([]);
   expect(screen.queryByText("It's ready")).toBeNull();
   await fireEvent.press(screen.getByRole("button", { name: "Accept replacement" }));
@@ -59,7 +78,7 @@ it("replaces production actions on a live card update, then restores them for th
   expect(reload).toHaveBeenCalledTimes(1);
   await card.rerender(<ExpressJobCard job={job({ latest: { shopAnswer: "accepted" } })} reload={reload} staff />);
   expect(screen.getByText("Replacement accepted. Use the new print file.")).toBeTruthy();
-  expect(screen.getByText("Print")).toBeTruthy();
+  expect(screen.getByText("Start printing")).toBeTruthy();
   await card.rerender(<ExpressJobCard job={job({ locked: true }, "production")} reload={reload} staff />);
   expect(screen.getByText("Printing has started. The print file is locked.")).toBeTruthy();
   expect(screen.queryByText("Accept replacement")).toBeNull();
@@ -69,12 +88,13 @@ it("explains the refund before refusal and confirms it only after GRIDGO answers
   jest.mocked(api.respondToFileReplacement).mockRejectedValueOnce(new Error("Network unavailable"))
     .mockResolvedValueOnce({ expressOrder: { fileReplacement: { latest: { shopAnswer: "declined", refundRequired: true } } } });
   await render(<ExpressJobCard job={job(pending())} reload={reload} staff={false} />);
-  expect(screen.getByText(/full refund before the client can choose another shop/)).toBeTruthy();
+  expect(screen.getByText(/settles the refund before the client can choose another shop/)).toBeTruthy();
   await fireEvent.press(screen.getByRole("button", { name: "Refuse replacement" }));
   expect(screen.getByText(/Could not confirm your answer/)).toBeTruthy();
   expect(useToasts.getState().toasts).toHaveLength(0);
   await fireEvent.press(screen.getByRole("button", { name: "Refuse replacement" }));
   expect(api.respondToFileReplacement).toHaveBeenCalledWith(jobId, "replacement_1", "decline");
+  expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }));
   expect(useToasts.getState().toasts[0].title).toBe("Replacement refused");
 });
 
@@ -88,9 +108,12 @@ it("removes both decisions and reads the order again at expiry", async () => {
 
 it("shows only current artwork with ordinary offer actions for an unpaid successor", async () => {
   const offer = job({ changesLeft: 1, pending: null, latest: null, locked: false }, "supplier_assigned");
+  expect(unpaidReplacementOutcome(offer)).toBeNull();
+  offer.expressOrder = { ...(offer.expressOrder as object), fileReplacementResend: true };
   offer.shopAcceptance = { ...owner.shopAcceptance, status: "pending", deadlineAt: new Date(Date.now() + 60_000).toISOString() };
   await render(<ExpressJobCard job={offer} reload={reload} staff />);
-  expect(screen.getByRole("button", { name: "Open print file" })).toBeTruthy();
+  expect(api.scopedArtworkUrl).toHaveBeenCalledWith(read, "preview");
+  expect(screen.queryByRole("button", { name: "Open print file" })).toBeNull();
   expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
   expect(screen.queryByText("Review replacement file")).toBeNull();
   expect(screen.queryByText(/→/)).toBeNull();
@@ -107,11 +130,81 @@ it("uses GRIDGO's timeout outcome when the deadline wins the race", async () => 
 });
 
 it("opens the current production file through its guarded download after acceptance", async () => {
-  const accepted = job({ latest: { shopAnswer: "accepted" } });
+  const accepted = job({ locked: true, latest: { shopAnswer: "accepted" } }, "production");
   await render(<ArtworkPanel order={accepted} kinds={["artwork"]} />);
   expect(api.scopedArtworkUrl).toHaveBeenCalledWith(read, "preview");
   jest.mocked(api.scopedArtworkUrl).mockResolvedValueOnce("https://storage.example/revised.pdf");
   await fireEvent.press(screen.getByRole("button", { name: "Open print file" }));
   expect(api.scopedArtworkUrl).toHaveBeenLastCalledWith(read, "download");
   expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://storage.example/revised.pdf");
+});
+
+it("does not refuse a cancelled confirmation or a review superseded while confirming", async () => {
+  jest.mocked(askConfirm).mockResolvedValueOnce(false);
+  jest.mocked(api.getOrder).mockResolvedValueOnce(job({ locked: true }, "production"));
+  await render(<ExpressJobCard job={job(pending())} reload={reload} staff />);
+  await fireEvent.press(screen.getByText("Refuse replacement"));
+  expect(api.getOrder).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText("Refuse replacement"));
+  expect(api.getOrder).toHaveBeenCalledWith(jobId);
+  expect(api.respondToFileReplacement).not.toHaveBeenCalled();
+});
+
+it("opens only the confirmed production file and requires a new read after returning from chat", async () => {
+  const original = job();
+  original.expressOrder = { printSettings: [{ ...print, fileId: "old" }] };
+  const printing = job({ locked: true }, "production");
+  jest.mocked(api.getOrder).mockResolvedValueOnce(original).mockResolvedValueOnce(printing);
+  jest.mocked(api.transitionOrder).mockResolvedValue(printing);
+  const view = await render(<PrintScreen />);
+  expect(screen.queryByText("Open print file")).toBeNull();
+  expect(api.scopedArtworkUrl).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText("Start printing"));
+  expect(api.transitionOrder).toHaveBeenCalledWith(jobId, "production", { note: "Printing" });
+  expect(await screen.findByText("All output pages")).toBeTruthy();
+  expect(screen.getByText("Open print file")).toBeTruthy();
+  mockFocused = false;
+  await view.rerender(<PrintScreen />);
+  let resolve!: (order: api.Order) => void;
+  jest.mocked(api.getOrder).mockReturnValueOnce(new Promise((done) => { resolve = done; }));
+  mockFocused = true;
+  await view.rerender(<PrintScreen />);
+  expect(screen.queryByText("Open print file")).toBeNull();
+  expect(screen.queryByText("It's ready")).toBeNull();
+  await act(async () => resolve(job(pending())));
+  expect(await screen.findByText("Review replacement file")).toBeTruthy();
+  expect(screen.queryByText("Open print file")).toBeNull();
+});
+
+it("holds printing when the server refuses the transition for a pending replacement", async () => {
+  jest.mocked(api.getOrder).mockResolvedValue(job());
+  jest.mocked(api.transitionOrder).mockRejectedValueOnce(new api.ApiError(409, { error: "express_file_replacement_pending" }));
+  await render(<PrintScreen />);
+  await fireEvent.press(screen.getByText("Start printing"));
+  expect(screen.getByText(/Do not print yet/)).toBeTruthy();
+  expect(screen.queryByText("Start printing")).toBeNull();
+  expect(api.scopedArtworkUrl).not.toHaveBeenCalled();
+});
+
+it("retains only the paid refusal after the next read forbids the job", async () => {
+  jest.mocked(api.getOrder).mockResolvedValueOnce(job(pending())).mockResolvedValueOnce(job(pending()))
+    .mockRejectedValueOnce(new api.ApiError(403, { error: "forbidden" }));
+  jest.mocked(api.respondToFileReplacement).mockResolvedValueOnce({
+    expressOrder: { fileReplacement: { latest: { shopAnswer: "declined", refundRequired: true } } },
+  });
+  await render(<PrintScreen />);
+  await fireEvent.press(screen.getByText("Refuse replacement"));
+  expect(await screen.findByText("Replacement refused")).toBeTruthy();
+  expect(screen.getByText(/settles the refund/)).toBeTruthy();
+  expect(screen.queryByText("Accept replacement")).toBeNull();
+  expect(screen.queryByLabelText("Replacement file, page 1")).toBeNull();
+});
+
+it("recovers a missed paid timeout from the order notification after access is withdrawn", async () => {
+  jest.mocked(api.getOrder).mockRejectedValueOnce(new api.ApiError(403, { error: "forbidden" }));
+  jest.mocked(api.listNotifications).mockResolvedValueOnce([{ orderId: jobId, type: "express_file_replacement_timed_out" } as api.Notification]);
+  await render(<PrintScreen />);
+  expect(await screen.findByText("Review time is up")).toBeTruthy();
+  expect(screen.getByText(/settles the refund/)).toBeTruthy();
+  expect(api.scopedArtworkUrl).not.toHaveBeenCalled();
 });

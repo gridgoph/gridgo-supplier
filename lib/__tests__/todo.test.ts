@@ -84,7 +84,7 @@ describe("what an Express card says", () => {
 
 describe("It's ready", () => {
   it("puts an accepted job on the press and marks it ready in one tap", () => {
-    expect(expressReadySteps(express({ state: "payment_authorized" }), NOW)).toEqual(["production", "ready_for_dispatch"]);
+    expect(expressReadySteps(express({ state: "payment_authorized" }), NOW)).toEqual([]);
     expect(expressReadySteps(express({ state: "production" }), NOW)).toEqual(["ready_for_dispatch"]);
   });
 

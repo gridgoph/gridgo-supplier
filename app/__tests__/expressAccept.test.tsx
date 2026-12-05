@@ -1,9 +1,10 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { router } from "expo-router";
 
 import AcceptJobScreen from "@/app/job/[id]/accept";
 import DeclineJobScreen from "@/app/job/[id]/decline";
 import * as api from "@/lib/api";
+import { invalidate } from "@/lib/live";
 import { askConfirm } from "@/store/sheets";
 
 jest.mock("expo-router", () => ({
@@ -16,6 +17,7 @@ jest.mock("@/lib/api", () => ({
   getOrder: jest.fn(),
   acceptExpress: jest.fn(),
   declineExpress: jest.fn(),
+  listNotifications: jest.fn(async () => []),
 }));
 jest.mock("@/store/sheets", () => ({ ...jest.requireActual("@/store/sheets"), askConfirm: jest.fn() }));
 
@@ -117,18 +119,20 @@ it("keeps the Express screen when GRIDGO stops showing the order to this shop", 
 
 it("explains the client's choices when an unpaid replacement offer is refused", async () => {
   const original = offer();
-  (api.getOrder as jest.Mock).mockResolvedValue({
+  (api.getOrder as jest.Mock).mockResolvedValueOnce({
     ...original,
     expressOrder: {
       ...(original.expressOrder as object),
-      acceptFlow: 2, fileReplacement: { changesLeft: 1, pending: null, latest: null },
+      acceptFlow: 2, fileReplacementResend: true, fileReplacement: { changesLeft: 1, pending: null, latest: null },
     },
-  });
+  }).mockRejectedValue(new api.ApiError(403, { error: "forbidden" }));
   (api.declineExpress as jest.Mock).mockResolvedValue({});
   const view = await render(<DeclineJobScreen />);
   await fireEvent.press(await screen.findByText("Printer is down"));
   expect(screen.getByText(/client can choose another printer or cancel/i)).toBeTruthy();
   await fireEvent.press(screen.getByText("Refuse offer"));
+  await act(async () => { invalidate("orders"); });
+  await waitFor(() => expect(api.getOrder).toHaveBeenCalledTimes(2));
   expect(await screen.findByText("Offer refused")).toBeTruthy();
   expect(screen.queryByText("Sent to another shop")).toBeNull();
   expect(api.declineExpress).toHaveBeenCalledWith("ord_x", "Printer is down");
