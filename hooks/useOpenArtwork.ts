@@ -1,7 +1,8 @@
 import * as WebBrowser from "expo-web-browser";
 import { useEffect, useRef, useState } from "react";
 
-import { getDownloadUrl } from "@/lib/api";
+import type { ExpressArtworkRead } from "@/lib/expressOrder";
+import { getDownloadUrl, scopedArtworkUrl } from "@/lib/api";
 import { useFileOpens } from "@/store/fileOpens";
 
 /**
@@ -9,7 +10,7 @@ import { useFileOpens } from "@/store/fileOpens";
  * at it, save it or print it. A fresh link is read for every open: one held
  * on screen may be minutes old, and storage honours a link for five.
  */
-export function useOpenArtwork(fileId: string) {
+export function useOpenArtwork(fileId: string, scoped?: ExpressArtworkRead) {
   const [opening, setOpening] = useState(false);
   const [openError, setOpenError] = useState<string | null>(null);
   const openingRef = useRef(false);
@@ -26,11 +27,11 @@ export function useOpenArtwork(fileId: string) {
     setOpening(true);
     setOpenError(null);
     try {
-      const link = await getDownloadUrl(fileId);
+      const url = scoped ? await scopedArtworkUrl(scoped, "download") : (await getDownloadUrl(fileId)).url;
       if (mounted.current) {
         // Remembered so the hand-over can ask for it to be deleted afterwards.
         useFileOpens.getState().record(fileId);
-        await WebBrowser.openBrowserAsync(link.url);
+        await WebBrowser.openBrowserAsync(url);
       }
     } catch {
       if (mounted.current) setOpenError("The file could not open. Check your connection and try again.");

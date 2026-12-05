@@ -1,5 +1,5 @@
 import type { Order } from "@/lib/api";
-import { awaitsCounterCode, expressView, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
+import { printColourLabel, awaitsCounterCode, expressView, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
 import { clientPaymentLine, readClientPayment } from "@/lib/shopMoney";
 import { actionsForJob, primaryAction, type SupplierActionKind, type SupplierActionRoute } from "@/lib/jobState";
 
@@ -73,7 +73,7 @@ export function counterWorkLine(
   const paper = papers.size === 1 ? ({ a4: "A4", short: "Short", long: "Long" }[[...papers][0]] ?? null) : null;
   const colours = new Set(view.prints.map((print) => print.colour).filter(Boolean));
   const colour =
-    colours.size === 1 ? (colours.has("bw") ? "B&W" : "Colour") : colours.size > 1 ? "B&W and colour" : null;
+    colours.size === 1 ? printColourLabel([...colours][0]) : colours.size > 1 && !colours.has("as_prepared") ? "B&W and colour" : null;
   return [pages, paper, colour].filter(Boolean).join(" · ") || order.title;
 }
 
@@ -93,7 +93,7 @@ export function workLine(
   const pages = view.totalPages == null ? null : view.totalPages === 1 ? "1 page" : `${view.totalPages} pages`;
   const colours = new Set(view.prints.map((print) => print.colour).filter(Boolean));
   const colour =
-    colours.size === 1 ? (colours.has("bw") ? "B&W" : "Colour") : colours.size > 1 ? "B&W and colour" : null;
+    colours.size === 1 ? printColourLabel([...colours][0]) : colours.size > 1 && !colours.has("as_prepared") ? "B&W and colour" : null;
   const line = [pages, colour].filter(Boolean).join(" · ");
   return line || order.title;
 }
@@ -187,17 +187,11 @@ export function expressStage(order: Order): ExpressStage | null {
 /**
  * The transitions behind "It's ready", in order.
  *
- * An accepted Express job is first put on the press, then marked ready —
- * GRIDGO keeps both steps, so one tap sends both. When GRIDGO wants something
- * else first (a photo, its own check), the list is empty and the card opens
- * that step instead.
+ * Only a job already on the press can be marked ready. Photo and QA gates still apply.
  */
 export function expressReadySteps(order: Order, now: Date = new Date()): string[] {
   if (expressStage(order) !== "working") return [];
   const actions = actionsForJob(order, now);
-  if (order.state === "payment_authorized") {
-    return actions.some((a) => a.kind === "start_production") ? ["production", "ready_for_dispatch"] : [];
-  }
   // A photo owed for pay takes the job's yellow, but It's ready still means ready.
   return actions.some((a) => a.kind === "ready_for_pickup") ? ["ready_for_dispatch"] : [];
 }

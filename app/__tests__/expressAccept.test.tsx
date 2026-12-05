@@ -16,6 +16,7 @@ jest.mock("@/lib/api", () => ({
   getOrder: jest.fn(),
   acceptExpress: jest.fn(),
   declineExpress: jest.fn(),
+  listNotifications: jest.fn(async () => []),
 }));
 jest.mock("@/store/sheets", () => ({ ...jest.requireActual("@/store/sheets"), askConfirm: jest.fn() }));
 

@@ -1,5 +1,5 @@
 import type { Order } from "@/lib/api";
-import { expressView, type ExpressPrint } from "@/lib/expressOrder";
+import { printColourLabel, expressView, type ExpressPrint } from "@/lib/expressOrder";
 
 /**
  * The new-Express-job alert (gridgo-supplier#304, report DCF1099B).
@@ -50,10 +50,6 @@ function pagesWord(pages: number): string {
   return pages === 1 ? "1 page" : `${pages} pages`;
 }
 
-function colourWord(colour: ExpressPrint["colour"]): string | null {
-  return colour === "bw" ? "B&W" : colour === "colour" ? "Colour" : null;
-}
-
 /** One value when every file shares it, else null. */
 function shared<T>(prints: ExpressPrint[], pick: (print: ExpressPrint) => T): T | null {
   const first = pick(prints[0]);
@@ -89,7 +85,7 @@ export function expressAlertSummary(
   const specs = [
     pages != null ? pagesWord(pages) : null,
     paper ? (PAPER[paper] ?? paper) : null,
-    colour ? colourWord(colour) : prints.some((print) => print.colour === "colour") ? "B&W and colour" : null,
+    colour ? printColourLabel(colour) : prints.some((print) => print.colour === "colour") ? "B&W and colour" : null,
     one && copies != null ? (copies === 1 ? "1 copy" : `${copies} copies`) : null,
   ]
     .filter(Boolean)
@@ -124,7 +120,7 @@ export function expressPrintRows(
     const specs = [
       print.pages != null ? pagesWord(print.pages) : null,
       PAPER[print.paper] ?? print.paper,
-      colourWord(print.colour),
+      printColourLabel(print.colour),
       print.copies === 1 ? "1 copy" : `${print.copies} copies`,
     ]
       .filter(Boolean)

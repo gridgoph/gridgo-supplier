@@ -3,6 +3,8 @@ import { ExternalLink, FileImage, FileText } from "lucide-react-native";
 import { useEffect, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 
+import { ExpressArtwork } from "@/components/express/ExpressArtwork";
+import { expressArtworkReads, isExpressDocumentOrder } from "@/lib/expressOrder";
 import { ArtworkAttachments } from "@/components/ArtworkAttachments";
 import { DesignLinks } from "@/components/DesignLinks";
 import { SkeletonBlock } from "@/components/Skeleton";
@@ -36,7 +38,23 @@ type Props = {
  * marked. A job of one file per item keeps the single card it always had.
  */
 export function ArtworkPanel({ order, kinds }: Props) {
+  if (isExpressDocumentOrder(order) && !["production", "supplier_self_qc", "ready_for_dispatch", "rider_assigned", "picked_up", "out_for_delivery", "awaiting_collection", "delivered", "issue_window_open", "completed", "payout_released"].includes(order.state)) {
+    return <Text className="text-body text-text-secondary">Start printing to open the production file.</Text>;
+  }
   const files = orderArtwork(order).filter((file) => !kinds || kinds.includes(file.kind));
+  const scoped = expressArtworkReads(order);
+  if (scoped.length && (!kinds || kinds.includes("artwork"))) {
+    return (
+      <View className="gap-3">
+        {scoped.map((read, index) => (
+          <ExpressArtwork key={read.downloadPath} read={read} label={scoped.length === 1 ? "Print file" : `Print file ${index + 1}`} />
+        ))}
+        {files.filter((file) => file.kind === "mockup").map((file) => (
+          <ArtworkFile key={file.fileId} orderId={order.id} reference={file} />
+        ))}
+      </View>
+    );
+  }
   if ((!kinds || kinds.includes("artwork")) && showsAttachmentList(order)) {
     const listed = new Set(attachmentGroups(order).flatMap((group) =>
       group.entries.flatMap((entry) => (entry.kind === "file" ? [entry.fileId] : []))));

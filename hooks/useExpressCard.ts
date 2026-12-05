@@ -42,7 +42,7 @@ export function useExpressCard(job: api.Order, reload: () => Promise<unknown>) {
     }
   }
 
-  /** Put it on the press if it is not yet, then mark it ready — one tap. True once GRIDGO has it as ready. */
+  /** Mark a printing job ready, subject to its photo and QA gates. */
   async function ready(): Promise<boolean> {
     if (pending.current) return false;
     const steps = expressReadySteps(job);
@@ -55,10 +55,9 @@ export function useExpressCard(job: api.Order, reload: () => Promise<unknown>) {
     pending.current = true;
     setBusy("ready");
     setError(null);
-    let current = job;
     try {
       for (const state of steps) {
-        current = await api.transitionOrder(job.id, state, { note: EXPRESS_STEP_NOTE[state] ?? state });
+        await api.transitionOrder(job.id, state, { note: EXPRESS_STEP_NOTE[state] ?? state });
       }
       return true;
     } catch (e) {
@@ -68,9 +67,6 @@ export function useExpressCard(job: api.Order, reload: () => Promise<unknown>) {
         router.push({ pathname: photoStep, params: { id: job.id } });
       } else {
         setError(stepRefusal(e)?.message ?? humanizeApiError(e, offlineMessage("mark this job ready")));
-        // The first step may have gone through. If It's ready can still be
-        // sent, the card keeps it for another tap; otherwise the job says what is left.
-        if (current !== job && !expressReadySteps(current).length) openNextStep(current);
       }
       return false;
     } finally {

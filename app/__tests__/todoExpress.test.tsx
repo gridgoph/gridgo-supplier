@@ -94,26 +94,26 @@ it("accepts from the card in one tap", async () => {
   await view.unmount();
 });
 
-it("It's ready puts an accepted job on the press and marks it ready in one tap", async () => {
+it("opens the printing step before offering to mark a paid job ready", async () => {
   signIn(owner);
   const working = express({ state: "payment_authorized", shopAcceptance: null });
   (listJobs as jest.Mock).mockResolvedValue([working]);
   (transitionOrder as jest.Mock).mockImplementation(async (_id: string, state: string) => ({ ...working, state }));
   const view = await render(<HomeScreen />);
-  await fireEvent.press(await screen.findByTestId("express-card-ready"));
-  await waitFor(() => expect(transitionOrder).toHaveBeenCalledTimes(2));
-  expect((transitionOrder as jest.Mock).mock.calls.map((call) => call[1])).toEqual(["production", "ready_for_dispatch"]);
-  expect(router.push).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("express-card-ready")).toBeNull();
+  // The card opens the Print screen; only that screen's Start printing sends production.
+  await fireEvent.press(await screen.findByText("Print"));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/print", params: { id: working.id } });
+  expect(transitionOrder).not.toHaveBeenCalled();
   await view.unmount();
 });
 
 it("opens the finished-photo step when GRIDGO wants photos before ready", async () => {
   signIn(owner);
-  const working = express({ state: "payment_authorized", shopAcceptance: null });
+  const working = express({ state: "production", shopAcceptance: null });
   (listJobs as jest.Mock).mockResolvedValue([working]);
   const { ApiError } = jest.requireActual("@/lib/api");
   (transitionOrder as jest.Mock)
-    .mockResolvedValueOnce({ ...working, state: "production" })
     .mockRejectedValueOnce(new ApiError(409, { error: "production_finished_required" }));
   const view = await render(<HomeScreen />);
   await fireEvent.press(await screen.findByTestId("express-card-ready"));

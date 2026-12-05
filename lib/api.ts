@@ -4,6 +4,7 @@ import { assertLiveGeneration, liveGeneration } from "@/lib/live";
 import Constants from "expo-constants";
 import { Platform } from "react-native";
 
+import type { ExpressArtworkRead } from "@/lib/expressOrder";
 import type { PublishedFileFormat } from "@/data/fileFormats";
 import { readPublishedFormats } from "@/lib/fileFormatResolve";
 import { parseCall, parseCalls, type OrderCall } from "@/lib/orderCall";
@@ -381,6 +382,7 @@ export type JobDetails = {
 };
 
 export type Order = {
+  reviewData?: boolean;
   id: string;
   clientId: string;
   supplierId: string | null;
@@ -1201,6 +1203,7 @@ type RequestOptions = RequestInit & {
    * session we are about to enroll.
    */
   ignoreUnauthorized?: boolean;
+  artworkRedirect?: boolean;
 };
 
 /** GRIDGO must fail an apply rather than spin until the shop force-closes. */
@@ -1208,7 +1211,7 @@ export const API_REQUEST_MS = 20_000;
 
 async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const generation = liveGeneration();
-  const { ignoreUnauthorized, signal, ...fetchInit } = init;
+  const { ignoreUnauthorized, artworkRedirect, signal, ...fetchInit } = init;
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...(fetchInit.headers as Record<string, string> | undefined),
@@ -1245,12 +1248,23 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
       if (sentWorker) headers["X-GRIDGO-Worker-Token"] = sentWorker;
       else delete headers["X-GRIDGO-Worker-Token"];
       const sentAt = Date.now();
-      res = await Promise.race([fetch(`${getApiBase()}${path}`, {
+      // Expo's native fetch exposes manual redirects. Keep the worker token on the
+      // API origin and hand only the short-lived storage URL to the viewer.
+      const transport = artworkRedirect && Platform.OS !== "web"
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- load native fetch only for guarded artwork.
+        ? (require("expo/fetch") as typeof import("expo/fetch")).fetch
+        : fetch;
+      res = await Promise.race([transport(`${getApiBase()}${path}`, {
         ...fetchInit,
         headers: { ...headers },
         signal: controller.signal,
       }), aborted]);
       noteServerDate(res.headers?.get?.("date"), sentAt, Date.now());
+      if (artworkRedirect && (res.status === 307 || res.type === "opaqueredirect")) {
+        assertLiveGeneration(generation);
+        return res.headers.get("location") as T;
+      }
+      if (artworkRedirect && res.ok) throw new Error("Expected an artwork redirect");
       const text = await Promise.race([res.text(), aborted]);
       assertLiveGeneration(generation);
       data = null;
@@ -2012,6 +2026,25 @@ export async function declineJob(orderId: string, reason: string, reasonCode?: s
     method: "POST",
     body: JSON.stringify(reasonCode ? { reason, reasonCode } : { reason }),
   });
+}
+
+export async function respondToFileReplacement(orderId: string, id: string, decision: "accept" | "decline") {
+  return request<Pick<Order, "expressOrder">>(`/orders/${encodeURIComponent(orderId)}/express/file-replacement/respond`, {
+    method: "POST", body: JSON.stringify({ id, decision }),
+  });
+}
+
+export async function scopedArtworkUrl(read: ExpressArtworkRead, kind: "preview" | "download"): Promise<string> {
+  const path = kind === "preview" ? read.previewPath : read.downloadPath;
+  const location = await request<string | null>(path, { artworkRedirect: true, redirect: "manual" });
+  if (typeof location === "string" && /^https?:\/\//i.test(location)) return location;
+  // Browsers hide Location on a manual redirect. After the scoped authorization
+  // succeeds, ask GRIDGO for its short-lived JSON link without forwarding headers.
+  if (Platform.OS === "web" && location === null) {
+    const link = await request<DownloadUrl>(`/files/${encodeURIComponent(read.fileId)}/${kind}-url`);
+    return link.url;
+  }
+  throw new Error("Artwork link unavailable");
 }
 
 /**
