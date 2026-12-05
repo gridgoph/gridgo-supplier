@@ -169,6 +169,22 @@ describe("payment on an accepted job", () => {
     ).toBe("Client paid in full");
   });
 
+  it("says the payment was sent, not paid in full, until GRIDGO confirms it (gridgo-supplier#350)", () => {
+    // An Express QR receipt under the review limit releases the shop before
+    // Operations checks it: the order is payment_authorized, the money is not.
+    const sent = job({
+      id: "o1",
+      state: "payment_authorized",
+      downpaymentPercent: 100,
+      balanceMinor: 0,
+      payments: { initial: installment("pending_confirmation", 14650) },
+    });
+    expect(presentJobStatus(sent)).toMatchObject({ label: "Payment sent, awaiting confirmation", tone: "info" });
+    expect(presentJobStatus(sent).label).not.toMatch(/paid in full/i);
+    const confirmed = job({ ...sent, payments: { initial: installment("confirmed", 14650) } });
+    expect(presentJobStatus(confirmed).label).toBe("Client paid in full");
+  });
+
   it("keeps \"Downpayment in\" for a real 75% downpayment", () => {
     const split = job({
       id: "o1",

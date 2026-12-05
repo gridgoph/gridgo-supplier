@@ -17,3 +17,17 @@ export function paysInFull(
   const balance = order.payments?.final_online ?? order.payments?.balance;
   return balance?.status === "not_required";
 }
+
+/**
+ * The client sent its payment and GRIDGO has not confirmed it yet
+ * (gridgo-supplier#350). An Express receipt under the review limit lets the
+ * shop start printing before Operations checks it, so the order reads
+ * `payment_authorized` while the installment still says `pending_confirmation`
+ * — the installment, not the order state, is what says the money is confirmed.
+ */
+export function paymentAwaitsConfirmation(order: Partial<Pick<Order, "payments">>): boolean {
+  return order.payments?.initial?.status === "pending_confirmation";
+}
+
+/** The words for that wait, on the status chip and the payment line alike. */
+export const PAYMENT_SENT_LABEL = "Payment sent, awaiting confirmation";

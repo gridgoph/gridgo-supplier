@@ -1,0 +1,144 @@
+import type { ReactNode } from "react";
+import { render, screen } from "@testing-library/react-native";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+
+import AdvanceJobScreen from "@/app/job/[id]/advance";
+import ProgressScreen from "@/app/job/[id]/progress";
+import JobLayout from "@/app/job/[id]/_layout";
+import { spacing } from "@/constants/theme";
+import * as api from "@/lib/api";
+import { useJobDrafts } from "@/store/jobDrafts";
+
+/**
+ * gridgo-supplier#350: on a 360 × 640 Android phone the Start production
+ * sheet's button sat below the visible part of the sheet, reachable only once
+ * the keyboard pushed the sheet up. The sheet now has one full-height stop and
+ * its action is pinned outside the scroll, clear of the navigation bar.
+ */
+
+const mockScreens: Record<string, Record<string, unknown>> = {};
+let mockParams: Record<string, string> = { id: "ord_1", action: "start_production" };
+
+jest.mock("expo-router", () => {
+  function Stack({ children }: { children: ReactNode }) {
+    return children;
+  }
+  Stack.Screen = function Screen({ name, options }: { name: string; options?: Record<string, unknown> }) {
+    mockScreens[name] = options ?? {};
+    return null;
+  };
+  Stack.Protected = function Protected({ children }: { children: ReactNode }) {
+    return children;
+  };
+  return {
+    Stack,
+    router: { back: jest.fn() },
+    useLocalSearchParams: () => mockParams,
+    useFocusEffect: (callback: () => void) => {
+      jest.requireActual("react").useEffect(callback, [callback]);
+    },
+  };
+});
+jest.mock("@/lib/api", () => ({
+  ...jest.requireActual("@/lib/api"),
+  getOrder: jest.fn(),
+}));
+
+// The phone from the report's class: status bar 24, three-button bar 48.
+const SMALL_ANDROID = {
+  frame: { x: 0, y: 0, width: 360, height: 640 },
+  insets: { top: 24, left: 0, right: 0, bottom: 48 },
+};
+const TALL_PHONE = {
+  frame: { x: 0, y: 0, width: 390, height: 844 },
+  insets: { top: 47, left: 0, right: 0, bottom: 34 },
+};
+
+// The longest the sheet gets: a payment still being checked, three templates,
+// and a long note the shop already typed.
+const job: api.Order = {
+  id: "ord_1", title: "Mark Document Printing", state: "payment_authorized", timeline: [],
+  clientId: "client_1", supplierId: "shop", riderId: null, productId: "product_1",
+  quantity: 1, size: "A4", material: "Paper", deadline: null,
+  address: "Davao City", zone: "Davao", totalMinor: 14650, deliveryFeeMinor: 0,
+  paymentMethod: "qr_manual", paymentStatus: "initial_payment_pending", promisedDate: null, artworkName: null,
+  createdAt: "2026-12-05T18:29:00Z", updatedAt: "2026-12-05T18:29:00Z",
+  supplierPriceMinor: 5000, payoutMilestones: [],
+  payments: {
+    initial: {
+      amountMinor: 14650, method: "qr_manual", status: "pending_confirmation",
+      submittedAt: "2026-12-05T18:31:00Z", confirmedAt: null, confirmationSource: null,
+    },
+  },
+};
+
+function insideScroll(node: { type: unknown; parent: unknown } | null): boolean {
+  for (let at = node; at; at = at.parent as typeof node) {
+    if (at.type === "RCTScrollView") return true;
+  }
+  return false;
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  mockParams = { id: "ord_1", action: "start_production" };
+  useJobDrafts.getState().setNote("ord_1", "Printing tonight, trimming first thing tomorrow. ".repeat(4).trim());
+  (api.getOrder as jest.Mock).mockResolvedValue(job);
+});
+
+afterEach(() => useJobDrafts.getState().clearDraft("ord_1"));
+
+it("opens both production sheets at one full-height stop, so nothing is laid out below the visible part", async () => {
+  const view = await render(
+    <SafeAreaProvider initialMetrics={SMALL_ANDROID}>
+      <JobLayout />
+    </SafeAreaProvider>,
+  );
+  for (const name of ["advance", "progress"]) {
+    expect(mockScreens[name]).toMatchObject({ presentation: "formSheet", sheetAllowedDetents: [1] });
+  }
+  await view.unmount();
+});
+
+describe.each([
+  ["a short Android phone (360 × 640)", SMALL_ANDROID],
+  ["a tall phone (390 × 844)", TALL_PHONE],
+])("Start production on %s", (_name, metrics) => {
+  it("pins the action outside the scroll, above the navigation bar", async () => {
+    const view = await render(
+      <SafeAreaProvider initialMetrics={metrics}>
+        <AdvanceJobScreen />
+      </SafeAreaProvider>,
+    );
+    await screen.findByTestId("timeline-preview");
+
+    const footer = screen.getByTestId("flow-footer");
+    expect(insideScroll(footer as never)).toBe(false);
+    // The inset stacks with the design gap, never replaces it.
+    expect(footer.props.style).toMatchObject({ paddingBottom: metrics.insets.bottom + spacing.lg });
+
+    const button = screen.getByRole("button", { name: "Start production" });
+    expect(insideScroll(button as never)).toBe(false);
+    expect(screen.getByRole("button", { name: "Not yet" })).toBeTruthy();
+    // The scroll still holds the content, so a long note scrolls under the pinned action.
+    expect(insideScroll(screen.getByLabelText("Note for the client") as never)).toBe(true);
+    // And the sheet tells the truth about the money while it waits.
+    expect(screen.getByText("Payment sent, awaiting confirmation")).toBeTruthy();
+    expect(screen.queryByText(/paid in full/i)).toBeNull();
+    await view.unmount();
+  });
+});
+
+it("pins Printing progress's action the same way", async () => {
+  mockParams = { id: "ord_1" };
+  (api.getOrder as jest.Mock).mockResolvedValue({ ...job, state: "production" });
+  const view = await render(
+    <SafeAreaProvider initialMetrics={SMALL_ANDROID}>
+      <ProgressScreen />
+    </SafeAreaProvider>,
+  );
+  const footer = await screen.findByTestId("flow-footer");
+  expect(insideScroll(footer as never)).toBe(false);
+  expect(footer.props.style).toMatchObject({ paddingBottom: SMALL_ANDROID.insets.bottom + spacing.lg });
+  await view.unmount();
+});

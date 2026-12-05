@@ -7,7 +7,7 @@ import { CURRENT_PAYOUT_PLAN, milestoneDefinition, nextShopProof } from "@/lib/m
 import { counterCheck, presentCheckCodes } from "@/lib/pickupCheck";
 import { needsPackingPhoto } from "@/lib/packingPhoto";
 import { expressReadyNow, packagingCheck, packagingHeld } from "@/lib/packagingReadiness";
-import { paysInFull } from "@/lib/payment";
+import { PAYMENT_SENT_LABEL, paymentAwaitsConfirmation, paysInFull } from "@/lib/payment";
 import { needsProductionPhoto } from "@/lib/productionPhoto";
 import { owesReceiptScan } from "@/lib/receiptScan";
 import { presentRefundTimelineNote, refundStanding, refundStatus } from "@/lib/refund";
@@ -95,6 +95,10 @@ export function presentOrderState(
       // A status says where the job stands; the button says what to do about
       // it. Naming the next action here made both read the same words twice.
       // "Client" because "Paid in full" alone is the shop's own payout below.
+      // Never before GRIDGO confirms the money, though work may already start.
+      if (payment && paymentAwaitsConfirmation(payment)) {
+        return { label: PAYMENT_SENT_LABEL, tone: "info", icon: "clock" };
+      }
       if (payment && paysInFull(payment)) {
         return { label: "Client paid in full", tone: "success", icon: "circle-check" };
       }

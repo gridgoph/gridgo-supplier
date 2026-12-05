@@ -16,8 +16,8 @@ import { isShopOwner, useSession } from "@/store/session";
  * screens: each is a commitment with fields to fill and consequences to read,
  * and a sheet would crop them and invite a half-filled form to be swiped away.
  * A production update is the opposite — one short, reversible step over a job
- * the shop is already looking at — so it is presented as a sheet, sized to its
- * own content, with the job still visible behind it.
+ * the shop is already looking at — so it is presented as a sheet that drags
+ * away, its action pinned on screen (`FlowScreen`'s `pinFooter`).
  */
 export default function JobLayout() {
   const scheme = useThemeName();
@@ -48,9 +48,10 @@ export default function JobLayout() {
         options={{
           title: "Production update",
           presentation: "formSheet",
-          // Two stops: enough for the choice and the note, and all the way up
-          // once the keyboard is in the way.
-          sheetAllowedDetents: [0.6, 1],
+          // One stop, the full height. A sheet lays its content out at its
+          // tallest detent, so at a lower stop the pinned action sat below the
+          // visible part with nothing to scroll it up (gridgo-supplier#350).
+          sheetAllowedDetents: [1],
           sheetGrabberVisible: true,
           sheetCornerRadius: radius.card,
           sheetElevation: 24,
@@ -62,7 +63,8 @@ export default function JobLayout() {
         options={{
           title: "Printing progress",
           presentation: "formSheet",
-          sheetAllowedDetents: [0.6, 1],
+          // Same reason as the production update above.
+          sheetAllowedDetents: [1],
           sheetGrabberVisible: true,
           sheetCornerRadius: radius.card,
           sheetElevation: 24,

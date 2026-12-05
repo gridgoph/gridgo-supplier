@@ -1,10 +1,13 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
+import { KeyboardStickyView } from "react-native-keyboard-controller";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { FormScrollView } from "@/components/FormScrollView";
 import { SkeletonBlock } from "@/components/Skeleton";
+import { spacing } from "@/constants/theme";
 
 type Props = {
   loading: boolean;
@@ -21,6 +24,12 @@ type Props = {
   footer: ReactNode;
   /** Names what went wrong on the last attempt and how to fix it. */
   actionError?: string | null;
+  /**
+   * Pin the action under the scroll instead of at its end. Set it on a screen
+   * presented as a sheet, where the content can run past the bottom of a short
+   * phone and the step's one button must stay on screen.
+   */
+  pinFooter?: boolean;
 };
 
 /**
@@ -30,11 +39,15 @@ type Props = {
  * to, the fields it needs, then one action with room around it. Keeping the
  * rhythm here is what stops four screens drifting into four layouts.
  *
- * The action lives *inside* the scroll view rather than pinned under it, and
- * that is what makes the keyboard case simple: one surface moves, so the
- * focused field and the button it leads to are reachable by the same scroll.
- * A production update is this shell inside a form sheet — the scroll surface
- * measures against the window, so it is right there too.
+ * On a pushed screen the action lives *inside* the scroll view, and that is
+ * what makes the keyboard case simple: one surface moves, so the focused field
+ * and the button it leads to are reachable by the same scroll.
+ *
+ * A sheet (`pinFooter`) pins it instead (gridgo-supplier#350): on a 360 × 640
+ * phone Start production's content is taller than the sheet, and a button at
+ * the end of it sat under the navigation bar where nothing scrolled it into
+ * view. The pinned footer stacks the bottom inset on its own padding, rides the
+ * keyboard like `OnboardingStep`'s, and the scroll keeps the caret above it.
  */
 export function FlowScreen({
   loading,
@@ -46,7 +59,11 @@ export function FlowScreen({
   children,
   footer,
   actionError,
+  pinFooter = false,
 }: Props) {
+  const insets = useSafeAreaInsets();
+  const [footerHeight, setFooterHeight] = useState(0);
+
   if (loading) {
     return (
       <View
@@ -81,25 +98,57 @@ export function FlowScreen({
     );
   }
 
+  const actionErrorBlock = actionError ? (
+    <View className="mt-6">
+      <ErrorNotice message={actionError} />
+    </View>
+  ) : null;
+
+  const heading = (
+    <View className="gap-2">
+      <Text className="text-h2 text-text-primary">{title}</Text>
+      {subject ? (
+        <Text className="text-body-lg font-medium text-text-primary">{subject}</Text>
+      ) : null}
+      {lede ? <Text className="text-body text-text-secondary">{lede}</Text> : null}
+    </View>
+  );
+
+  if (pinFooter) {
+    return (
+      <View className="gg-screen">
+        <FormScrollView
+          contentClassName="gg-page pb-6 pt-4"
+          // The footer floats over the end of the content once it rides the
+          // keyboard, so the caret clears the buttons too — minus the inset
+          // padding the sticky offset gives back while the keys are up.
+          bottomOffset={Math.max(footerHeight - insets.bottom, 0) + spacing.md}
+        >
+          {heading}
+          <View className="mt-8 gap-6">{children}</View>
+          {actionErrorBlock}
+        </FormScrollView>
+        {/* `opened` hands back the inset: the navigation bar is under the keyboard while it is up. */}
+        <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }}>
+          <View
+            testID="flow-footer"
+            className="gg-page gap-3 border-t border-outline-subtle bg-canvas pt-4"
+            style={{ paddingBottom: insets.bottom + spacing.lg }}
+            onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
+          >
+            {footer}
+          </View>
+        </KeyboardStickyView>
+      </View>
+    );
+  }
+
   return (
     <View className="gg-screen">
       <FormScrollView contentClassName="gg-page pb-16 pt-4">
-        <View className="gap-2">
-          <Text className="text-h2 text-text-primary">{title}</Text>
-          {subject ? (
-            <Text className="text-body-lg font-medium text-text-primary">{subject}</Text>
-          ) : null}
-          {lede ? <Text className="text-body text-text-secondary">{lede}</Text> : null}
-        </View>
-
+        {heading}
         <View className="mt-8 gap-6">{children}</View>
-
-        {actionError ? (
-          <View className="mt-6">
-            <ErrorNotice message={actionError} />
-          </View>
-        ) : null}
-
+        {actionErrorBlock}
         <View className="mt-8 gap-3">{footer}</View>
       </FormScrollView>
     </View>

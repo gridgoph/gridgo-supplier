@@ -54,6 +54,21 @@ describe("how the client paid", () => {
     expect(paymentLine(express({ paymentMethod: null, payments: {} } as never))).toBeNull();
   });
 
+  it("says the payment was sent until GRIDGO confirms the receipt (gridgo-supplier#350)", () => {
+    const sent = express({
+      state: "payment_authorized",
+      payments: { initial: { method: "qr_manual", status: "pending_confirmation" } },
+      clientPayment: { methods: ["in_app_qr"], settlement: "daily" },
+    } as never);
+    expect(paymentLine(sent)).toBe("Payment sent, awaiting confirmation");
+    const confirmed = express({
+      state: "payment_authorized",
+      payments: { initial: { method: "qr_manual", status: "confirmed" } },
+      clientPayment: { methods: ["in_app_qr"], settlement: "daily" },
+    } as never);
+    expect(paymentLine(confirmed)).toBe("Paid in app");
+  });
+
   it("only cash is collected; everything else is already paid at the counter", () => {
     expect(alreadyPaidAtCounter(express())).toBe(true);
     expect(alreadyPaidAtCounter(regular())).toBe(false);
