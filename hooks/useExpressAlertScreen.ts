@@ -7,6 +7,7 @@ import { playAlertSting } from "@/lib/brandSound";
 import { expressAlertHref } from "@/lib/expressAlert";
 import { liveGeneration, subscribeLive } from "@/lib/live";
 import { useExpressAlert } from "@/store/expressAlert";
+import { useSetupNudge } from "@/store/setupNudge";
 import { useSession } from "@/store/session";
 
 /**
@@ -31,6 +32,8 @@ export function useExpressAlertScreen(enabled: boolean): void {
   useEffect(() => {
     if (!enabled || !navigationReady || !pending || open) return;
     useExpressAlert.getState().markPresented(pending);
+    // The setup pop-up gives way: an offer's minute must never run out behind it.
+    if (useSetupNudge.getState().sheetOpen) router.back();
     router.push(expressAlertHref(pending));
     announceOffer();
   }, [enabled, navigationReady, pending, open]);

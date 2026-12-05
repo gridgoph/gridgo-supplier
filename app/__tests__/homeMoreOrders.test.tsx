@@ -234,7 +234,7 @@ describe("Set your Documents prices (Ask price, gridgo-api#530)", () => {
     board([flyers]);
     const view = await render(<HomeScreen />);
     expect(await screen.findByText("Set your Documents prices")).toBeTruthy();
-    expect(screen.getByText("Add your price per page so students can order prints from you right away.")).toBeTruthy();
+    expect(screen.getByText("Add your price per page so clients can order prints from you right away.")).toBeTruthy();
     expect(screen.queryByText(/can already ask/)).toBeNull();
     await fireEvent.press(screen.getByText("Set prices"));
     expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
@@ -243,7 +243,7 @@ describe("Set your Documents prices (Ask price, gridgo-api#530)", () => {
 
   it("does not deep-link a Documents listing priced per pack, whose editor has no Express switch", async () => {
     (getExpressSettings as jest.Mock).mockResolvedValueOnce({ expressEnabled: true, askPrice: { noPricesYet: true, products: [] } });
-    board([flyers, listing("item_pack", { express: false, pricingUnit: "per_pack", packageQty: 100 })]);
+    board([flyers, listing("item_pack", { express: false, pricingUnit: "per_package", packageQty: 100 })]);
     const view = await render(<HomeScreen />);
     await fireEvent.press(await screen.findByText("Set prices"));
     expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });

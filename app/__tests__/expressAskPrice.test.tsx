@@ -356,6 +356,68 @@ describe("Ask price", () => {
     await view.unmount();
   });
 
+  it("puts the job's own pages first and says when a price is only for the listing", async () => {
+    const form = askForm();
+    form.priceGroups[0].fields = [
+      { key: "colourMinor", label: "Colour", unit: "page" },
+      { key: "bwMinor", label: "Black & white", unit: "page" },
+    ];
+    form.priceGroups[0].unitCounts = { bwMinor: 8, colourMinor: 0 };
+    (api.getOrder as jest.Mock).mockResolvedValue(askJob());
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(form));
+    const view = await render(<ExpressOfferScreen />);
+    await screen.findByTestId("ask-price-group-documents");
+    const labels = screen.getAllByText(/\(per page\)$/).map((node) => node.props.children);
+    expect(labels).toEqual(["Black & white (per page)", "Colour (per page)"]);
+    expect(screen.getByTestId("ask-price-line-documents-colourMinor")).toHaveTextContent("Not in this job · for your listing");
+    await fireEvent.changeText(screen.getByLabelText("Documents, Colour, per page"), "7");
+    expect(screen.getByTestId("ask-price-line-documents-colourMinor")).toHaveTextContent("Not in this job · for your listing");
+    expect(screen.queryByText(/× 0 pages/)).toBeNull();
+    // No "0" that reads as a price already entered.
+    expect(screen.queryByPlaceholderText("0")).toBeNull();
+    await view.unmount();
+  });
+
+  it("turns the clock to the warning style in the last 15 seconds", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(askJob({ deadlineMs: 12_000 }));
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(
+      parseAskPriceForm({ ...askForm(), acceptBy: new Date(Date.now() + 12_000).toISOString() }),
+    );
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByTestId("ask-price-timer-hurry")).toBeTruthy();
+    expect(screen.getByText("Hurry · set your prices within")).toBeTruthy();
+    expect(screen.queryByTestId("ask-price-timer")).toBeNull();
+    await view.unmount();
+  });
+
+  it("after Not now, Set prices leads to the Documents prices and To do is a plain link", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(askJob());
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm()));
+    (api.askPriceNotNow as jest.Mock).mockResolvedValue({});
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.press(await screen.findByText("Not now"));
+    expect(await screen.findByText("Not this time")).toBeTruthy();
+    expect(screen.getByText("The client will choose another shop. Set your prices so clients can order from you.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("ask-price-set-prices"));
+    expect(router.replace).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
+    expect(screen.getByTestId("ask-price-done")).toHaveTextContent("Back to To do");
+    await view.unmount();
+  });
+
+  it("Prices sent recaps the rates and what the shop earns", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(askJob());
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm({ bwMinor: 300, colourMinor: 1000 })));
+    (api.saveAskPrices as jest.Mock).mockResolvedValue({ listingStatus: "live" });
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.press(await screen.findByText("Send prices · ₱64"));
+    const recap = await screen.findByTestId("ask-price-recap");
+    expect(recap).toHaveTextContent(/Black & white · ₱3 per page/);
+    expect(recap).toHaveTextContent(/Colour · ₱10 per page/);
+    expect(recap).toHaveTextContent(/You earn₱64/);
+    expect(screen.queryByTestId("ask-price-set-prices")).toBeNull();
+    await view.unmount();
+  });
+
   it("is not a form for Staff, who never set the shop's prices", async () => {
     useSession.setState({ user: { ...owner, name: "Jo", shopRole: "staff", shopStatus: "active", shopId: "shop" } as api.User });
     (api.getOrder as jest.Mock).mockResolvedValue(askJob());

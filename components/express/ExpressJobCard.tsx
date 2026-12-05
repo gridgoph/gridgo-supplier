@@ -18,7 +18,7 @@ import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
 import { expressGroup, pinHandover } from "@/lib/expressOrder";
 import { isDiscussing, priceDiscussionOf } from "@/lib/priceDiscussion";
-import { isAwaitingPrices } from "@/lib/askPrice";
+import { ASK_PRICE_UNPAID_LINE, isAskPriceJob, isAwaitingPrices } from "@/lib/askPrice";
 import { expressAlertHref } from "@/lib/expressAlert";
 import { counterWorkLine, expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
 import { useHomePrinter } from "@/store/homePrinter";
@@ -52,9 +52,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   const offer = stage === "offer";
   const expired = card.expired || window.kind === "expired";
   const due = formatDeadlineTime(shopDueAt(job));
-  const paid = paymentLine(job);
   const settings = settingsLine(job);
-  const price = job.supplierPriceMinor;
   // A home printer can hand an accepted job on (gridgo-api#412 §9); the line says when it is free.
   const home = useHomePrinter((s) => Boolean(s.home));
   const givable = home && !offer && canGiveBack(job);
@@ -63,6 +61,11 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   // Discuss price holds the minute (report 14BC3220): the card leads back to the chat, not to an Accept GRIDGO would refuse.
   const discussion = offer ? priceDiscussionOf(job) : null;
   const discussing = isDiscussing(discussion);
+  const askJob = offer && isAskPriceJob(job);
+  // Nothing is paid on an Ask price offer until the client agrees the shop's price.
+  const paid = askJob && discussion?.status !== "agreed" ? ASK_PRICE_UNPAID_LINE : paymentLine(job);
+  // The job's own price is unset while an Ask price is being agreed: the shop's offer is what it earns.
+  const price = askJob ? discussion?.offer?.newPrice.printingMinor ?? null : job.supplierPriceMinor;
   // Ask price (gridgo-api#530): no listed price yet, so the minute is for naming one, not for Accept.
   const asking = offer && isAwaitingPrices(job);
 
@@ -144,7 +147,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
             </View>
           ) : null}
         </View>
-        {offer && !staff && price != null && !asking ? (
+        {offer && !staff && price != null && price > 0 && !asking ? (
           <View className="items-end" testID="express-card-earn">
             <Text className="text-caption text-text-muted">You earn</Text>
             <Text className="text-h2 text-text-primary">{api.formatPhp(price)}</Text>
@@ -170,8 +173,8 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
         <View className="gap-3" testID="express-card-ask-price">
           <Text className="text-body text-text-secondary">
             {staff
-              ? "A student asked your shop. Only the shop owner can set prices."
-              : "A student asked your shop. Set your prices to take this job."}
+              ? "A client asked your shop. Only the shop owner can set prices."
+              : "A client asked your shop. Set your prices to take this job."}
           </Text>
           {staff ? null : (
             <PrimaryButton

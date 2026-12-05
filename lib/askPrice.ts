@@ -196,13 +196,42 @@ export function earningsPreview(groups: AskPriceGroup[], draft: AskPriceDraft): 
   return { minor, complete };
 }
 
-/** "₱20 × 12 pages = ₱240", or null until the field has a rate. */
+/**
+ * "₱20 × 12 pages = ₱240", or "12 pages in this job" until the field has a
+ * rate. A field with no pages in this job still needs a rate (it goes on the
+ * listing), and says so rather than "₱7 × 0 pages = ₱0".
+ */
 export function fieldLine(group: AskPriceGroup, field: AskPriceField, text: string): string | null {
   const units = group.unitCounts[field.key] ?? 0;
+  if (!units) return NOT_IN_THIS_JOB;
   const parsed = readRate(text);
-  if (parsed.minor == null) return units ? `${unitsLine(units, field.unit)} in this job` : null;
+  if (parsed.minor == null) return `${unitsLine(units, field.unit)} in this job`;
   return `${formatPhpShort(parsed.minor)} × ${unitsLine(units, field.unit)} = ${formatPhpShort(parsed.minor * units)}`;
 }
+
+export const NOT_IN_THIS_JOB = "Not in this job · for your listing";
+
+/** Fields with units in this job first, so the ones that earn on this job lead. */
+export function fieldsInOrder(group: AskPriceGroup): AskPriceField[] {
+  const inJob = (field: AskPriceField) => ((group.unitCounts[field.key] ?? 0) > 0 ? 0 : 1);
+  return [...group.fields].sort((a, b) => inJob(a) - inJob(b));
+}
+
+/** "B&W · ₱2 per page": what was sent, for the Prices sent recap. */
+export function sentRates(groups: AskPriceGroup[], prices: Record<string, Record<string, number>>): string[] {
+  const several = groups.length > 1;
+  return groups.flatMap((group) =>
+    group.fields.flatMap((field) => {
+      const minor = prices[group.key]?.[field.key];
+      if (minor == null) return [];
+      const label = several ? `${groupTitle(group)}, ${field.label}` : field.label;
+      return [`${label} · ${formatPhpShort(minor)} per ${field.unit}`];
+    }),
+  );
+}
+
+/** The job card's payment line on an Ask price job: nothing is paid until the client agrees a price. */
+export const ASK_PRICE_UNPAID_LINE = "Client pays after agreeing your price";
 
 /** The save body's `pricesMinor`, or null while any field is empty or wrong. GRIDGO accepts exactly the fields it sent. */
 export function pricesMinorOf(groups: AskPriceGroup[], draft: AskPriceDraft): Record<string, Record<string, number>> | null {
@@ -247,13 +276,15 @@ export function savedOutcome(saved: AskPriceSaved): { title: string; line: strin
 export const ASK_PRICE_MISSED_TYPE = "express_ask_price_missed";
 
 export const ASK_PRICE_NOT_NOW = {
+  setup: true,
   title: "Not this time",
-  line: "The client will choose another shop. Set your prices so students can order from you.",
+  line: "The client will choose another shop. Set your prices so clients can order from you.",
 };
 
 export const ASK_PRICE_TIMED_OUT = {
+  setup: true,
   title: "Time's up",
-  line: "The client will choose another shop. Set your prices so students can order from you.",
+  line: "The client will choose another shop. Set your prices so clients can order from you.",
 };
 
 export const ASK_PRICE_CLOSED = {
@@ -288,7 +319,7 @@ export function noPricesYet(raw: unknown): boolean {
 export const NO_PRICES_BANNER = {
   eyebrow: "EXPRESS PRICES",
   title: "Set your Documents prices",
-  body: "Add your price per page so students can order prints from you right away.",
+  body: "Add your price per page so clients can order prints from you right away.",
   action: "Set prices",
 };
 
