@@ -1,6 +1,6 @@
 import type { Order } from "@/lib/api";
 import { printColourLabel, awaitsCounterCode, expressView, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
-import { PAYMENT_SENT_LABEL, paymentAwaitsConfirmation } from "@/lib/payment";
+import { PAYMENT_NOT_RECEIVED_LABEL, PAYMENT_SENT_LABEL, clientPaymentStanding } from "@/lib/payment";
 import { clientPaymentLine, readClientPayment } from "@/lib/shopMoney";
 import { actionsForJob, primaryAction, type SupplierActionKind, type SupplierActionRoute } from "@/lib/jobState";
 
@@ -41,8 +41,11 @@ const PAYMENT_LINE: Record<PaymentKind, string> = {
 export function paymentLine(
   order: Pick<Order, "paymentMethod" | "payments"> & Partial<Pick<Order, "clientPayment">>,
 ): string | null {
-  // A receipt GRIDGO has not confirmed is not "Paid in app" yet.
-  if (paymentAwaitsConfirmation(order)) return PAYMENT_SENT_LABEL;
+  // An in-app payment GRIDGO has not confirmed is not "Paid in app" yet. Cash
+  // not yet taken keeps its cash instruction below, which never says paid.
+  const standing = clientPaymentStanding(order);
+  if (standing === "sent") return PAYMENT_SENT_LABEL;
+  if (standing === "not_received") return PAYMENT_NOT_RECEIVED_LABEL;
   // GRIDGO's own record of every method the client used wins: it is the only
   // one that says a job was paid partly by voucher and partly in the app.
   const recorded = clientPaymentLine(readClientPayment(order.clientPayment));

@@ -19,15 +19,38 @@ export function paysInFull(
 }
 
 /**
- * The client sent its payment and GRIDGO has not confirmed it yet
- * (gridgo-supplier#350). An Express receipt under the review limit lets the
- * shop start printing before Operations checks it, so the order reads
- * `payment_authorized` while the installment still says `pending_confirmation`
- * — the installment, not the order state, is what says the money is confirmed.
+ * Where the client's first payment stands, from the installment itself
+ * (gridgo-supplier#350). An Express QR receipt under the review limit lets the
+ * shop print before Operations checks it, and a rejected receipt goes back to
+ * `not_submitted`, while the order stays `payment_authorized` throughout — so
+ * the order state never says the money is in; only a confirmed installment does.
+ *
+ * - `confirmed`: GRIDGO has the money.
+ * - `sent`: a receipt waits for Operations.
+ * - `not_received`: an in-app payment that has not arrived (or was rejected).
+ * - `cash_due`: cash the shop collects at pickup.
+ * - `null`: the payload says nothing usable (Staff reads carry no `payments`),
+ *   so callers keep their older wording rather than guess.
  */
-export function paymentAwaitsConfirmation(order: Partial<Pick<Order, "payments">>): boolean {
-  return order.payments?.initial?.status === "pending_confirmation";
+export type ClientPaymentStanding = "confirmed" | "sent" | "not_received" | "cash_due";
+
+const SETTLED = new Set(["confirmed", "legacy_confirmed", "not_required"]);
+
+export function clientPaymentStanding(
+  order: Partial<Pick<Order, "payments" | "paymentMethod">>,
+): ClientPaymentStanding | null {
+  const initial = order.payments?.initial ?? order.payments?.downpayment;
+  const status = initial?.status;
+  if (!status) return null;
+  if (SETTLED.has(status)) return "confirmed";
+  if (status === "pending_confirmation") return "sent";
+  const method = initial.method ?? order.paymentMethod ?? null;
+  if (method === "cash" || method === "counter_cash") return "cash_due";
+  if (method === "qr_manual") return "not_received";
+  return null;
 }
 
-/** The words for that wait, on the status chip and the payment line alike. */
+/** The words for a payment still on its way, on the status chip and the payment line alike. */
 export const PAYMENT_SENT_LABEL = "Payment sent, awaiting confirmation";
+export const PAYMENT_NOT_RECEIVED_LABEL = "Payment not received yet";
+export const CASH_DUE_LABEL = "Cash to collect at pickup";

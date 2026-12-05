@@ -7,7 +7,13 @@ import { CURRENT_PAYOUT_PLAN, milestoneDefinition, nextShopProof } from "@/lib/m
 import { counterCheck, presentCheckCodes } from "@/lib/pickupCheck";
 import { needsPackingPhoto } from "@/lib/packingPhoto";
 import { expressReadyNow, packagingCheck, packagingHeld } from "@/lib/packagingReadiness";
-import { PAYMENT_SENT_LABEL, paymentAwaitsConfirmation, paysInFull } from "@/lib/payment";
+import {
+  CASH_DUE_LABEL,
+  PAYMENT_NOT_RECEIVED_LABEL,
+  PAYMENT_SENT_LABEL,
+  clientPaymentStanding,
+  paysInFull,
+} from "@/lib/payment";
 import { needsProductionPhoto } from "@/lib/productionPhoto";
 import { owesReceiptScan } from "@/lib/receiptScan";
 import { presentRefundTimelineNote, refundStanding, refundStatus } from "@/lib/refund";
@@ -82,7 +88,7 @@ export type StatePresentation = {
  */
 export function presentOrderState(
   state: string,
-  payment?: Partial<Pick<Order, "payments" | "downpaymentPercent" | "balanceMinor">>,
+  payment?: Partial<Pick<Order, "payments" | "paymentMethod" | "downpaymentPercent" | "balanceMinor">>,
 ): StatePresentation {
   switch (state) {
     case "supplier_assigned":
@@ -95,9 +101,15 @@ export function presentOrderState(
       // A status says where the job stands; the button says what to do about
       // it. Naming the next action here made both read the same words twice.
       // "Client" because "Paid in full" alone is the shop's own payout below.
-      // Never before GRIDGO confirms the money, though work may already start.
-      if (payment && paymentAwaitsConfirmation(payment)) {
-        return { label: PAYMENT_SENT_LABEL, tone: "info", icon: "clock" };
+      // Paid wording only once GRIDGO confirms the money, though work may
+      // already start; no payment status at all keeps the older wording.
+      switch (payment ? clientPaymentStanding(payment) : null) {
+        case "sent":
+          return { label: PAYMENT_SENT_LABEL, tone: "info", icon: "clock" };
+        case "not_received":
+          return { label: PAYMENT_NOT_RECEIVED_LABEL, tone: "warning", icon: "clock" };
+        case "cash_due":
+          return { label: CASH_DUE_LABEL, tone: "info", icon: "clock" };
       }
       if (payment && paysInFull(payment)) {
         return { label: "Client paid in full", tone: "success", icon: "circle-check" };

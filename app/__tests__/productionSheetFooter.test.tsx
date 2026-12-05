@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { render, screen } from "@testing-library/react-native";
+import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import AdvanceJobScreen from "@/app/job/[id]/advance";
@@ -12,8 +13,9 @@ import { useJobDrafts } from "@/store/jobDrafts";
 /**
  * gridgo-supplier#350: on a 360 × 640 Android phone the Start production
  * sheet's button sat below the visible part of the sheet, reachable only once
- * the keyboard pushed the sheet up. The sheet now has one full-height stop and
- * its action is pinned outside the scroll, clear of the navigation bar.
+ * the keyboard pushed the sheet up. On Android the sheet now has one
+ * full-height stop and its action is pinned outside the scroll, clear of the
+ * navigation bar. iOS is unproven natively and keeps dev's layout exactly.
  */
 
 const mockScreens: Record<string, Record<string, unknown>> = {};
@@ -88,57 +90,89 @@ beforeEach(() => {
 
 afterEach(() => useJobDrafts.getState().clearDraft("ord_1"));
 
-it("opens both production sheets at one full-height stop, so nothing is laid out below the visible part", async () => {
-  const view = await render(
-    <SafeAreaProvider initialMetrics={SMALL_ANDROID}>
-      <JobLayout />
-    </SafeAreaProvider>,
-  );
-  for (const name of ["advance", "progress"]) {
-    expect(mockScreens[name]).toMatchObject({ presentation: "formSheet", sheetAllowedDetents: [1] });
-  }
-  await view.unmount();
-});
+describe("on Android", () => {
+  beforeEach(() => jest.replaceProperty(Platform, "OS", "android"));
 
-describe.each([
-  ["a short Android phone (360 × 640)", SMALL_ANDROID],
-  ["a tall phone (390 × 844)", TALL_PHONE],
-])("Start production on %s", (_name, metrics) => {
-  it("pins the action outside the scroll, above the navigation bar", async () => {
+  it("opens both production sheets at one full-height stop, so nothing is laid out below the visible part", async () => {
     const view = await render(
-      <SafeAreaProvider initialMetrics={metrics}>
-        <AdvanceJobScreen />
+      <SafeAreaProvider initialMetrics={SMALL_ANDROID}>
+        <JobLayout />
       </SafeAreaProvider>,
     );
-    await screen.findByTestId("timeline-preview");
+    for (const name of ["advance", "progress"]) {
+      expect(mockScreens[name]).toMatchObject({ presentation: "formSheet", sheetAllowedDetents: [1] });
+    }
+    await view.unmount();
+  });
 
-    const footer = screen.getByTestId("flow-footer");
+  describe.each([
+    ["a short phone (360 × 640, three-button bar)", SMALL_ANDROID],
+    ["a tall phone (390 × 844)", TALL_PHONE],
+  ])("Start production on %s", (_name, metrics) => {
+    it("pins the action outside the scroll, above the navigation bar", async () => {
+      const view = await render(
+        <SafeAreaProvider initialMetrics={metrics}>
+          <AdvanceJobScreen />
+        </SafeAreaProvider>,
+      );
+      await screen.findByTestId("timeline-preview");
+
+      const footer = screen.getByTestId("flow-footer");
+      expect(insideScroll(footer as never)).toBe(false);
+      // The inset stacks with the design gap, never replaces it.
+      expect(footer.props.style).toMatchObject({ paddingBottom: metrics.insets.bottom + spacing.lg });
+
+      const button = screen.getByRole("button", { name: "Start production" });
+      expect(insideScroll(button as never)).toBe(false);
+      expect(screen.getByRole("button", { name: "Not yet" })).toBeTruthy();
+      // The scroll still holds the content, so a long note scrolls under the pinned action.
+      expect(insideScroll(screen.getByLabelText("Note for the client") as never)).toBe(true);
+      // And the sheet tells the truth about the money while it waits.
+      expect(screen.getByText("Payment sent, awaiting confirmation")).toBeTruthy();
+      expect(screen.queryByText(/paid in full/i)).toBeNull();
+      await view.unmount();
+    });
+  });
+
+  it("pins Printing progress's action the same way", async () => {
+    mockParams = { id: "ord_1" };
+    (api.getOrder as jest.Mock).mockResolvedValue({ ...job, state: "production" });
+    const view = await render(
+      <SafeAreaProvider initialMetrics={SMALL_ANDROID}>
+        <ProgressScreen />
+      </SafeAreaProvider>,
+    );
+    const footer = await screen.findByTestId("flow-footer");
     expect(insideScroll(footer as never)).toBe(false);
-    // The inset stacks with the design gap, never replaces it.
-    expect(footer.props.style).toMatchObject({ paddingBottom: metrics.insets.bottom + spacing.lg });
-
-    const button = screen.getByRole("button", { name: "Start production" });
-    expect(insideScroll(button as never)).toBe(false);
-    expect(screen.getByRole("button", { name: "Not yet" })).toBeTruthy();
-    // The scroll still holds the content, so a long note scrolls under the pinned action.
-    expect(insideScroll(screen.getByLabelText("Note for the client") as never)).toBe(true);
-    // And the sheet tells the truth about the money while it waits.
-    expect(screen.getByText("Payment sent, awaiting confirmation")).toBeTruthy();
-    expect(screen.queryByText(/paid in full/i)).toBeNull();
+    expect(footer.props.style).toMatchObject({ paddingBottom: SMALL_ANDROID.insets.bottom + spacing.lg });
     await view.unmount();
   });
 });
 
-it("pins Printing progress's action the same way", async () => {
-  mockParams = { id: "ord_1" };
-  (api.getOrder as jest.Mock).mockResolvedValue({ ...job, state: "production" });
-  const view = await render(
-    <SafeAreaProvider initialMetrics={SMALL_ANDROID}>
-      <ProgressScreen />
-    </SafeAreaProvider>,
-  );
-  const footer = await screen.findByTestId("flow-footer");
-  expect(insideScroll(footer as never)).toBe(false);
-  expect(footer.props.style).toMatchObject({ paddingBottom: SMALL_ANDROID.insets.bottom + spacing.lg });
-  await view.unmount();
+describe("on iOS", () => {
+  beforeEach(() => jest.replaceProperty(Platform, "OS", "ios"));
+
+  it("keeps dev's two stops", async () => {
+    const view = await render(
+      <SafeAreaProvider initialMetrics={TALL_PHONE}>
+        <JobLayout />
+      </SafeAreaProvider>,
+    );
+    for (const name of ["advance", "progress"]) {
+      expect(mockScreens[name]).toMatchObject({ presentation: "formSheet", sheetAllowedDetents: [0.6, 1] });
+    }
+    await view.unmount();
+  });
+
+  it("keeps the action at the end of the scroll, as on dev", async () => {
+    const view = await render(
+      <SafeAreaProvider initialMetrics={TALL_PHONE}>
+        <AdvanceJobScreen />
+      </SafeAreaProvider>,
+    );
+    await screen.findByTestId("timeline-preview");
+    expect(screen.queryByTestId("flow-footer")).toBeNull();
+    expect(insideScroll(screen.getByRole("button", { name: "Start production" }) as never)).toBe(true);
+    await view.unmount();
+  });
 });

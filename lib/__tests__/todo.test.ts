@@ -69,6 +69,27 @@ describe("how the client paid", () => {
     expect(paymentLine(confirmed)).toBe("Paid in app");
   });
 
+  it("says the in-app payment has not arrived after a rejected receipt", () => {
+    const rejected = express({
+      state: "payment_authorized",
+      payments: { initial: { method: "qr_manual", status: "not_submitted" } },
+      clientPayment: { methods: ["in_app_qr"], settlement: "daily" },
+    } as never);
+    expect(paymentLine(rejected)).toBe("Payment not received yet");
+    const legacy = express({ payments: { downpayment: { method: "qr_manual", status: "pending_confirmation" } } } as never);
+    expect(paymentLine(legacy)).toBe("Payment sent, awaiting confirmation");
+  });
+
+  it("keeps the cash instruction for cash not yet taken, never a paid line", () => {
+    const cash = express({
+      state: "payment_authorized",
+      paymentMethod: "counter_cash",
+      payments: { initial: { method: "cash", status: "not_submitted" } },
+      clientPayment: { methods: ["counter_cash"], settlement: "daily" },
+    } as never);
+    expect(paymentLine(cash)).toBe("Cash at your counter");
+  });
+
   it("only cash is collected; everything else is already paid at the counter", () => {
     expect(alreadyPaidAtCounter(express())).toBe(true);
     expect(alreadyPaidAtCounter(regular())).toBe(false);

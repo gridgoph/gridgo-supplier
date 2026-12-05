@@ -185,6 +185,51 @@ describe("payment on an accepted job", () => {
     expect(presentJobStatus(confirmed).label).toBe("Client paid in full");
   });
 
+  it("never says paid while the in-app payment has not arrived, a receipt was rejected included", () => {
+    // Operations rejected an early-release receipt: the installment goes back
+    // to not_submitted and the order stays payment_authorized.
+    const rejected = job({
+      id: "o1",
+      state: "payment_authorized",
+      downpaymentPercent: 100,
+      balanceMinor: 0,
+      paymentMethod: "qr_manual",
+      payments: { initial: installment("not_submitted", 14650) },
+    });
+    expect(presentJobStatus(rejected)).toMatchObject({ label: "Payment not received yet", tone: "warning" });
+    const split = job({ ...rejected, downpaymentPercent: 75, balanceMinor: 3000 });
+    expect(presentJobStatus(split).label).toBe("Payment not received yet");
+  });
+
+  it("reads the legacy downpayment alias the same way as initial", () => {
+    const legacy = job({
+      id: "o1",
+      state: "payment_authorized",
+      downpaymentPercent: 100,
+      payments: { downpayment: installment("pending_confirmation", 14650) },
+    });
+    expect(presentJobStatus(legacy).label).toBe("Payment sent, awaiting confirmation");
+    const confirmed = job({ ...legacy, payments: { downpayment: installment("confirmed", 14650) } });
+    expect(presentJobStatus(confirmed).label).toBe("Client paid in full");
+  });
+
+  it("says cash is to collect at pickup, never paid, until the cash is taken", () => {
+    const cash = job({
+      id: "o1",
+      state: "payment_authorized",
+      downpaymentPercent: 100,
+      balanceMinor: 0,
+      paymentMethod: "counter_cash",
+      payments: { initial: { ...installment("not_submitted", 14650), method: "cash" } },
+    });
+    expect(presentJobStatus(cash)).toMatchObject({ label: "Cash to collect at pickup" });
+  });
+
+  it("keeps today's wording when the payload carries no payment status", () => {
+    const bare = job({ id: "o1", state: "payment_authorized", downpaymentPercent: 100 });
+    expect(presentJobStatus(bare).label).toBe("Client paid in full");
+  });
+
   it("keeps \"Downpayment in\" for a real 75% downpayment", () => {
     const split = job({
       id: "o1",

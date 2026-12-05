@@ -1,5 +1,5 @@
 import { useState, type ReactNode } from "react";
-import { Text, View } from "react-native";
+import { Platform, Text, View } from "react-native";
 import { KeyboardStickyView } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -27,7 +27,9 @@ type Props = {
   /**
    * Pin the action under the scroll instead of at its end. Set it on a screen
    * presented as a sheet, where the content can run past the bottom of a short
-   * phone and the step's one button must stay on screen.
+   * phone and the step's one button must stay on screen. Android only: iOS
+   * form sheets can size the first scroll view to the whole sheet and hide a
+   * sibling footer, so iOS keeps the action at the end of the scroll.
    */
   pinFooter?: boolean;
 };
@@ -43,7 +45,7 @@ type Props = {
  * what makes the keyboard case simple: one surface moves, so the focused field
  * and the button it leads to are reachable by the same scroll.
  *
- * A sheet (`pinFooter`) pins it instead (gridgo-supplier#350): on a 360 × 640
+ * An Android sheet (`pinFooter`) pins it instead (gridgo-supplier#350): on a 360 × 640
  * phone Start production's content is taller than the sheet, and a button at
  * the end of it sat under the navigation bar where nothing scrolled it into
  * view. The pinned footer stacks the bottom inset on its own padding, rides the
@@ -114,7 +116,7 @@ export function FlowScreen({
     </View>
   );
 
-  if (pinFooter) {
+  if (pinFooter && Platform.OS === "android") {
     return (
       <View className="gg-screen">
         <FormScrollView
