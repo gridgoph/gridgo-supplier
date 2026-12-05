@@ -439,10 +439,15 @@ export function fileReplacement(order: ReplacementOrder) {
   if (!row) return null;
   const pending = obj(row.pending);
   const latest = obj(row.latest);
+  // gridgo-api#559: while the client tops up, work waits. Absent on an older GRIDGO.
+  const hold = obj(row.workHold);
+  const workHold = hold ? { deadlineAt: str(hold.deadlineAt) } : null;
+  const refundRequired = latest?.refundRequired === true;
   return {
     locked: row.locked === true,
+    workHold,
     answer: str(latest?.shopAnswer),
-    refundRequired: latest?.refundRequired === true,
+    refundRequired,
     pending: pending && str(pending.id) ? {
       id: String(pending.id),
       answerBy: str(pending.answerBy),
@@ -451,6 +456,8 @@ export function fileReplacement(order: ReplacementOrder) {
       unit: str(obj(pending.product)?.unit),
       print: readPrint(pending.printSettings),
     } : null,
+    /** No printing, no ready, no production file: a review, a refusal or a top-up hold. */
+    stopsWork: Boolean((pending && str(pending.id)) || refundRequired || workHold),
   };
 }
 

@@ -219,7 +219,7 @@ function presentRiderPacksStatus(
  */
 export function actionsForJob(order: JobActionOrder, now: Date = new Date()): SupplierAction[] {
   const replacement = fileReplacement(order);
-  if (replacement?.pending || replacement?.refundRequired || refundStanding(order) !== "none") return [];
+  if (replacement?.stopsWork || refundStanding(order) !== "none") return [];
   // A job the shop let go, or one a declined deadline request stopped, is held
   // by GRIDGO while the client chooses; it refuses every step.
   if (shopRelease(order)) return [];

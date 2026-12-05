@@ -38,7 +38,7 @@ function FocusedPrint({ id }: { id: string }) {
   const [startError, setStartError] = useState<string | null>(null);
   const sending = useRef(false);
   const replacement = job && fileReplacement(job);
-  const held = Boolean(replacement?.pending || replacement?.refundRequired);
+  const held = Boolean(replacement?.stopsWork);
   const canStart = job?.state === "payment_authorized" && actionsForJob(job).some((a) => a.kind === "start_production");
   const printing = job?.state === "production" || job?.state === "supplier_self_qc";
   if (race && held) setRace(false);

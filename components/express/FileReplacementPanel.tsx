@@ -21,6 +21,13 @@ function refusalLine(job: Order) {
     : refundLine;
 }
 
+/** The amount and the new file stay with the client; the shop learns only that work waits. */
+export function holdLine(deadlineAt: string | null) {
+  const by = deadlineAt ? formatClockTime(new Date(deadlineAt)) : null;
+  return by ? `Do not print yet. The client is paying for a file change until ${by}. GRIDGO tells you what to print next.`
+    : "Do not print yet. GRIDGO is checking the client's payment for a file change. It tells you what to print next.";
+}
+
 export function FileReplacementPanel({ job, reload }: Props) {
   const replacement = fileReplacement(job);
   if (!replacement) return null;
@@ -28,6 +35,7 @@ export function FileReplacementPanel({ job, reload }: Props) {
     return <ReviewPanel key={replacement.pending.id} job={job} reload={reload} review={replacement.pending} />;
   }
   const message = replacement.refundRequired ? `Do not print this job. ${refusalLine(job)}`
+    : replacement.workHold ? holdLine(replacement.workHold.deadlineAt)
     : replacement.locked ? "Printing has started. The print file is locked."
     : replacement.answer === "accepted" ? "Replacement accepted. Use the new print file." : null;
   return message ? <Text accessibilityLiveRegion="polite" className="text-body font-medium text-text-primary">{message}</Text> : null;

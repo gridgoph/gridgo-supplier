@@ -193,7 +193,7 @@ export default function JobWorkspaceScreen() {
   }
 
   const replacement = fileReplacement(job);
-  if (replacement?.pending || replacement?.refundRequired) {
+  if (replacement?.stopsWork) {
     return (
       <ScrollView className="gg-screen" contentContainerClassName="gg-page gap-4 pt-4"
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} />}>

@@ -208,3 +208,26 @@ it("recovers a missed paid timeout from the order notification after access is w
   expect(screen.getByText(/settles the refund/)).toBeTruthy();
   expect(api.scopedArtworkUrl).not.toHaveBeenCalled();
 });
+
+it("holds Print and Ready during the client's top-up, past its deadline, and says nothing of the amount", async () => {
+  const past = new Date(Date.now() - 60_000).toISOString();
+  const held = job({ locked: false, workHold: { reason: "awaiting_client_top_up", deadlineAt: past } }, "production");
+  expect(actionsForJob(held)).toEqual([]);
+  jest.mocked(api.getOrder).mockResolvedValue(held);
+  await render(<PrintScreen />);
+  expect(await screen.findByText(/Do not print yet. The client is paying for a file change until/)).toBeTruthy();
+  expect(screen.queryByText("Start printing")).toBeNull();
+  expect(screen.queryByText("It's ready")).toBeNull();
+  expect(api.scopedArtworkUrl).not.toHaveBeenCalled();
+});
+
+it("says GRIDGO is checking the payment when the hold has no deadline, and the card withholds its actions", async () => {
+  const held = job({ locked: false, workHold: { reason: "awaiting_client_top_up", deadlineAt: null } });
+  await render(<ExpressJobCard job={held} reload={reload} staff={false} />);
+  expect(screen.getByText(/GRIDGO is checking the client's payment/)).toBeTruthy();
+  expect(screen.queryByText("Start printing")).toBeNull();
+});
+
+it("keeps ordinary actions when GRIDGO sends no hold", () => {
+  expect(actionsForJob(job({ locked: false }, "production")).length).toBeGreaterThan(0);
+});

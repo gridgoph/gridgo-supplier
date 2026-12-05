@@ -67,7 +67,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   const details = () => router.push({ pathname: "/job/[id]", params: { id: job.id } });
 
   const replacement = fileReplacement(job);
-  if (replacement?.pending || replacement?.refundRequired) {
+  if (replacement?.stopsWork) {
     return (
       <View className="gap-3 rounded-card border-2 border-accent bg-surface-high p-4">
         <OrderReference id={job.id} />
