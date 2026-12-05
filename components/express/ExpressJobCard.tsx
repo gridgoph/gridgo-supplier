@@ -18,7 +18,7 @@ import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
 import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
-import { expressGroup, fileReplacement, pinHandover } from "@/lib/expressOrder";
+import { expressGroup, fileReplacement, pinHandover, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { isDiscussing, priceDiscussionOf } from "@/lib/priceDiscussion";
 import { counterWorkLine, expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
 import { useHomePrinter } from "@/store/homePrinter";
@@ -177,7 +177,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
         </View>
       ) : offer && expired ? (
         <Text className="text-body text-text-secondary" testID="express-card-expired">
-          Time&apos;s up. GRIDGO sent it to the next shop.
+          Time&apos;s up. {unpaidReplacementOutcome(job) ?? "GRIDGO sent it to the next shop."}
         </Text>
       ) : offer ? (
         <View className="gap-3">

@@ -444,6 +444,12 @@ export function fileReplacement(order: ReplacementOrder) {
   };
 }
 
+/** A re-sent unpaid offer leaves the client with Disagree choices or the shop map. */
+export function unpaidReplacementOutcome(order: ReplacementOrder & { state?: string }) {
+  if (order.state !== "supplier_assigned" || !fileReplacement(order)) return null;
+  return "The client can choose another printer or cancel. They haven't paid for this offer.";
+}
+
 export type ExpressArtworkRead = { fileId: string; previewPath: string; downloadPath: string };
 
 /** Only send shop credentials to the two routes for this order and this file. */

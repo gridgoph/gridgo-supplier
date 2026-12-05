@@ -114,3 +114,23 @@ it("keeps the Express screen when GRIDGO stops showing the order to this shop", 
   expect(screen.queryByText(/not reachable/)).toBeNull();
   await view.unmount();
 });
+
+it("explains the client's choices when an unpaid replacement offer is refused", async () => {
+  const original = offer();
+  (api.getOrder as jest.Mock).mockResolvedValue({
+    ...original,
+    expressOrder: {
+      ...(original.expressOrder as object),
+      acceptFlow: 2, fileReplacement: { changesLeft: 1, pending: null, latest: null },
+    },
+  });
+  (api.declineExpress as jest.Mock).mockResolvedValue({});
+  const view = await render(<DeclineJobScreen />);
+  await fireEvent.press(await screen.findByText("Printer is down"));
+  expect(screen.getByText(/client can choose another printer or cancel/i)).toBeTruthy();
+  await fireEvent.press(screen.getByText("Refuse offer"));
+  expect(await screen.findByText("Offer refused")).toBeTruthy();
+  expect(screen.queryByText("Sent to another shop")).toBeNull();
+  expect(api.declineExpress).toHaveBeenCalledWith("ord_x", "Printer is down");
+  await view.unmount();
+});

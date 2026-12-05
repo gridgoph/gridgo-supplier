@@ -30,7 +30,7 @@ import {
   handoffLine,
 } from "@/lib/expressAlert";
 import { EXTRAS_NOTE, acceptTotalMinor, canEditExtras, extraCountLine, nextExtras, shopExtrasOf } from "@/lib/expressExtras";
-import { expressView, isAcceptFirstExpress } from "@/lib/expressOrder";
+import { expressView, isAcceptFirstExpress, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { formatPhp, formatPhpShort } from "@/lib/money";
 import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
 import {
@@ -85,6 +85,7 @@ export default function ExpressOfferScreen() {
   const user = useSession((s) => s.user);
   const staff = isShopStaff(user);
   const view = job ? expressView(job) : null;
+  const unpaidOutcome = job ? unpaidReplacementOutcome(job) : null;
   const fileIds = useMemo(
     () => (view?.prints ?? []).map((print) => print.fileId).filter((id): id is string => Boolean(id)),
     [view],
@@ -318,7 +319,7 @@ export default function ExpressOfferScreen() {
       useToasts.getState().show({
         id: `express-declined-${job.id}`,
         title: "Declined",
-        body: movedOn ? "It went to the next shop." : "",
+        body: movedOn ? "It went to the next shop." : unpaidOutcome ?? "",
       });
       leave();
     } catch (e) {
@@ -375,7 +376,7 @@ export default function ExpressOfferScreen() {
                 {clockKnown ? formatCountdown(remainingMs) : "Checking…"}
               </Text>
             </View>
-            {job && goesToNextShop(job) ? (
+            {job && !unpaidOutcome && goesToNextShop(job) ? (
               <Text className="text-body text-accent-on" style={{ opacity: 0.8 }} testID="express-alert-next-shop">
                 Next shop at 0:00
               </Text>
@@ -589,6 +590,8 @@ export default function ExpressOfferScreen() {
             </Text>
             {outcome === "priced" ? (
               result?.line ? <Text className="text-body text-text-secondary">{result.line}</Text> : null
+            ) : (outcome === "timed_out" || outcome === "declined") && unpaidOutcome ? (
+              <Text className="text-body text-text-secondary">{unpaidOutcome}</Text>
             ) : (outcome === "timed_out" || outcome === "declined") && job && !goesToNextShop(job) ? null : (
               <Text className="text-body text-text-secondary">
                 {outcome === "accepted" && !acceptFirst ? "It's on To do." : OUTCOME_LINE[outcome]}

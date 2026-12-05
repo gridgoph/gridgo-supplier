@@ -10,7 +10,7 @@ import { CheckboxRow } from "@/components/controls/CheckboxRow";
 import * as api from "@/lib/api";
 import { acceptWindow } from "@/lib/acceptWindow";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
-import { expressView } from "@/lib/expressOrder";
+import { expressView, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { hasSpecialInstructions } from "@/lib/orderChanges";
 
 type Props = {
@@ -85,7 +85,7 @@ export function ExpressAcceptFlow({ job, reload, staff }: Props) {
       {view ? <ExpressOffer order={job} view={view} hideEarnings={staff} onExpire={onExpire} /> : null}
       {expired ? (
         <Text className="text-body text-text-secondary" testID="express-expired">
-          Time&apos;s up. GRIDGO sent it to the next shop.
+          Time&apos;s up. {unpaidReplacementOutcome(job) ?? "GRIDGO sent it to the next shop."}
         </Text>
       ) : needsTick ? (
         <View className="gap-2">
