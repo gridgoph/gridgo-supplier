@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Stack } from "expo-router";
 
@@ -16,9 +17,21 @@ import { isShopOwner, useSession } from "@/store/session";
  * screens: each is a commitment with fields to fill and consequences to read,
  * and a sheet would crop them and invite a half-filled form to be swiped away.
  * A production update is the opposite — one short, reversible step over a job
- * the shop is already looking at — so it is presented as a sheet, sized to its
- * own content, with the job still visible behind it.
+ * the shop is already looking at — so it is presented as a sheet that drags
+ * away, with the job still behind it.
  */
+/**
+ * Android lays a form sheet's content out at its tallest stop, so at a lower
+ * stop the action sat below the visible part with nothing to scroll it up
+ * (gridgo-supplier#350): one full-height stop, with `FlowScreen` pinning the
+ * action. iOS sizes the sheet natively and the pinned layout is unproven
+ * there, so it keeps its two stops — enough for the choice and the note, and
+ * all the way up once the keyboard is in the way.
+ */
+function productionSheetDetents(): number[] {
+  return Platform.OS === "android" ? [1] : [0.6, 1];
+}
+
 export default function JobLayout() {
   const scheme = useThemeName();
   const { top } = useSafeAreaInsets();
@@ -48,9 +61,7 @@ export default function JobLayout() {
         options={{
           title: "Production update",
           presentation: "formSheet",
-          // Two stops: enough for the choice and the note, and all the way up
-          // once the keyboard is in the way.
-          sheetAllowedDetents: [0.6, 1],
+          sheetAllowedDetents: productionSheetDetents(),
           sheetGrabberVisible: true,
           sheetCornerRadius: radius.card,
           sheetElevation: 24,
@@ -62,7 +73,7 @@ export default function JobLayout() {
         options={{
           title: "Printing progress",
           presentation: "formSheet",
-          sheetAllowedDetents: [0.6, 1],
+          sheetAllowedDetents: productionSheetDetents(),
           sheetGrabberVisible: true,
           sheetCornerRadius: radius.card,
           sheetElevation: 24,

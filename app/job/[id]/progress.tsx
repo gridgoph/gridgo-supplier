@@ -86,6 +86,7 @@ export default function ProgressScreen() {
       lede="The client sees this count on their order. It does not send them a notification."
       subject={job?.title}
       actionError={problem}
+      pinFooter
       footer={
         open ? (
           <PrimaryButton label={busy ? "Saving…" : "Save progress"} disabled={busy} onPress={() => void save()} />

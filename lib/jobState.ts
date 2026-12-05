@@ -7,7 +7,7 @@ import { CURRENT_PAYOUT_PLAN, milestoneDefinition, nextShopProof } from "@/lib/m
 import { counterCheck, presentCheckCodes } from "@/lib/pickupCheck";
 import { needsPackingPhoto } from "@/lib/packingPhoto";
 import { expressReadyNow, packagingCheck, packagingHeld } from "@/lib/packagingReadiness";
-import { paysInFull } from "@/lib/payment";
+import { clientPaymentStanding, paysInFull, unconfirmedPaymentLabel } from "@/lib/payment";
 import { needsProductionPhoto } from "@/lib/productionPhoto";
 import { owesReceiptScan } from "@/lib/receiptScan";
 import { presentRefundTimelineNote, refundStanding, refundStatus } from "@/lib/refund";
@@ -82,7 +82,7 @@ export type StatePresentation = {
  */
 export function presentOrderState(
   state: string,
-  payment?: Partial<Pick<Order, "payments" | "downpaymentPercent" | "balanceMinor">>,
+  payment?: Partial<Pick<Order, "payments" | "paymentMethod" | "downpaymentPercent" | "balanceMinor">>,
 ): StatePresentation {
   switch (state) {
     case "supplier_assigned":
@@ -95,10 +95,20 @@ export function presentOrderState(
       // A status says where the job stands; the button says what to do about
       // it. Naming the next action here made both read the same words twice.
       // "Client" because "Paid in full" alone is the shop's own payout below.
-      if (payment && paysInFull(payment)) {
-        return { label: "Client paid in full", tone: "success", icon: "circle-check" };
+      // Paid wording only once GRIDGO is known to have the money, though work
+      // may already start. Without a payment status (Staff reads, older
+      // payloads) the chip names the work, never a payment.
+      const standing = payment ? clientPaymentStanding(payment) : null;
+      if (standing === "confirmed") {
+        return paysInFull(payment!)
+          ? { label: "Client paid in full", tone: "success", icon: "circle-check" }
+          : { label: "Downpayment in", tone: "success", icon: "circle-check" };
       }
-      return { label: "Downpayment in", tone: "success", icon: "circle-check" };
+      const waiting = unconfirmedPaymentLabel(standing);
+      if (waiting) {
+        return { label: waiting, tone: standing === "not_received" ? "warning" : "info", icon: "clock" };
+      }
+      return { label: "Ready to start", tone: "info", icon: "clock" };
     case "production":
       return { label: "In production", tone: "info", icon: "square-pen" };
     case "supplier_self_qc":
