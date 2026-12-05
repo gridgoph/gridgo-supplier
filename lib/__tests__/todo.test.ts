@@ -50,7 +50,7 @@ describe("how the client paid", () => {
   it("names in-app, cash to the rider and voucher, and nothing it does not know", () => {
     expect(paymentLine(express())).toBe("Paid in app");
     expect(paymentLine(regular())).toBe("Cash to the rider");
-    expect(paymentLine(express({ payments: { initial: { method: "gridgo_voucher" } } } as never))).toBe("Paid by voucher");
+    expect(paymentLine(express({ payments: { initial: { method: "gridgo_voucher", status: "confirmed" } } } as never))).toBe("Paid by voucher");
     expect(paymentLine(express({ paymentMethod: null, payments: {} } as never))).toBeNull();
   });
 
@@ -88,6 +88,23 @@ describe("how the client paid", () => {
       clientPayment: { methods: ["counter_cash"], settlement: "daily" },
     } as never);
     expect(paymentLine(cash)).toBe("Cash at your counter");
+  });
+
+  it("names the method without claiming payment when the payload carries no status", () => {
+    // Staff, Managers and shared phones get no payments from GRIDGO.
+    const staffRead = express({ payments: undefined, paymentMethod: "qr_manual" } as never);
+    expect(paymentLine(staffRead)).toBe("In-app payment");
+    const recorded = express({
+      payments: undefined,
+      clientPayment: { methods: ["in_app_qr", "voucher"], settlement: "daily" },
+    } as never);
+    expect(paymentLine(recorded)).toBe("In-app payment + voucher");
+    expect(paymentLine(express({ payments: { initial: { method: "gridgo_voucher" } } } as never))).toBe("Voucher payment");
+  });
+
+  it("agrees with the chip on a cash-on-delivery order not yet paid", () => {
+    const cod = regular({ state: "payment_authorized", payments: { initial: { method: "cash", status: "not_submitted" } } } as never);
+    expect(paymentLine(cod)).toBe("Cash to the rider");
   });
 
   it("only cash is collected; everything else is already paid at the counter", () => {

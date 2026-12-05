@@ -46,12 +46,27 @@ export function paymentLine(
   const standing = clientPaymentStanding(order);
   if (standing === "sent") return PAYMENT_SENT_LABEL;
   if (standing === "not_received") return PAYMENT_NOT_RECEIVED_LABEL;
+  // Without a known confirmation (Staff reads carry no payments) the line
+  // names the method and claims nothing.
+  const paid = standing === "confirmed";
   // GRIDGO's own record of every method the client used wins: it is the only
   // one that says a job was paid partly by voucher and partly in the app.
   const recorded = clientPaymentLine(readClientPayment(order.clientPayment));
-  if (recorded) return recorded;
+  if (recorded) return paid ? recorded : unclaimed(recorded);
   const kind = paymentKind(order);
-  return kind ? PAYMENT_LINE[kind] : null;
+  if (!kind) return null;
+  return paid ? PAYMENT_LINE[kind] : METHOD_ONLY_LINE[kind];
+}
+
+const METHOD_ONLY_LINE: Record<PaymentKind, string> = {
+  in_app: "In-app payment",
+  cash: "Cash to the rider",
+  voucher: "Voucher payment",
+};
+
+/** "Paid in app + voucher" → "In-app payment + voucher": the method, not a claim. */
+function unclaimed(line: string): string {
+  return line.replace(/^Paid in app/, METHOD_ONLY_LINE.in_app).replace(/^Paid by voucher/, METHOD_ONLY_LINE.voucher);
 }
 
 /**

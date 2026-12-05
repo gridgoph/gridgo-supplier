@@ -9,6 +9,7 @@ import { needsPackingPhoto } from "@/lib/packingPhoto";
 import { expressReadyNow, packagingCheck, packagingHeld } from "@/lib/packagingReadiness";
 import {
   CASH_DUE_LABEL,
+  CASH_TO_RIDER_LABEL,
   PAYMENT_NOT_RECEIVED_LABEL,
   PAYMENT_SENT_LABEL,
   clientPaymentStanding,
@@ -101,20 +102,25 @@ export function presentOrderState(
       // A status says where the job stands; the button says what to do about
       // it. Naming the next action here made both read the same words twice.
       // "Client" because "Paid in full" alone is the shop's own payout below.
-      // Paid wording only once GRIDGO confirms the money, though work may
-      // already start; no payment status at all keeps the older wording.
+      // Paid wording only once GRIDGO is known to have the money, though work
+      // may already start. Without a payment status (Staff reads, older
+      // payloads) the chip names the work, never a payment.
       switch (payment ? clientPaymentStanding(payment) : null) {
+        case "confirmed":
+          return paysInFull(payment!)
+            ? { label: "Client paid in full", tone: "success", icon: "circle-check" }
+            : { label: "Downpayment in", tone: "success", icon: "circle-check" };
         case "sent":
           return { label: PAYMENT_SENT_LABEL, tone: "info", icon: "clock" };
         case "not_received":
           return { label: PAYMENT_NOT_RECEIVED_LABEL, tone: "warning", icon: "clock" };
         case "cash_due":
           return { label: CASH_DUE_LABEL, tone: "info", icon: "clock" };
+        case "cash_to_rider":
+          return { label: CASH_TO_RIDER_LABEL, tone: "info", icon: "clock" };
+        default:
+          return { label: "Ready to start", tone: "info", icon: "clock" };
       }
-      if (payment && paysInFull(payment)) {
-        return { label: "Client paid in full", tone: "success", icon: "circle-check" };
-      }
-      return { label: "Downpayment in", tone: "success", icon: "circle-check" };
     case "production":
       return { label: "In production", tone: "info", icon: "square-pen" };
     case "supplier_self_qc":

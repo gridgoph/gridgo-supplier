@@ -236,13 +236,22 @@ describe("how each job was paid", () => {
   });
 
   it("puts GRIDGO's recorded methods on job cards ahead of the older payment method", () => {
+    const confirmed = { initial: { method: "qr_manual", status: "confirmed" } } as never;
+    expect(
+      paymentLine({
+        paymentMethod: "qr_manual",
+        payments: confirmed,
+        clientPayment: { methods: ["in_app_qr", "voucher"], settlement: "daily" },
+      }),
+    ).toBe("Paid in app + voucher");
+    expect(paymentLine({ paymentMethod: "qr_manual", payments: confirmed })).toBe("Paid in app");
+    // No payment status (a Staff read): the methods, never a claim of payment.
     expect(
       paymentLine({
         paymentMethod: "qr_manual",
         clientPayment: { methods: ["in_app_qr", "voucher"], settlement: "daily" },
       }),
-    ).toBe("Paid in app + voucher");
-    expect(paymentLine({ paymentMethod: "qr_manual" })).toBe("Paid in app");
+    ).toBe("In-app payment + voucher");
   });
 });
 

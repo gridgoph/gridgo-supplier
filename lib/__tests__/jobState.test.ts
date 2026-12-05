@@ -161,11 +161,12 @@ describe("payment on an accepted job", () => {
   });
 
   it("reads any one paid-in-full signal, as the client app does", () => {
-    const partial = { id: "o1", state: "payment_authorized" } as const;
+    const initial = installment("confirmed", 112500);
+    const partial = { id: "o1", state: "payment_authorized", payments: { initial } } as const;
     expect(presentJobStatus(job({ ...partial, downpaymentPercent: 100 })).label).toBe("Client paid in full");
     expect(presentJobStatus(job({ ...partial, balanceMinor: 0 })).label).toBe("Client paid in full");
     expect(
-      presentJobStatus(job({ ...partial, payments: { balance: installment("not_required", 0) } })).label,
+      presentJobStatus(job({ ...partial, payments: { initial, balance: installment("not_required", 0) } })).label,
     ).toBe("Client paid in full");
   });
 
@@ -225,9 +226,22 @@ describe("payment on an accepted job", () => {
     expect(presentJobStatus(cash)).toMatchObject({ label: "Cash to collect at pickup" });
   });
 
-  it("keeps today's wording when the payload carries no payment status", () => {
-    const bare = job({ id: "o1", state: "payment_authorized", downpaymentPercent: 100 });
-    expect(presentJobStatus(bare).label).toBe("Client paid in full");
+  it("never claims payment when the payload carries no payment status (Staff reads, older payloads)", () => {
+    const bare = job({ id: "o1", state: "payment_authorized", downpaymentPercent: 100, balanceMinor: 0 });
+    expect(presentJobStatus(bare)).toMatchObject({ label: "Ready to start", tone: "info" });
+    expect(presentJobStatus(job({ ...bare, downpaymentPercent: 75 })).label).toBe("Ready to start");
+    expect(presentOrderState("payment_authorized").label).toBe("Ready to start");
+  });
+
+  it("says cash to the rider, never pickup, on a cash-on-delivery order not yet paid", () => {
+    const cod = job({
+      id: "o1",
+      state: "payment_authorized",
+      fulfillmentMode: "delivery",
+      paymentMethod: "cash",
+      payments: { initial: { ...installment("not_submitted", 14650), method: "cash" } },
+    });
+    expect(presentJobStatus(cod).label).toBe("Cash to the rider");
   });
 
   it("keeps \"Downpayment in\" for a real 75% downpayment", () => {
@@ -238,7 +252,6 @@ describe("payment on an accepted job", () => {
       payments: { initial: installment("confirmed", 84375), final_online: installment("not_submitted", 28125) },
     });
     expect(presentJobStatus(split).label).toBe("Downpayment in");
-    expect(presentOrderState("payment_authorized").label).toBe("Downpayment in");
   });
 
   it("never puts an amount in the label", () => {

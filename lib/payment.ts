@@ -28,11 +28,15 @@ export function paysInFull(
  * - `confirmed`: GRIDGO has the money.
  * - `sent`: a receipt waits for Operations.
  * - `not_received`: an in-app payment that has not arrived (or was rejected).
- * - `cash_due`: cash the shop collects at pickup.
- * - `null`: the payload says nothing usable (Staff reads carry no `payments`),
- *   so callers keep their older wording rather than guess.
+ * - `cash_due`: cash the shop collects at pickup — only on the order's own
+ *   `counter_cash` method, since a rider's cash-on-delivery order carries the
+ *   same unpaid cash installment.
+ * - `cash_to_rider`: any other cash not yet taken.
+ * - `null`: the payload says nothing usable (Staff reads carry no `payments`).
+ *   Nothing is paid until it is known to be, so callers name the work or the
+ *   method, never a payment.
  */
-export type ClientPaymentStanding = "confirmed" | "sent" | "not_received" | "cash_due";
+export type ClientPaymentStanding = "confirmed" | "sent" | "not_received" | "cash_due" | "cash_to_rider";
 
 const SETTLED = new Set(["confirmed", "legacy_confirmed", "not_required"]);
 
@@ -45,7 +49,8 @@ export function clientPaymentStanding(
   if (SETTLED.has(status)) return "confirmed";
   if (status === "pending_confirmation") return "sent";
   const method = initial.method ?? order.paymentMethod ?? null;
-  if (method === "cash" || method === "counter_cash") return "cash_due";
+  if (order.paymentMethod === "counter_cash") return "cash_due";
+  if (method === "cash" || method === "counter_cash") return "cash_to_rider";
   if (method === "qr_manual") return "not_received";
   return null;
 }
@@ -54,3 +59,4 @@ export function clientPaymentStanding(
 export const PAYMENT_SENT_LABEL = "Payment sent, awaiting confirmation";
 export const PAYMENT_NOT_RECEIVED_LABEL = "Payment not received yet";
 export const CASH_DUE_LABEL = "Cash to collect at pickup";
+export const CASH_TO_RIDER_LABEL = "Cash to the rider";
