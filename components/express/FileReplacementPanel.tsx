@@ -10,11 +10,12 @@ import { liveGeneration } from "@/lib/live";
 import { paidReplacementResult, recordReplacementResult, refundLine } from "@/hooks/useReplacementResult";
 import { getOrder, respondToFileReplacement, type Order } from "@/lib/api";
 import { formatClockTime } from "@/lib/dates";
+import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { expressArtworkReads, fileReplacement, printChips, rangeLine } from "@/lib/expressOrder";
 import { serverClockKnown, serverNow } from "@/lib/serverClock";
 import { useToasts } from "@/store/toasts";
 
-type Props = { job: Order; reload: () => Promise<unknown> };
+type Props = { job: Order; reload: () => Promise<unknown>; inCard?: boolean };
 type Review = NonNullable<NonNullable<ReturnType<typeof fileReplacement>>["pending"]>;
 function refusalLine(job: Order) {
   return job.reviewData ? "GRIDGO records a simulated refund before the client can choose another shop."
@@ -23,25 +24,25 @@ function refusalLine(job: Order) {
 
 /** The amount and the new file stay with the client; the shop learns only that work waits. */
 export function holdLine(deadlineAt: string | null) {
-  const by = deadlineAt ? formatClockTime(new Date(deadlineAt)) : null;
+  const by = deadlineAt ? formatClockTime(new Date(deadlineAt), { seconds: false }) : null;
   return by ? `Do not print yet. The client is paying for a file change until ${by}. GRIDGO tells you what to print next.`
     : "Do not print yet. GRIDGO is checking the client's payment for a file change. It tells you what to print next.";
 }
 
-export function FileReplacementPanel({ job, reload }: Props) {
+export function FileReplacementPanel({ job, reload, inCard = false }: Props) {
   const replacement = fileReplacement(job);
   if (!replacement) return null;
   if (replacement.pending && !replacement.locked) {
-    return <ReviewPanel key={replacement.pending.id} job={job} reload={reload} review={replacement.pending} />;
+    return <ReviewPanel key={replacement.pending.id} job={job} reload={reload} review={replacement.pending} inCard={inCard} />;
   }
   const message = replacement.refundRequired ? `Do not print this job. ${refusalLine(job)}`
     : replacement.workHold ? holdLine(replacement.workHold.deadlineAt)
-    : replacement.locked ? "Printing has started. The print file is locked."
+    : replacement.locked && replacement.answer ? "Printing has started. The print file is locked."
     : replacement.answer === "accepted" ? "Replacement accepted. Use the new print file." : null;
   return message ? <Text accessibilityLiveRegion="polite" className="text-body font-medium text-text-primary">{message}</Text> : null;
 }
 
-function ReviewPanel({ job, reload, review }: Props & { review: Review }) {
+function ReviewPanel({ job, reload, review, inCard }: Props & { review: Review }) {
   const [busy, setBusy] = useState(false);
   const [sent, setSent] = useState(false);
   const [error, setError] = useState("");
@@ -52,8 +53,18 @@ function ReviewPanel({ job, reload, review }: Props & { review: Review }) {
   const deadline = Date.parse(review.answerBy ?? "");
   const expired = serverClockKnown() && now.getTime() >= deadline;
   const read = expressArtworkReads(job).find((entry) => entry.fileId === review.print?.fileId);
-  const settings = review.print ? [...printChips(review.print), rangeLine(review.print)].filter(Boolean).join(" · ") : "";
   const unit = review.unit === "page" || review.unit === "sheet" ? review.unit : "unit";
+  const counted = review.oldCount != null && review.newCount != null;
+  // The change line already says the count; the chips say how to print it.
+  const chips = review.print ? printChips(review.print).slice(counted && review.print.pages != null ? 1 : 0) : [];
+  const settings = review.print ? [...chips, rangeLine(review.print)].filter(Boolean).join(" · ") : "";
+  const answerBy = Number.isFinite(deadline) ? formatClockTime(new Date(deadline), { seconds: false }) : null;
+  // A shop that looked away still hears that the job left (the refusal path toasts too).
+  const toastExpiry = expired && !sent;
+  useEffect(() => {
+    if (toastExpiry) useToasts.getState().show({ id: `${review.id}:expired`, title: "Review time is up",
+      body: "This job left your list. Do not print it." });
+  }, [toastExpiry, review.id]);
 
   async function respond(decision: "accept" | "decline") {
     if (pending.current || sent || (serverClockKnown() && serverNow().getTime() >= deadline)) return;
@@ -84,8 +95,9 @@ function ReviewPanel({ job, reload, review }: Props & { review: Review }) {
           body: refusalLine(job),
         });
       }
-    } catch {
-      setError("Could not confirm your answer. Check the current review before trying again.");
+    } catch (e) {
+      const base = humanizeApiError(e, offlineMessage(decision === "accept" ? "accept the new file" : "refuse the new file"));
+      setError(answerBy ? `${base} Answer by ${answerBy}.` : base);
     } finally {
       try { if (mounted.current) await reload(); }
       finally { pending.current = false; setBusy(false); }
@@ -93,11 +105,11 @@ function ReviewPanel({ job, reload, review }: Props & { review: Review }) {
   }
 
   return (
-    <View className="gg-panel gap-3" accessibilityLiveRegion="polite">
-      <Text className="text-h2 text-text-primary">Review replacement file</Text>
-      {Number.isFinite(deadline) && review.answerBy ? (
+    <View className={inCard ? "gap-3" : "gg-panel gap-3"} accessibilityLiveRegion="polite">
+      <Text className={inCard ? "text-h3 text-text-primary" : "text-h2 text-text-primary"}>The client sent a new file</Text>
+      {answerBy && review.answerBy ? (
         <View className="flex-row flex-wrap items-center justify-between gap-2">
-          <Text className="text-body font-medium text-text-primary">Answer by {formatClockTime(new Date(deadline))}</Text>
+          <Text className="text-body font-medium text-text-primary">Answer by {answerBy}</Text>
           <CountdownPill deadlineAt={review.answerBy} purpose="left to review" onExpire={() => void reload()} />
         </View>
       ) : null}
@@ -105,18 +117,18 @@ function ReviewPanel({ job, reload, review }: Props & { review: Review }) {
         <Text className="text-body text-text-secondary">{expired ? "Review time is up." : "Answer received."} Refreshing this job…</Text>
       ) : (
         <>
-          {review.oldCount != null && review.newCount != null ? (
+          {counted ? (
             <Text className="text-body-lg font-medium text-text-primary">{review.oldCount} → {review.newCount} {unit}{review.newCount === 1 ? "" : "s"}</Text>
           ) : null}
           {settings ? <Text className="text-body text-text-secondary">{settings}</Text> : null}
-          {read ? <ExpressArtwork key={read.fileId} read={read} label="Replacement file" previewOnly /> :
-            <Text className="text-body text-text-secondary">The replacement preview is unavailable.</Text>}
-          <Text className="text-body text-text-secondary">Accept to print the new file. Refusing or missing the deadline ends this job for your shop. {refusalLine(job)}</Text>
+          {read ? <ExpressArtwork key={read.fileId} read={read} label="New file" /> :
+            <Text className="text-body text-text-secondary">The preview is unavailable.</Text>}
+          <Text className="text-body text-text-secondary">Accept to print the new file. If you refuse or time runs out, the job leaves your shop.</Text>
+          {error ? <Text accessibilityRole="alert" className="text-body font-medium text-error">{error}</Text> : null}
           <PrimaryButton label="Accept replacement" disabled={busy} onPress={() => void respond("accept")} />
           <SecondaryButton label="Refuse replacement" disabled={busy} onPress={() => void respond("decline")} />
         </>
       )}
-      {error ? <Text accessibilityRole="alert" className="text-body text-error">{error}</Text> : null}
     </View>
   );
 }

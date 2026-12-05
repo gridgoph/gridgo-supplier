@@ -26,6 +26,10 @@ export function useReplacementResult(id: string | undefined, job: Order | null, 
   const generation = liveGeneration();
   const result = useResults((s) => id ? s.byOrder[id] : undefined);
   const [offer, setOffer] = useState<{ id: string; generation: number; body: string; deadline: string } | null>(null);
+  // The outcome names the job, even after the read that would carry its title is refused.
+  const [named, setNamed] = useState<{ id: string; title: string } | null>(null);
+  if (id && job?.title && (named?.id !== id || named.title !== job.title)) setNamed({ id, title: job.title });
+  const naming = id ? { id, subject: named?.id === id ? named.title : undefined } : {};
   const body = job && unpaidReplacementOutcome(job);
   const deadline = job?.shopAcceptance?.deadlineAt;
   if (body && id && deadline && (offer?.id !== id || offer.generation !== generation || offer.deadline !== deadline)) {
@@ -43,11 +47,11 @@ export function useReplacementResult(id: string | undefined, job: Order | null, 
     }).catch(() => {});
     return () => { active = false; };
   }, [id, generation, revoked, result]);
-  if (result) return result;
+  if (result) return { ...result, ...naming };
   // Without a Date header, serverNow() is the phone's own clock: still the best guess at expiry.
   if (revoked && offer?.id === id && offer && offer.generation === generation &&
       serverNow().getTime() >= Date.parse(offer.deadline)) {
-    return { title: "Offer closed", body: offer.body };
+    return { title: "Offer closed", body: offer.body, ...naming };
   }
   return null;
 }

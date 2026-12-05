@@ -3,7 +3,7 @@ import { Pressable } from "@/components/Pressable";
 import { router } from "expo-router";
 import { Printer, Zap } from "lucide-react-native";
 
-import { ResentOfferArtwork } from "@/components/express/ExpressArtwork";
+import { RESEND_TITLE, ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { FileReplacementPanel } from "@/components/express/FileReplacementPanel";
 import { CountdownPill } from "@/components/express/CountdownPill";
 import { GroupOrderChip } from "@/components/GroupOrderChip";
@@ -18,7 +18,7 @@ import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
 import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
-import { expressGroup, fileReplacement, pinHandover, unpaidReplacementOutcome } from "@/lib/expressOrder";
+import { expressGroup, fileReplacement, pinHandover, replacementStatus, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { isDiscussing, priceDiscussionOf } from "@/lib/priceDiscussion";
 import { counterWorkLine, expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
 import { useHomePrinter } from "@/store/homePrinter";
@@ -66,16 +66,8 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
 
   const details = () => router.push({ pathname: "/job/[id]", params: { id: job.id } });
 
-  const replacement = fileReplacement(job);
-  if (replacement?.stopsWork) {
-    return (
-      <View className="gap-3 rounded-card border-2 border-accent bg-surface-high p-4">
-        <OrderReference id={job.id} />
-        <FileReplacementPanel job={job} reload={reload} />
-        <TextLink label="Details" onPress={details} />
-      </View>
-    );
-  }
+  // A replacement under review or on hold keeps the job's identity; only its actions stop.
+  const stopped = replacementStatus(fileReplacement(job));
 
   // The client tapped I'm on my way (report 83C6494A): who, how far, what to collect, and the hand-over.
   const coming = stage === "counter" ? pinHandover(job) : null;
@@ -103,11 +95,11 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
         {offer ? (
           <View className="flex-row items-center gap-1.5 rounded-pill bg-accent px-3 py-1">
             <Zap size={13} color={colors.accentOn} strokeWidth={2.25} />
-            <Text className="text-caption font-medium text-accent-on">New Express job</Text>
+            <Text className="text-caption font-medium text-accent-on">{unpaidReplacementOutcome(job) ? RESEND_TITLE : "New Express job"}</Text>
           </View>
         ) : (
           <View className="max-w-full flex-row flex-wrap items-center gap-2">
-            <StatusChip tone="success" icon="circle-check" label="Accepted" />
+            {stopped ? <StatusChip {...stopped} /> : <StatusChip tone="success" icon="circle-check" label="Accepted" />}
             <OrderReference id={job.id} />
           </View>
         )}
@@ -162,10 +154,10 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
         ) : null}
       </View>
 
-      <FileReplacementPanel job={job} reload={reload} />
+      <FileReplacementPanel job={job} reload={reload} inCard />
       {offer && !expired ? <ResentOfferArtwork order={job} /> : null}
 
-      {discussing ? (
+      {stopped ? null : discussing ? (
         <View className="gap-3" testID="express-card-discussing">
           <Text className="text-body text-text-secondary">Discussing price with the client. Your clock is paused.</Text>
           <PrimaryButton
@@ -197,7 +189,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
           </View>
         </View>
       ) : job.state === "payment_authorized" ? (
-        <PrimaryButton label="Start printing" onPress={() => router.push({ pathname: "/job/[id]/print", params: { id: job.id } })} />
+        <PrimaryButton label="Print" onPress={() => router.push({ pathname: "/job/[id]/print", params: { id: job.id } })} />
       ) : (
         <View className="flex-row gap-3">
           <Pressable
@@ -228,7 +220,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
         </Text>
       ) : null}
 
-      {!offer && givable ? (
+      {!offer && givable && !stopped ? (
         <View className="flex-row items-center justify-between gap-3">
           <TextLink label="Details" onPress={details} />
           <View className="items-end">

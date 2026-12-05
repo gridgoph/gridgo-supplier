@@ -73,6 +73,8 @@ describe.each([
 
     expect(await screen.findByText("Offer refused")).toBeTruthy();
     expect(screen.getByText(/client can choose another printer or cancel/)).toBeTruthy();
+    // Opened later from Alerts, the outcome still says which job it was.
+    expect(screen.getByText((fixture as { title: string }).title)).toBeTruthy();
     expect(screen.queryByText("Refuse offer")).toBeNull();
     expect(screen.queryByText("Sent to another shop")).toBeNull();
     expect(screen.queryByLabelText(/page 1/)).toBeNull();

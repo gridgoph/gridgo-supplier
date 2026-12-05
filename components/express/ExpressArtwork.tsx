@@ -41,8 +41,16 @@ export function ExpressArtwork({ read, label = "Print file", previewOnly = false
   );
 }
 
+export const RESEND_TITLE = "File changed · answer again";
+const RESEND_LINE = "The client changed the file before paying. Accept to print this file.";
+
 /** An unpaid re-send is a fresh offer. Its projection contains only the current files. */
 export function ResentOfferArtwork({ order }: { order: Order }) {
   if (!unpaidReplacementOutcome(order)) return null;
-  return <>{expressArtworkReads(order).map((read) => <ExpressArtwork key={read.downloadPath} read={read} previewOnly />)}</>;
+  return (
+    <>
+      <Text className="text-body font-medium text-text-primary">{RESEND_LINE}</Text>
+      {expressArtworkReads(order).map((read) => <ExpressArtwork key={read.downloadPath} read={read} previewOnly />)}
+    </>
+  );
 }

@@ -101,7 +101,8 @@ it("opens the printing step before offering to mark a paid job ready", async () 
   (transitionOrder as jest.Mock).mockImplementation(async (_id: string, state: string) => ({ ...working, state }));
   const view = await render(<HomeScreen />);
   expect(screen.queryByTestId("express-card-ready")).toBeNull();
-  await fireEvent.press(await screen.findByText("Start printing"));
+  // The card opens the Print screen; only that screen's Start printing sends production.
+  await fireEvent.press(await screen.findByText("Print"));
   expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/print", params: { id: working.id } });
   expect(transitionOrder).not.toHaveBeenCalled();
   await view.unmount();

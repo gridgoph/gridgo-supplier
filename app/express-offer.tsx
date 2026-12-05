@@ -9,7 +9,7 @@ import { CountdownPill, EXPIRED_RETRY_MS, MAX_RETRIES as EXPIRED_RETRY_LIMIT } f
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { Pressable } from "@/components/Pressable";
 import { SkeletonBlock } from "@/components/Skeleton";
-import { ResentOfferArtwork } from "@/components/express/ExpressArtwork";
+import { RESEND_TITLE, ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
 import { useChatAgreement } from "@/hooks/useChatAgreement";
 import { useJob } from "@/hooks/useJob";
@@ -366,7 +366,7 @@ export default function ExpressOfferScreen() {
           <ArrowLeft size={24} color={colors.textPrimary} strokeWidth={2} aria-hidden />
         </Pressable>
         <Text className="min-w-0 flex-1 text-h3 font-bold text-text-primary" accessibilityRole="header" numberOfLines={1}>
-          New Express order
+          {live && unpaidReplacementOutcome(live) ? RESEND_TITLE : "New Express order"}
         </Text>
       </View>
 

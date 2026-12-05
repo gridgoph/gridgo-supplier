@@ -237,7 +237,8 @@ export function printChips(print: ExpressPrint): string[] {
 /** "Pages 1-3, 5 of 8" when only part of the file prints. */
 export function rangeLine(print: ExpressPrint): string | null {
   if (!print.range) return print.colour === "as_prepared" ? "All output pages" : null;
-  return print.totalPages ? `Pages ${print.range} of ${print.totalPages}` : `Pages ${print.range}`;
+  const word = /^\d+$/.test(print.range.trim()) ? "Page" : "Pages";
+  return print.totalPages ? `${word} ${print.range} of ${print.totalPages}` : `${word} ${print.range}`;
 }
 
 /**
@@ -459,6 +460,14 @@ export function fileReplacement(order: ReplacementOrder) {
     /** No printing, no ready, no production file: a review, a refusal or a top-up hold. */
     stopsWork: Boolean((pending && str(pending.id)) || refundRequired || workHold),
   };
+}
+
+/** The chip a job wears while a replacement stops its work: icon, label and tone, never colour alone. */
+export function replacementStatus(replacement: ReturnType<typeof fileReplacement>) {
+  if (!replacement?.stopsWork) return null;
+  if (replacement.refundRequired) return { tone: "error", icon: "ban", label: "Do not print" } as const;
+  if (replacement.pending) return { tone: "warning", icon: "square-pen", label: "Review new file" } as const;
+  return { tone: "warning", icon: "circle-pause", label: "Waiting for client" } as const;
 }
 
 /** A re-sent unpaid offer leaves the client with Disagree choices or the shop map. */

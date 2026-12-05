@@ -64,10 +64,16 @@ it("replaces production actions on a live card update, then restores them for th
   const initial = job();
   const next = job(pending());
   const card = await render(<ExpressJobCard job={initial} reload={reload} staff />);
-  expect(screen.queryByText("Review replacement file")).toBeNull();
-  expect(screen.getByText("Start printing")).toBeTruthy();
+  expect(screen.queryByText("The client sent a new file")).toBeNull();
+  expect(screen.getByText("Print")).toBeTruthy();
   await card.rerender(<ExpressJobCard job={next} reload={reload} staff />);
+  // The card keeps the job's identity; a status chip says why its actions stopped.
+  expect(screen.getByText("Review new file")).toBeTruthy();
+  expect(screen.getByTestId("express-card-work")).toBeTruthy();
+  expect(screen.queryByText("Print")).toBeNull();
+  expect(screen.getByText("The client sent a new file")).toBeTruthy();
   expect(screen.getByText("12 → 2 pages")).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Open new file" })).toBeTruthy();
   expect(screen.getByText(/Answer by/)).toBeTruthy();
   expect(api.scopedArtworkUrl).toHaveBeenCalledWith(read, "preview");
   expect(screen.getByText(/Colours as prepared.*Actual size.*Auto orientation.*All output pages/)).toBeTruthy();
@@ -79,9 +85,12 @@ it("replaces production actions on a live card update, then restores them for th
   expect(reload).toHaveBeenCalledTimes(1);
   await card.rerender(<ExpressJobCard job={job({ latest: { shopAnswer: "accepted" } })} reload={reload} staff />);
   expect(screen.getByText("Replacement accepted. Use the new print file.")).toBeTruthy();
-  expect(screen.getByText("Start printing")).toBeTruthy();
-  await card.rerender(<ExpressJobCard job={job({ locked: true }, "production")} reload={reload} staff />);
+  expect(screen.getByText("Print")).toBeTruthy();
+  await card.rerender(<ExpressJobCard job={job({ locked: true, latest: { shopAnswer: "accepted" } }, "production")} reload={reload} staff />);
   expect(screen.getByText("Printing has started. The print file is locked.")).toBeTruthy();
+  // A job that never had a replacement says nothing about one.
+  await card.rerender(<ExpressJobCard job={job({ locked: true, latest: null }, "production")} reload={reload} staff />);
+  expect(screen.queryByText(/print file is locked/)).toBeNull();
   expect(screen.queryByText("Accept replacement")).toBeNull();
 });
 
@@ -89,9 +98,11 @@ it("explains the refund before refusal and confirms it only after GRIDGO answers
   jest.mocked(api.respondToFileReplacement).mockRejectedValueOnce(new Error("Network unavailable"))
     .mockResolvedValueOnce({ expressOrder: { fileReplacement: { latest: { shopAnswer: "declined", refundRequired: true } } } });
   await render(<ExpressJobCard job={job(pending())} reload={reload} staff={false} />);
-  expect(screen.getByText(/settles the refund before the client can choose another shop/)).toBeTruthy();
   await fireEvent.press(screen.getByRole("button", { name: "Refuse replacement" }));
-  expect(screen.getByText(/Could not confirm your answer/)).toBeTruthy();
+  expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({
+    consequence: expect.stringMatching(/settles the refund before the client can choose another shop/) }));
+  // The failure says what to do, with the deadline, beside the buttons.
+  expect(screen.getByRole("alert")).toHaveTextContent(/refuse the new file.*Answer by/);
   expect(useToasts.getState().toasts).toHaveLength(0);
   await fireEvent.press(screen.getByRole("button", { name: "Refuse replacement" }));
   expect(api.respondToFileReplacement).toHaveBeenCalledWith(jobId, "replacement_1", "decline");
@@ -117,7 +128,8 @@ it("shows only current artwork with ordinary offer actions for an unpaid success
   expect(api.scopedArtworkUrl).toHaveBeenCalledWith(read, "preview");
   expect(screen.queryByRole("button", { name: "Open print file" })).toBeNull();
   expect(screen.getByRole("button", { name: "Accept" })).toBeTruthy();
-  expect(screen.queryByText("Review replacement file")).toBeNull();
+  expect(screen.queryByText("The client sent a new file")).toBeNull();
+  expect(screen.getByText("File changed · answer again")).toBeTruthy();
   expect(screen.queryByText(/→/)).toBeNull();
 });
 
@@ -174,7 +186,7 @@ it("opens only the confirmed production file and requires a new read after retur
   expect(screen.queryByText("Open print file")).toBeNull();
   expect(screen.queryByText("It's ready")).toBeNull();
   await act(async () => resolve(job(pending())));
-  expect(await screen.findByText("Review replacement file")).toBeTruthy();
+  expect(await screen.findByText("The client sent a new file")).toBeTruthy();
   expect(screen.queryByText("Open print file")).toBeNull();
 });
 
