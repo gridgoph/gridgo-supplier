@@ -173,7 +173,7 @@ describe("Ask price", () => {
     (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm()));
     (api.askPriceNotNow as jest.Mock).mockResolvedValue(undefined);
     const view = await render(<ExpressOfferScreen />);
-    await fireEvent.press(await screen.findByTestId("ask-price-not-now"));
+    await fireEvent.press(await screen.findByText("Not now"));
     expect(api.askPriceNotNow).toHaveBeenCalledWith("ord_ask");
     expect(await screen.findByText("Not this time")).toBeTruthy();
     await view.unmount();

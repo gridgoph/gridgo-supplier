@@ -7,6 +7,7 @@ import { ArrowLeft } from "lucide-react-native";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { FormScrollView } from "@/components/FormScrollView";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { SecondaryButton } from "@/components/SecondaryButton";
 import { Pressable } from "@/components/Pressable";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
@@ -315,21 +316,11 @@ export function AskPriceOffer({ job, rows, staff, onLeave }: Props) {
         ) : (
           <View className="flex-row gap-3">
             <View className="flex-1">
-              <Pressable
-                onPress={() => void notNow()}
+              <SecondaryButton
+                label={busy === "not_now" ? "Saving…" : "Not now"}
                 disabled={busy != null}
-                accessibilityRole="button"
-                accessibilityState={{ disabled: busy != null }}
-                className={
-                  busy != null
-                    ? "gg-disabled min-h-14 flex-row items-center justify-center rounded-card border border-outline bg-surface px-2"
-                    : "min-h-14 flex-row items-center justify-center rounded-card border border-outline bg-surface px-2"
-                }
-                style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
-                testID="ask-price-not-now"
-              >
-                <Text className="text-body-lg font-bold text-text-primary">{busy === "not_now" ? "Saving…" : "Not now"}</Text>
-              </Pressable>
+                onPress={() => void notNow()}
+              />
             </View>
             <View className="flex-[2]">
               {form ? (
