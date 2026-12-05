@@ -213,7 +213,7 @@ describe("Ask price (gridgo-api#530)", () => {
     expect(await screen.findByTestId("ask-price-banner")).toBeTruthy();
     expect(screen.getByText("Set your Documents prices")).toBeTruthy();
     await fireEvent.press(screen.getByText("Set prices"));
-    expect(router.push).toHaveBeenCalledWith("/shop/add");
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add", params: { express: "documents" } });
     await view.unmount();
   });
 

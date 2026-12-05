@@ -873,11 +873,20 @@ export function priceDiscussionError(error: unknown, action: "start" | "send"): 
  * is true when the minute is over and GRIDGO has moved the client on, so the
  * screen says so instead of offering the form again.
  */
-export function askPriceError(error: unknown, action: "load" | "save" | "not_now"): { message: string; closed: boolean } {
+export function askPriceError(
+  error: unknown,
+  action: "load" | "save" | "not_now",
+): { message: string; closed: boolean; expired?: boolean } {
   switch (apiErrorCode(error)) {
     case "shop_acceptance_expired":
+      return { message: "Time's up. The client will choose another shop.", closed: true, expired: true };
     case "express_ask_price_closed":
-      return { message: "Time's up. The client will choose another shop.", closed: true };
+      // GRIDGO says closed without saying why: not necessarily the clock.
+      return { message: "This request is closed. The client will choose another shop.", closed: true };
+    case "express_delivery_minimum_not_met":
+      return { message: "This total is below the delivery minimum. Raise your prices, then send again.", closed: false };
+    case "express_price_unpayable":
+      return { message: "The client can't pay a total this high. Lower your prices, then send again.", closed: false };
     case "shop_owner_required":
       return { message: "Only the shop owner can set prices.", closed: true };
     case "order_not_found":

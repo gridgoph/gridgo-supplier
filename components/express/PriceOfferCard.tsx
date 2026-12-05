@@ -35,13 +35,17 @@ export function PriceOfferCard({
   const count = unitCountLine(product);
   const unit = product?.unit ?? "page";
   const { oldPrice, newPrice } = offer;
+  // An Ask price card has no earlier price, and its per-unit figure averages
+  // several rates, so it shows the new printing price alone.
   const perUnit =
-    oldPrice.perUnitMinor != null && newPrice.perUnitMinor != null
+    oldPrice?.perUnitMinor != null && newPrice.perUnitMinor != null
       ? `${formatPhp(oldPrice.perUnitMinor)} → ${formatPhp(newPrice.perUnitMinor)} per ${unit}`
       : null;
   return (
     <View className="gap-2 rounded-card border-2 border-action-yellow bg-action-yellow-soft p-4" testID="price-offer-card">
-      <Text className="text-overline text-text-primary">{`NEW PRICE FROM ${shopName.toUpperCase()}`}</Text>
+      <Text className="text-overline text-text-primary">
+        {offer.source === "ask_price" ? `PRICE FROM ${shopName.toUpperCase()}` : `NEW PRICE FROM ${shopName.toUpperCase()}`}
+      </Text>
       {reason || offer.note ? (
         <Text className="text-body text-text-primary">
           {reason ? <Text className="font-bold">{`${reason}.`}</Text> : null}
@@ -52,13 +56,15 @@ export function PriceOfferCard({
         <View className="flex-row items-start justify-between gap-3">
           <Text className="text-body-lg text-text-primary">{count ? `Printing · ${count}` : "Printing"}</Text>
           <View className="flex-row items-baseline gap-2">
-            <Text
-              className="text-body text-text-muted"
-              style={{ textDecorationLine: "line-through" }}
-              accessibilityLabel={`was ${formatPhp(oldPrice.printingMinor)}`}
-            >
-              {formatPhp(oldPrice.printingMinor)}
-            </Text>
+            {oldPrice ? (
+              <Text
+                className="text-body text-text-muted"
+                style={{ textDecorationLine: "line-through" }}
+                accessibilityLabel={`was ${formatPhp(oldPrice.printingMinor)}`}
+              >
+                {formatPhp(oldPrice.printingMinor)}
+              </Text>
+            ) : null}
             <Text className="text-body-lg font-bold text-text-primary" testID="price-offer-new">
               {formatPhp(newPrice.printingMinor)}
             </Text>

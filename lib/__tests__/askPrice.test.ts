@@ -1,4 +1,6 @@
 import {
+  ASK_PRICE_CLOSED,
+  askPriceStanding,
   earningsPreview,
   fieldLine,
   groupTitle,
@@ -12,6 +14,8 @@ import {
 } from "@/lib/askPrice";
 import { parsePushData, pushTargetRoute } from "@/lib/push";
 import type { Order } from "@/lib/api";
+import { actionsForJob } from "@/lib/jobState";
+import { parsePriceOffer } from "@/lib/priceDiscussion";
 
 const documents = { type: "documents", code: "documents", name: "Documents", unit: "page" };
 const plans = { type: "plans", code: "plans", name: "Plans", unit: "sheet" };
@@ -103,5 +107,38 @@ describe("Ask price banner and notices", () => {
 
   it("opens Jobs for a missed Ask price job, which is another shop's now", () => {
     expect(pushTargetRoute(parsePushData({ type: "express_ask_price_missed", orderId: "ord_1" }))).toBe("/(tabs)/home");
+  });
+});
+
+describe("Ask price elsewhere in the app", () => {
+  const job = (status: string) =>
+    ({
+      state: "supplier_assigned",
+      orderType: "express",
+      shopAcceptance: { status: "pending" },
+      expressOrder: { version: 1, askPrice: true, priceDiscussion: { status } },
+    }) as unknown as Order;
+
+  it("job details name the step Set your prices, not Accept", () => {
+    const [first] = actionsForJob(job("awaiting_prices"));
+    expect(first.label).toBe("Set your prices");
+    expect(first.consequence).toBe("At 0:00 the client chooses another shop.");
+  });
+
+  it("reads GRIDGO's latest word while the form is up", () => {
+    expect(askPriceStanding(job("awaiting_prices"), false)).toBeNull();
+    expect(askPriceStanding({ ...job("price_sent"), shopAcceptance: { status: "discussing" } } as Order, false)?.title).toBe("Prices sent");
+    expect(askPriceStanding(job("declined"), false)).toEqual(ASK_PRICE_CLOSED);
+    expect(askPriceStanding(null, true)).toEqual(ASK_PRICE_CLOSED);
+  });
+
+  it("reads an Ask price card, which has no earlier price", () => {
+    const card = parsePriceOffer({
+      id: "pof_1", source: "ask_price", oldPrice: null, reason: null, note: null, sentAt: "2026-12-05T10:00:00Z",
+      newPrice: { printingMinor: 6000, perUnitMinor: 1500, gridgoFeeMinor: 1200 },
+    });
+    expect(card).toMatchObject({ source: "ask_price", oldPrice: null, newPrice: { printingMinor: 6000 } });
+    // Any other card still needs the price it replaces.
+    expect(parsePriceOffer({ id: "pof_2", oldPrice: null, newPrice: { printingMinor: 6000 } })).toBeNull();
   });
 });

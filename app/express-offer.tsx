@@ -339,7 +339,7 @@ export default function ExpressOfferScreen() {
   const [askLatched, setAskLatched] = useState(false);
   if (askOpen && !askLatched) setAskLatched(true);
   if (job && (askOpen || askLatched)) {
-    return <AskPriceOffer job={job} rows={rows} staff={staff} onLeave={leave} />;
+    return <AskPriceOffer job={job} live={live} liveLoading={loading} reload={reload} rows={rows} staff={staff} onLeave={leave} />;
   }
 
   const running =

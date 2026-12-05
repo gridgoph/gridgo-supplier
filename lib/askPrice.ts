@@ -18,7 +18,7 @@
   - **GRIDGO owns the minute.** `acceptBy` is drawn, never computed.
 */
 
-import type { Order } from "@/lib/api";
+import { CATALOG_MONEY_MAX_MINOR } from "@/lib/catalogBounds";
 import { formatPhpShort } from "@/lib/money";
 
 export type AskPriceProduct = {
@@ -122,7 +122,9 @@ export function isAskPriceJob(job: { expressOrder?: unknown } | null | undefined
  * An Ask price job still waiting on the shop's prices: assigned, unanswered,
  * and the discussion GRIDGO opened for it is `awaiting_prices`.
  */
-export function isAwaitingPrices(job: Order | null | undefined): boolean {
+export function isAwaitingPrices(
+  job: { state?: string; shopAcceptance?: { status?: string } | null; expressOrder?: unknown } | null | undefined,
+): boolean {
   if (!job || !isAskPriceJob(job)) return false;
   if (job.state !== "supplier_assigned" || job.shopAcceptance?.status !== "pending") return false;
   const discussion = obj(obj(job.expressOrder)?.priceDiscussion);
@@ -157,21 +159,18 @@ export function initialDraft(groups: AskPriceGroup[]): AskPriceDraft {
 
 export type RateParse = { minor: number | null; error: string | null };
 
-/** A rate as typed: whole pesos above zero. An empty field is "not yet", not an error. */
+/** A rate as typed: whole pesos above zero. An empty field is "not yet", not an error. The text itself is never changed. */
 export function readRate(text: string): RateParse {
-  const trimmed = text.trim().replace(/^₱/, "").replace(/,/g, "");
+  const trimmed = text.trim().replace(/^₱\s*/, "").replace(/,/g, "");
   if (!trimmed) return { minor: null, error: null };
-  if (!/^\d+(\.0+)?$/.test(trimmed)) return { minor: null, error: "Use whole pesos, like 5." };
-  const pesos = Number(trimmed);
-  if (!Number.isSafeInteger(pesos) || pesos <= 0) return { minor: null, error: "Enter a price above ₱0." };
+  if (/^-/.test(trimmed)) return { minor: null, error: "Enter a price above ₱0." };
+  if (/^\d+\.\d*[1-9]\d*$/.test(trimmed)) return { minor: null, error: "Use whole pesos, like 5." };
+  if (!/^\d+(\.0*)?$/.test(trimmed)) return { minor: null, error: "Enter the price in pesos, like 5." };
+  const pesos = Number(trimmed.split(".")[0]);
+  if (pesos <= 0) return { minor: null, error: "Enter a price above ₱0." };
   const minor = pesos * 100;
-  if (!Number.isSafeInteger(minor)) return { minor: null, error: "That price is too high." };
+  if (!Number.isSafeInteger(minor) || minor > CATALOG_MONEY_MAX_MINOR) return { minor: null, error: "That price is too high." };
   return { minor, error: null };
-}
-
-/** Keep only digits while typing: whole pesos. */
-export function cleanRateInput(text: string): string {
-  return text.replace(/[^0-9]/g, "").slice(0, 7);
 }
 
 /**
@@ -254,15 +253,39 @@ export const ASK_PRICE_TIMED_OUT = {
   line: "The client will choose another shop. Set your prices so students can order from you.",
 };
 
+export const ASK_PRICE_CLOSED = {
+  title: "No longer open",
+  line: "This request is closed. The client will choose another shop.",
+};
+
+export type AskPriceStanding = { title: string; line: string; chat?: boolean };
+
+/**
+ * What GRIDGO's latest read of the job says, while the form is up: prices
+ * already sent (from this phone or another of the Owner's), or the request
+ * closed some other way. Null while it is still waiting on prices.
+ */
+export function askPriceStanding(
+  live: { state?: string; shopAcceptance?: { status?: string } | null; expressOrder?: unknown } | null | undefined,
+  gone: boolean,
+): AskPriceStanding | null {
+  if (gone) return ASK_PRICE_CLOSED;
+  if (!live) return null;
+  const status = obj(obj(live.expressOrder)?.priceDiscussion)?.status;
+  if (status === "price_sent" || status === "agreed") return { ...savedOutcome({ listingStatus: "live" }), chat: true };
+  if (isAwaitingPrices(live)) return null;
+  return ASK_PRICE_CLOSED;
+}
+
 /** The Home banner (`GET /me/express-settings`): Owners only, while GRIDGO says Documents has no live price. */
 export function noPricesYet(raw: unknown): boolean {
   return obj(obj(raw)?.askPrice)?.noPricesYet === true;
 }
 
 export const NO_PRICES_BANNER = {
-  eyebrow: "STUDENTS ARE ASKING",
+  eyebrow: "EXPRESS PRICES",
   title: "Set your Documents prices",
-  body: "Students can already ask your shop for prints. Set your prices once, and they can order from you right away.",
+  body: "Add your price per page so students can order prints from you right away.",
   action: "Set prices",
 };
 

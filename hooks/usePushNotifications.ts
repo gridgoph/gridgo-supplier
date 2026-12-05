@@ -9,7 +9,8 @@ import { accountHold } from "@/lib/accountHold";
 import * as api from "@/lib/api";
 import { CHAT_LIST_ROUTE } from "@/lib/chatThreads";
 import { getNotificationsNative as notifications } from "@/lib/expoNotifications";
-import { EXPRESS_OFFER_TYPE } from "@/lib/expressAlert";
+import { EXPRESS_OFFER_TYPE, expressAlertHref } from "@/lib/expressAlert";
+import { apiErrorCode } from "@/lib/apiErrors";
 import { playProductionNudgeSting } from "@/lib/nudgeSound";
 import { useExpressAlert } from "@/store/expressAlert";
 import { PLAY_OPTIN_PUSH_TYPE } from "@/lib/playOptIn";
@@ -117,12 +118,14 @@ async function refreshUnread(): Promise<void> {
 }
 
 /** Accept from the notification; where the shop lands either way. */
-async function acceptFromPush(orderId: string): Promise<Href> {
+export async function acceptFromPush(orderId: string): Promise<Href> {
   try {
     await api.acceptExpress(orderId, false);
     invalidate("*");
     return "/(tabs)/home" as Href;
-  } catch {
+  } catch (e) {
+    // An Ask price offer (gridgo-api#530) has no Accept: open its timed price form.
+    if (apiErrorCode(e) === "express_ask_price_required") return expressAlertHref(orderId) as Href;
     return { pathname: "/job/[id]/accept", params: { id: orderId } } as Href;
   }
 }

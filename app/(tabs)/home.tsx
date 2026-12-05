@@ -61,6 +61,7 @@ import {
   expressLayoutNotice,
   expressNeedsPrintLayouts,
   expressSettingsHref,
+  offersExpressSwitch,
 } from "@/lib/express";
 import { EXPRESS_PLAN_PRICES_FIX, EXPRESS_PLAN_PRICES_REQUIRED } from "@/lib/expressPlanPricing";
 import { useHomeLocationFixes } from "@/hooks/useHomeLocationFixes";
@@ -319,6 +320,7 @@ export default function HomeScreen() {
   const nudgeTakesYellow = !todo.express.length && !first && !notReady;
   // No live Documents price yet (gridgo-api#530): students can still ask, so the Owner is invited to set them.
   const askPriceBanner = useNoPricesYet(isShopOwner(user) && !waitingOnOps);
+  const documentsListingId = (listings.find(offersExpressSwitch) ?? listings.find((l) => l.subcategoryCode === "document_printing"))?.id ?? null;
 
   function openJob(orderId: string) {
     router.push({ pathname: "/job/[id]", params: { id: orderId } });
@@ -502,7 +504,7 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {askPriceBanner ? <AskPriceBanner takesYellow={nudgeTakesYellow} /> : null}
+        {askPriceBanner ? <AskPriceBanner takesYellow={nudgeTakesYellow} documentsListingId={documentsListingId} /> : null}
 
         {expressRepair && expressNotice ? (
           <View className="gg-card mb-4 gap-2">

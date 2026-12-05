@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import { router, useNavigation, type Href } from "expo-router";
+import { expressSettingsHref } from "@/lib/express";
+import { router, useLocalSearchParams, useNavigation, type Href } from "expo-router";
 import { ChevronRight } from "lucide-react-native";
 
 import { BoardHuntField } from "@/components/BoardHuntField";
@@ -74,8 +75,10 @@ type Draft = {
 export default function AddProductScreen() {
   const navigation = useNavigation();
   const colors = useThemeColors();
+  // From Home's "Set your Documents prices" (Ask price, gridgo-api#530): Documents first, then on into Express.
+  const expressDocuments = useLocalSearchParams<{ express?: string }>().express === "documents";
   const [step, setStep] = useState<Step>(0);
-  const [query, setQuery] = useState({ q: "", group: "" });
+  const [query, setQuery] = useState({ q: "", group: expressDocuments ? "documents" : "" });
   const [templates, setTemplates] = useState<ProductTemplate[] | null>(null);
   const [groups, setGroups] = useState<string[]>([]);
   const [chips, setChips] = useState<ReadyTimeChip[]>([]);
@@ -318,7 +321,7 @@ export default function AddProductScreen() {
   /* ---------------------------------------------------------------- render */
 
   if (done) {
-    return <SavedScreen saved={saved} />;
+    return <SavedScreen saved={saved} expressDocuments={expressDocuments} />;
   }
 
   const queueLine = drafts.length > 1 && step > 0 && draft ? `Product ${index + 1} of ${drafts.length}: ${draft.template.name}` : null;
@@ -340,7 +343,11 @@ export default function AddProductScreen() {
       <TemplateFlowShell
         step={0}
         title="What do you make?"
-        subtitle="Tick everything you print. GRIDGO fills in the name, photo and description."
+        subtitle={
+          expressDocuments
+            ? "Tick Document printing. Next, set your prices and turn on Express."
+            : "Tick everything you print. GRIDGO fills in the name, photo and description."
+        }
         clientSees={clientSees}
         actionLabel={ticked.length > 1 ? `Next: prices for ${ticked.length}` : "Next: prices"}
         actionHint="Sunod"
@@ -546,7 +553,9 @@ function NotInTheList() {
 }
 
 /** The end of the flow: what was saved, what happens next, and the optional extras. */
-function SavedScreen({ saved }: { saved: { name: string; listing: Listing }[] }) {
+function SavedScreen({ saved, expressDocuments }: { saved: { name: string; listing: Listing }[]; expressDocuments: boolean }) {
+  // Came to set Documents prices: the saved listing still needs Express turned on.
+  const documents = expressDocuments ? saved.find(({ listing }) => listing.subcategoryCode === "document_printing") : undefined;
   return (
     <View className="gg-screen">
       <View className="gg-page flex-1 pt-6">
@@ -582,7 +591,15 @@ function SavedScreen({ saved }: { saved: { name: string; listing: Listing }[] })
         </Text>
       </View>
       <View className="border-t border-outline bg-surface px-4 pb-8 pt-3">
-        <PrimaryButton label="Done" hint="Human na" onPress={() => router.navigate("/(tabs)/catalogues")} />
+        {documents ? (
+          <PrimaryButton
+            label="Next: turn on Express"
+            onPress={() => router.replace(expressSettingsHref(documents.listing.id))}
+            testID="add-express-documents-next"
+          />
+        ) : (
+          <PrimaryButton label="Done" hint="Human na" onPress={() => router.navigate("/(tabs)/catalogues")} />
+        )}
       </View>
     </View>
   );

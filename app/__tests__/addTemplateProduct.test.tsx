@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), back: jest.fn() },
   useNavigation: () => ({ addListener: () => () => undefined }),
+  useLocalSearchParams: jest.fn(() => ({})),
   useFocusEffect: (callback: () => void) => {
     const { useEffect } = require("react");
     useEffect(callback, [callback]);
@@ -40,7 +41,7 @@ import AddProductScreen from "@/app/shop/add";
 import { normalizeCatalogue } from "@/lib/productTemplates";
 import { addTemplateProduct, loadTemplateCatalogue, previewTemplateProduct } from "@/lib/productTemplatesApi";
 import { askConfirm } from "@/store/sheets";
-import { router } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 
 const template = (id: string, name: string, categoryCode: string, extra: Record<string, unknown> = {}) => ({
   id,
@@ -245,6 +246,28 @@ describe("adding a GRIDGO product in three screens", () => {
     await screen.findByTestId("template-tile-tpl_flyers");
     await fireEvent.press(screen.getByText("Gifts"));
     await waitFor(() => expect(loadTemplateCatalogue).toHaveBeenLastCalledWith({ q: "", group: "gifts" }));
+    await view.unmount();
+  });
+
+  it("from Set your Documents prices: opens on Documents and continues into Express after saving", async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ express: "documents" });
+    (addTemplateProduct as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: { id: "sci_docs", name: "Document printing", subcategoryCode: "document_printing", photos: [] },
+    });
+    const view = await render(<AddProductScreen />);
+    await waitFor(() => expect(loadTemplateCatalogue).toHaveBeenCalledWith({ q: "", group: "documents" }));
+    expect(screen.getByText("Tick Document printing. Next, set your prices and turn on Express.")).toBeTruthy();
+    await tickFlyersAndOpenPrices();
+    await fireEvent.press(screen.getByLabelText("I make A5 / Glossy"));
+    await fireEvent.changeText(screen.getByLabelText("Full price for A5 / Glossy, per piece"), "3");
+    await fireEvent.press(screen.getByLabelText("Next: ready time"));
+    await fireEvent.press(await screen.findByTestId("ready-chip-next_day"));
+    await fireEvent.press(screen.getByLabelText("Save product"));
+    await fireEvent.press(await screen.findByTestId("add-express-documents-next"));
+    expect(router.replace).toHaveBeenCalledWith({ pathname: "/shop/[id]", params: { id: "sci_docs", full: "1", focus: "express" } });
+    expect(screen.queryByText("Done")).toBeNull();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({});
     await view.unmount();
   });
 });

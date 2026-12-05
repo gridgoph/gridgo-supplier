@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -19,9 +19,10 @@ import * as api from "@/lib/api";
 import { formatCountdown } from "@/lib/acceptWindow";
 import { askPriceError } from "@/lib/apiErrors";
 import {
+  ASK_PRICE_CLOSED,
   ASK_PRICE_NOT_NOW,
+  askPriceStanding,
   ASK_PRICE_TIMED_OUT,
-  cleanRateInput,
   earningsPreview,
   fieldLine,
   groupTitle,
@@ -37,7 +38,12 @@ import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
 import { serverClockKnown } from "@/lib/serverClock";
 
 type Props = {
+  /** The job as last held, kept after it leaves the shop. */
   job: api.Order;
+  /** GRIDGO's latest read: null once the job is not this shop's any more. */
+  live: api.Order | null;
+  liveLoading: boolean;
+  reload: () => Promise<unknown>;
   rows: ExpressPrintRow[];
   /** Staff and Managers never name the shop's prices; GRIDGO refuses them. */
   staff: boolean;
@@ -60,7 +66,7 @@ type Outcome = { title: string; line: string; chat?: boolean };
  *
  * "Not now" is one tap and carries no warning, like Decline.
  */
-export function AskPriceOffer({ job, rows, staff, onLeave }: Props) {
+export function AskPriceOffer({ job, live, liveLoading, reload, rows, staff, onLeave }: Props) {
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
   const orderId = job.id;
@@ -71,20 +77,27 @@ export function AskPriceOffer({ job, rows, staff, onLeave }: Props) {
   const [typed, setTyped] = useState<AskPriceDraft>({});
   const [read, setRead] = useState(false);
   const [showErrors, setShowErrors] = useState(false);
-  const [busy, setBusy] = useState<"save" | "not_now" | null>(null);
+  const [busy, setBusy] = useState<"save" | "not_now" | "checking" | null>(null);
+  // Set before the first await, so two presses in one frame send one request.
+  const writing = useRef(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [answeredHere, setOutcome] = useState<Outcome | null>(null);
-  const answered = answeredHere ?? (formRead.closed ? { title: "No longer open", line: formRead.closed } : null);
+  // An answer this phone sent and GRIDGO took.
+  const [answered, setAnswered] = useState<Outcome | null>(null);
+  // GRIDGO refused because the request had closed; the live read may say more.
+  const [refused, setRefused] = useState<Outcome | null>(null);
+  // What GRIDGO's latest read says: sent from another phone, or closed.
+  const standing = askPriceStanding(live, !live && !liveLoading);
 
   const acceptBy = form?.acceptBy ?? job.shopAcceptance?.deadlineAt ?? null;
   const deadline = acceptBy ? Date.parse(acceptBy) : Number.NaN;
   const clockKnown = serverClockKnown();
-  const now = useServerNow(answered ? null : 1000);
+  const settled = answered ?? standing ?? refused ?? (formRead.closed ? { title: ASK_PRICE_CLOSED.title, line: formRead.closed } : null);
+  const now = useServerNow(settled ? null : 1000);
   const remainingMs = Number.isNaN(deadline) ? null : deadline - now.getTime();
   // Out of time on GRIDGO's clock: GRIDGO moves the client on. Without GRIDGO's
   // time (a browser) the phone's guess never closes the form; a late save is GRIDGO's to refuse.
   const lapsed = clockKnown && remainingMs != null && remainingMs <= 0;
-  const outcome: Outcome | null = answered ?? (lapsed && !busy ? ASK_PRICE_TIMED_OUT : null);
+  const outcome: Outcome | null = settled ?? (lapsed && !busy ? ASK_PRICE_TIMED_OUT : null);
 
   const needsTick = hasSpecialInstructions(job);
   const notes = needsTick ? itemInstructions(job).map((note) => note.text).filter(Boolean).join("\n") : "";
@@ -97,16 +110,23 @@ export function AskPriceOffer({ job, rows, staff, onLeave }: Props) {
   const prices = pricesMinorOf(groups, draft);
 
   function setField(group: string, field: string, text: string) {
-    setTyped((current) => ({ ...current, [group]: { ...current[group], [field]: cleanRateInput(text) } }));
+    setTyped((current) => ({ ...current, [group]: { ...current[group], [field]: text } }));
     setActionError(null);
   }
 
+  /** A refusal that closes the form: time's up only when GRIDGO or the clock says so. */
+  function closeWith(refusal: { message: string; expired?: boolean }) {
+    setRefused(refusal.expired || lapsed ? ASK_PRICE_TIMED_OUT : { title: ASK_PRICE_CLOSED.title, line: refusal.message });
+    void reload();
+  }
+
   async function save() {
-    if (busy || !form) return;
+    if (writing.current || outcome || !form) return;
     if (!prices || (needsTick && !read)) {
       setShowErrors(true);
       return;
     }
+    writing.current = true;
     setBusy("save");
     setActionError(null);
     try {
@@ -114,33 +134,45 @@ export function AskPriceOffer({ job, rows, staff, onLeave }: Props) {
         pricesMinor: prices,
         ...(needsTick ? { specialInstructionsRead: true } : {}),
       });
-      setOutcome({ ...savedOutcome(saved), chat: saved.listingStatus === "live" });
+      setAnswered({ ...savedOutcome(saved), chat: saved.listingStatus === "live" });
     } catch (e) {
       const refusal = askPriceError(e, "save");
-      if (refusal.closed) setOutcome({ title: "No longer open", line: refusal.message });
-      else setActionError(refusal.message);
+      if (refusal.closed) closeWith(refusal);
+      else if (e instanceof api.ApiError) setActionError(refusal.message);
+      else {
+        // The prices may have reached GRIDGO with the answer lost: ask before offering Send again.
+        setBusy("checking");
+        await reload();
+        setActionError(refusal.message);
+      }
     } finally {
+      writing.current = false;
       setBusy(null);
     }
   }
 
   async function notNow() {
-    if (busy) return;
+    if (writing.current || outcome) return;
+    writing.current = true;
     setBusy("not_now");
     setActionError(null);
     try {
       await api.askPriceNotNow(orderId);
-      setOutcome(ASK_PRICE_NOT_NOW);
+      setAnswered(ASK_PRICE_NOT_NOW);
     } catch (e) {
       const refusal = askPriceError(e, "not_now");
-      if (refusal.closed) setOutcome({ title: "No longer open", line: refusal.message });
-      else setActionError(refusal.message);
+      if (refusal.closed) closeWith(refusal);
+      else {
+        setActionError(refusal.message);
+        if (!(e instanceof api.ApiError)) void reload();
+      }
     } finally {
+      writing.current = false;
       setBusy(null);
     }
   }
 
-  const sendLabel = busy === "save" ? "Sending…" : preview.complete && preview.minor > 0 ? `Send prices · ${formatPhpShort(preview.minor)}` : "Send prices";
+  const sendLabel = busy === "save" ? "Sending…" : busy === "checking" ? "Checking…" : preview.complete && preview.minor > 0 ? `Send prices · ${formatPhpShort(preview.minor)}` : "Send prices";
   const running = !outcome && remainingMs != null && (!clockKnown || remainingMs > 0);
 
   return (
@@ -242,6 +274,7 @@ export function AskPriceOffer({ job, rows, staff, onLeave }: Props) {
                             onChange={(value) => setField(group.key, field.key, value)}
                             accessibilityLabel={`${groupTitle(group)}, ${field.label}, per ${field.unit}`}
                             placeholder="0"
+                            wholePesos
                           />
                           {parsed.error || missing ? (
                             <Text className="text-body text-error" accessibilityRole="alert" testID="ask-price-field-error">
