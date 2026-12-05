@@ -46,7 +46,7 @@ import { acceptWindow } from "@/lib/acceptWindow";
 import { formatDeadlineFull, shopDueAt } from "@/lib/dates";
 import { waitsForDispatch } from "@/lib/dispatchHours";
 import { EXPRESS_JOB_NOTE, isExpressOrder } from "@/lib/express";
-import { clientOnTheWay, expressView, pinHandover } from "@/lib/expressOrder";
+import { clientOnTheWay, expressView, fileReplacement, pinHandover } from "@/lib/expressOrder";
 import { SAMPLE_JOB_NOTE, sampleTagOf, showsSampleDecision } from "@/lib/sampleFirst";
 import { defaultBriefSection, hasHandoff, workspaceBriefSections } from "@/lib/jobBrief";
 import {
@@ -280,8 +280,10 @@ export default function JobWorkspaceScreen() {
 
   // What GRIDGO still needs before packaging, shown before the button is pressed.
   const packaging = packagingCheck(job);
-  const canAskForTime = canRequestNewDeadline(job);
-  const canCancel = canCancelJob(job);
+  // A replacement under review or on hold leaves the job readable, but GRIDGO refuses changes to it.
+  const replacementHeld = Boolean(fileReplacement(job)?.stopsWork);
+  const canAskForTime = !replacementHeld && canRequestNewDeadline(job);
+  const canCancel = !replacementHeld && canCancelJob(job);
   /*
     The client's special instructions, in front of the work from the offer
     until the job is ready; after that they live under each item in the
@@ -290,7 +292,7 @@ export default function JobWorkspaceScreen() {
   const notes = itemInstructions(job);
   const stopped = Boolean(release) || refundStanding(job) !== "none";
   const showNotes = notes.some((note) => note.text) && changeWindowOpen(job) && !stopped;
-  const canChange = canRequestChange(job);
+  const canChange = !replacementHeld && canRequestChange(job);
   const change = release ? null : currentChangeRequest(job);
   const earlierChanges = change ? changeRequestsOf(job).filter((row) => row.id !== change.id) : [];
   const requestChange = () => router.push({ pathname: "/job/[id]/change", params: { id: job.id } });

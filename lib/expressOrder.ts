@@ -446,6 +446,8 @@ export function fileReplacement(order: ReplacementOrder) {
   const refundRequired = latest?.refundRequired === true;
   return {
     locked: row.locked === true,
+    /** A same-shop unpaid resend: its own history is empty, but the client did replace the file. */
+    resend: obj(order.expressOrder)?.fileReplacementResend === true,
     workHold,
     answer: str(latest?.shopAnswer),
     refundRequired,

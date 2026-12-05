@@ -116,6 +116,35 @@ it("removes both decisions and reads the order again at expiry", async () => {
   expect(screen.queryByText("Refuse replacement")).toBeNull();
   expect(reload).toHaveBeenCalled();
   expect(api.scopedArtworkUrl).not.toHaveBeenCalled();
+  // The read still shows the review: the screen's clock alone does not say the job left.
+  await act(async () => {});
+  expect(useToasts.getState().toasts).toHaveLength(0);
+});
+
+it("says the job left only when GRIDGO refuses the read after the deadline", async () => {
+  jest.mocked(api.getOrder).mockRejectedValueOnce(new api.ApiError(403, { error: "forbidden" }));
+  await render(<ExpressJobCard job={job(pending(new Date(Date.now() - 1000).toISOString()))} reload={reload} staff />);
+  await act(async () => {});
+  expect(useToasts.getState().toasts[0]).toEqual(expect.objectContaining({ title: "Review time is up" }));
+});
+
+it("does not call a committed Accept a timeout when its answer arrives after the screen's deadline", async () => {
+  let answer: (value: Awaited<ReturnType<typeof api.respondToFileReplacement>>) => void = () => {};
+  jest.mocked(api.respondToFileReplacement).mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+  await render(<ExpressJobCard job={job(pending(new Date(Date.now() + 200).toISOString()))} reload={reload} staff />);
+  await fireEvent.press(screen.getByRole("button", { name: "Accept replacement" }));
+  await act(async () => { await new Promise((resolve) => setTimeout(resolve, 1300)); });
+  await act(async () => { answer({ expressOrder: { fileReplacement: { latest: { shopAnswer: "accepted" } } } }); });
+  expect(useToasts.getState().toasts).toHaveLength(0);
+  expect(api.getOrder).not.toHaveBeenCalled();
+});
+
+it("still says the file is locked on a printing unpaid resend, whose own history is empty", async () => {
+  const printing = { ...structuredClone(resendOwner), id: jobId, state: "production" } as unknown as api.Order;
+  printing.expressOrder = { ...(printing.expressOrder as object),
+    fileReplacement: { changesLeft: 1, locked: true, pending: null, latest: null } };
+  await render(<ExpressJobCard job={printing} reload={reload} staff />);
+  expect(screen.getByText("Printing has started. The print file is locked.")).toBeTruthy();
 });
 
 it("shows only current artwork with ordinary offer actions for an unpaid successor", async () => {
@@ -141,6 +170,14 @@ it("uses GRIDGO's timeout outcome when the deadline wins the race", async () => 
   await fireEvent.press(screen.getByRole("button", { name: "Accept replacement" }));
   expect(useToasts.getState().toasts[0].title).toBe("Review time is up");
   expect(screen.queryByText("Replacement accepted. Use the new print file.")).toBeNull();
+});
+
+it("opens the whole proposed file for review through the scoped download", async () => {
+  await render(<ExpressJobCard job={job(pending())} reload={reload} staff />);
+  jest.mocked(api.scopedArtworkUrl).mockResolvedValueOnce("https://storage.example/proposed.pdf");
+  await fireEvent.press(screen.getByRole("button", { name: "Open new file" }));
+  expect(api.scopedArtworkUrl).toHaveBeenLastCalledWith(read, "download");
+  expect(WebBrowser.openBrowserAsync).toHaveBeenCalledWith("https://storage.example/proposed.pdf");
 });
 
 it("opens the current production file through its guarded download after acceptance", async () => {

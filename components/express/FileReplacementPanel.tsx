@@ -8,7 +8,7 @@ import { useServerNow } from "@/hooks/useNow";
 import { askConfirm } from "@/store/sheets";
 import { liveGeneration } from "@/lib/live";
 import { paidReplacementResult, recordReplacementResult, refundLine } from "@/hooks/useReplacementResult";
-import { getOrder, respondToFileReplacement, type Order } from "@/lib/api";
+import { ApiError, getOrder, respondToFileReplacement, type Order } from "@/lib/api";
 import { formatClockTime } from "@/lib/dates";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { expressArtworkReads, fileReplacement, printChips, rangeLine } from "@/lib/expressOrder";
@@ -37,7 +37,7 @@ export function FileReplacementPanel({ job, reload, inCard = false }: Props) {
   }
   const message = replacement.refundRequired ? `Do not print this job. ${refusalLine(job)}`
     : replacement.workHold ? holdLine(replacement.workHold.deadlineAt)
-    : replacement.locked && replacement.answer ? "Printing has started. The print file is locked."
+    : replacement.locked && (replacement.answer || replacement.resend) ? "Printing has started. The print file is locked."
     : replacement.answer === "accepted" ? "Replacement accepted. Use the new print file." : null;
   return message ? <Text accessibilityLiveRegion="polite" className="text-body font-medium text-text-primary">{message}</Text> : null;
 }
@@ -59,12 +59,24 @@ function ReviewPanel({ job, reload, review, inCard }: Props & { review: Review }
   const chips = review.print ? printChips(review.print).slice(counted && review.print.pages != null ? 1 : 0) : [];
   const settings = review.print ? [...chips, rangeLine(review.print)].filter(Boolean).join(" · ") : "";
   const answerBy = Number.isFinite(deadline) ? formatClockTime(new Date(deadline), { seconds: false }) : null;
-  // A shop that looked away still hears that the job left (the refusal path toasts too).
-  const toastExpiry = expired && !sent;
+  // The countdown only hides the controls. The job has left only when GRIDGO says so: its timeout
+  // outcome, or a read it now refuses. An Accept still in flight speaks for itself.
+  const expiryChecked = useRef(false);
   useEffect(() => {
-    if (toastExpiry) useToasts.getState().show({ id: `${review.id}:expired`, title: "Review time is up",
-      body: "This job left your list. Do not print it." });
-  }, [toastExpiry, review.id]);
+    if (!expired || sent || pending.current || expiryChecked.current) return;
+    expiryChecked.current = true;
+    const generation = liveGeneration();
+    const left = () => {
+      if (generation === liveGeneration() && !pending.current) useToasts.getState().show({ id: `${review.id}:expired`,
+        title: "Review time is up", body: "This job left your list. Do not print it." });
+    };
+    getOrder(job.id).then((order) => {
+      const now = fileReplacement(order);
+      if (now?.answer === "timed_out" && now.refundRequired) left();
+    }).catch((e: unknown) => {
+      if (e instanceof ApiError && (e.status === 403 || e.status === 404)) left();
+    });
+  }, [expired, sent, job.id, review.id]);
 
   async function respond(decision: "accept" | "decline") {
     if (pending.current || sent || (serverClockKnown() && serverNow().getTime() >= deadline)) return;
