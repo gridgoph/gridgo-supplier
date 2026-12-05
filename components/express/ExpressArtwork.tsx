@@ -43,13 +43,16 @@ export function ExpressArtwork({ read, label = "Print file", previewOnly = false
 
 export const RESEND_TITLE = "File changed · answer again";
 const RESEND_LINE = "The client changed the file before paying. Accept to print this file.";
+/** Ask price on a resent offer: the prices are for the replacement file. */
+export const ASK_PRICE_RESEND_TITLE = "File changed · set your prices";
+export const ASK_PRICE_RESEND_LINE = "The client changed the file before paying. Set your prices for this file.";
 
 /** An unpaid re-send is a fresh offer. Its projection contains only the current files. */
-export function ResentOfferArtwork({ order }: { order: Order }) {
+export function ResentOfferArtwork({ order, line = RESEND_LINE }: { order: Order; line?: string }) {
   if (!unpaidReplacementOutcome(order)) return null;
   return (
     <>
-      <Text className="text-body font-medium text-text-primary">{RESEND_LINE}</Text>
+      <Text className="text-body font-medium text-text-primary" testID="resent-offer-line">{line}</Text>
       {expressArtworkReads(order).map((read) => <ExpressArtwork key={read.downloadPath} read={read} previewOnly />)}
     </>
   );

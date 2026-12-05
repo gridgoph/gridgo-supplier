@@ -292,11 +292,12 @@ export const ASK_PRICE_TIMED_OUT = {
 };
 
 export const ASK_PRICE_CLOSED = {
+  setup: true,
   title: "No longer open",
   line: "This request is closed. The client will choose another shop.",
 };
 
-export type AskPriceStanding = { title: string; line: string; chat?: boolean };
+export type AskPriceStanding = { title: string; line: string; chat?: boolean; setup?: boolean };
 
 /**
  * What GRIDGO's latest read of the job says, while the form is up: prices

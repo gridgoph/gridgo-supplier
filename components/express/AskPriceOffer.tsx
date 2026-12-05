@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlarmClock, ArrowLeft } from "lucide-react-native";
 
 import { ErrorNotice } from "@/components/ErrorNotice";
+import { ASK_PRICE_RESEND_LINE, ASK_PRICE_RESEND_TITLE, ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { FormScrollView } from "@/components/FormScrollView";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
@@ -37,6 +38,7 @@ import {
   type AskPriceDraft,
 } from "@/lib/askPrice";
 import type { ExpressPrintRow } from "@/lib/expressAlert";
+import { unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { loadBoard } from "@/lib/listingsApi";
 import { formatPhpShort } from "@/lib/money";
 import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
@@ -106,7 +108,7 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
   const clockKnown = serverClockKnown();
   // A confirmed send outranks everything; an explicit expiry outranks a generic "closed".
   const sent = standing?.chat ? standing : null;
-  const settled = answered ?? sent ?? refused ?? standing ?? (formRead.closed ? { title: ASK_PRICE_CLOSED.title, line: formRead.closed } : null);
+  const settled = answered ?? sent ?? refused ?? standing ?? (formRead.closed ? { ...ASK_PRICE_CLOSED, line: formRead.closed } : null);
   const now = useServerNow(settled ? null : 1000);
   const remainingMs = Number.isNaN(deadline) ? null : deadline - now.getTime();
   // Out of time on GRIDGO's clock: GRIDGO moves the client on. Without GRIDGO's
@@ -131,7 +133,7 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
 
   /** A refusal that closes the form: time's up only when GRIDGO or the clock says so. */
   function closeWith(refusal: { message: string; expired?: boolean }) {
-    setRefused(refusal.expired || lapsed ? ASK_PRICE_TIMED_OUT : { title: ASK_PRICE_CLOSED.title, line: refusal.message });
+    setRefused(refusal.expired || lapsed ? ASK_PRICE_TIMED_OUT : { ...ASK_PRICE_CLOSED, line: refusal.message });
     void reload();
   }
 
@@ -219,6 +221,9 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
 
   const sendLabel = busy === "save" ? "Sending…" : busy === "checking" ? "Checking…" : preview.complete && preview.minor > 0 ? `Send prices · ${formatPhpShort(preview.minor)}` : "Send prices";
   const running = !outcome && remainingMs != null && (!clockKnown || remainingMs > 0);
+  // The client changed the file before paying and GRIDGO sent it back here (gridgo-api#559):
+  // the replacement and its preview come from the live, authorized read only, and go with it.
+  const resent = Boolean(live && unpaidReplacementOutcome(live));
   const hurry = running && clockKnown && remainingMs != null && remainingMs <= HURRY_MS;
 
   return (
@@ -238,7 +243,7 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
           <ArrowLeft size={24} color={colors.textPrimary} strokeWidth={2} aria-hidden />
         </Pressable>
         <Text className="min-w-0 flex-1 text-h3 font-bold text-text-primary" accessibilityRole="header" numberOfLines={1}>
-          Set your prices
+          {resent ? ASK_PRICE_RESEND_TITLE : "Set your prices"}
         </Text>
       </View>
 
@@ -310,9 +315,10 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
                 </Text>
               </View>
 
-              {rows.length ? (
+              {rows.length || resent ? (
                 <View className="gap-2 rounded-card bg-surface p-4" testID="ask-price-job">
                   <Text className="text-overline text-text-secondary">TO PRINT</Text>
+                  {live && resent ? <ResentOfferArtwork order={live} line={ASK_PRICE_RESEND_LINE} /> : null}
                   {rows.map((row) => (
                     <View key={row.key} className="min-w-0">
                       <Text className="text-body-lg font-bold text-text-primary" numberOfLines={1}>

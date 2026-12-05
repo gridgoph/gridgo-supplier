@@ -6,6 +6,7 @@ import AcceptJobScreen from "@/app/job/[id]/accept";
 import { PriceOfferCard } from "@/components/express/PriceOfferCard";
 import * as api from "@/lib/api";
 import { parseAskPriceForm } from "@/lib/askPrice";
+import { invalidate, setLiveOwner } from "@/lib/live";
 import { loadBoard } from "@/lib/listingsApi";
 import { parsePriceOffer } from "@/lib/priceDiscussion";
 import { resetServerClock } from "@/lib/serverClock";
@@ -53,6 +54,8 @@ jest.mock("@/lib/api", () => ({
   getAskPriceForm: jest.fn(),
   saveAskPrices: jest.fn(),
   askPriceNotNow: jest.fn(),
+  scopedArtworkUrl: jest.fn(async () => "https://storage.example/current.png"),
+  listNotifications: jest.fn(async () => []),
 }));
 
 const product = { type: "documents", code: "documents", name: "Documents", unit: "page" };
@@ -216,6 +219,8 @@ describe("Ask price", () => {
     expect(await screen.findByText("This request is closed. The client will choose another shop.")).toBeTruthy();
     expect(screen.queryByText("Time's up")).toBeNull();
     expect(screen.queryByTestId("ask-price-send")).toBeNull();
+    // Missed is missed: setting prices is still the way to the next one.
+    expect(screen.getByTestId("ask-price-set-prices")).toBeTruthy();
     await view.unmount();
   });
 
@@ -467,6 +472,42 @@ describe("Ask price", () => {
     expect(recap).toHaveTextContent(/Colour · ₱10 per page/);
     expect(recap).toHaveTextContent(/You earn if the client agrees₱64/);
     expect(screen.queryByTestId("ask-price-set-prices")).toBeNull();
+    await view.unmount();
+  });
+
+  it("a resent Ask price request shows the changed file beside the prices, from the live read only", async () => {
+    const resent = askJob() as api.Order & { expressOrder: Record<string, unknown> };
+    resent.expressOrder.fileReplacementResend = true;
+    resent.expressOrder.artworkReads = [
+      {
+        fileId: "f1",
+        previewPath: "/orders/ord_ask/express/artwork/f1/preview",
+        downloadPath: "/orders/ord_ask/express/artwork/f1/download",
+      },
+    ];
+    setLiveOwner(null);
+    setLiveOwner("supplier");
+    (api.getOrder as jest.Mock).mockResolvedValue(resent);
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm({ bwMinor: 200, colourMinor: 500 })));
+    const view = await render(<ExpressOfferScreen />);
+    expect(await screen.findByText("File changed · set your prices")).toBeTruthy();
+    expect(screen.getByTestId("resent-offer-line")).toHaveTextContent("The client changed the file before paying. Set your prices for this file.");
+    expect(await screen.findByLabelText("Print file, page 1")).toBeTruthy();
+    expect(api.scopedArtworkUrl).toHaveBeenCalledWith(
+      expect.objectContaining({ fileId: "f1", previewPath: "/orders/ord_ask/express/artwork/f1/preview" }),
+      "preview",
+    );
+    // Pricing stays on the same screen as the preview.
+    expect(screen.getByTestId("ask-price-send")).toBeTruthy();
+    expect(screen.getByLabelText("Documents, Black & white, per page")).toBeTruthy();
+    // GRIDGO withdraws the job: the preview goes with the authorized read.
+    (api.getOrder as jest.Mock).mockRejectedValue(new api.ApiError(403, { error: "forbidden" }));
+    await act(async () => {
+      invalidate("orders");
+    });
+    await waitFor(() => expect(screen.queryByLabelText("Print file, page 1")).toBeNull());
+    expect(screen.queryByTestId("resent-offer-line")).toBeNull();
+    expect(screen.getByText("No longer open")).toBeTruthy();
     await view.unmount();
   });
 
