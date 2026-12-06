@@ -84,3 +84,32 @@ const UNCONFIRMED_LABEL: Record<Exclude<ClientPaymentStanding, "confirmed">, str
 export function unconfirmedPaymentLabel(standing: ClientPaymentStanding | null): string | null {
   return standing && standing !== "confirmed" ? UNCONFIRMED_LABEL[standing] : null;
 }
+
+/**
+ * Payment alerts that stay true when read later (gridgo-supplier#350).
+ * GRIDGO writes "Start printing / The client sent the payment" when a QR
+ * receipt under the review limit lets the shop print, "GRIDGO is checking the
+ * payment / Hold the slot" when Operations checks it first, and "Payment is
+ * clear" on any job that may start — which an Express receipt still with
+ * Operations is not. A stored alert is read again after Operations may have
+ * rejected or confirmed the receipt, so both receipt alerts name the event
+ * and send the shop to the job, whose chip says where the payment stands.
+ */
+const RECEIPT_BODIES = new Set(["The client sent the payment.", "Hold the slot; GRIDGO confirms within minutes."]);
+const RECEIPT = {
+  title: "Payment receipt sent",
+  body: "The client submitted a payment receipt. Open the job to check its status.",
+};
+
+export function presentPaymentAlert(alert: {
+  type?: string | null;
+  title: string;
+  body: string;
+}): { title: string; body: string } | null {
+  const body = alert.body.trim();
+  if (alert.type === "express_order" && RECEIPT_BODIES.has(body)) return RECEIPT;
+  if (alert.type === "shop_job_may_start" && body.startsWith("Payment is clear. ")) {
+    return { title: alert.title, body: body.slice("Payment is clear. ".length) };
+  }
+  return null;
+}

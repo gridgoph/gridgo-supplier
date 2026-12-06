@@ -1,4 +1,5 @@
 import type { Notification, Order } from "@/lib/api";
+import { presentPaymentAlert } from "@/lib/payment";
 import { presentPickupIssueNotice } from "@/lib/pickupCheck";
 import { presentTopShopAlert } from "@/lib/leaderboard";
 import { presentListingAlert } from "@/lib/listingReview";
@@ -27,6 +28,7 @@ export const PICKUP_ISSUE_ALERT = "shop_pickup_issue_changed";
  * arrives as a generic "Open GRIDGO" (`lib/sampleFirst.ts`). A call from the rider arrives in
  * GRIDGO's generic "order" words (`lib/orderCall.ts`). A monthly Top Shop award
  * arrives in the words GRIDGO writes for its own staff (`lib/leaderboard.ts`).
+ * A client payment notice says no more than the job's payment chip (`lib/payment.ts`).
  */
 export function presentAlertBody(alert: Pick<Notification, "type" | "body">): string {
   const rewritten = rewrite(alert);
@@ -39,8 +41,9 @@ export function presentAlertTitle(alert: Pick<Notification, "type" | "title" | "
   return rewrite(alert)?.title ?? alert.title;
 }
 
-function rewrite(alert: Pick<Notification, "type" | "body">): { title: string; body: string } | null {
+function rewrite(alert: Pick<Notification, "type" | "body"> & Partial<Pick<Notification, "title">>): { title: string; body: string } | null {
   return (
+    presentPaymentAlert({ type: alert.type, title: alert.title ?? "", body: alert.body }) ??
     presentCallAlert(alert) ??
     presentRefundAlert(alert) ??
     presentLapseAlert(alert) ??

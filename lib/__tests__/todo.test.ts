@@ -2,7 +2,8 @@ import { presentJobStatus } from "@/lib/jobState";
 import type { Order } from "@/lib/api";
 import { buildTodo } from "@/lib/homeBoard";
 import {
-  alreadyPaidAtCounter,
+  noCashAtCounterLine,
+  paymentLineBeside,
   expressReadySteps,
   expressStage,
   fulfilmentLine,
@@ -128,20 +129,64 @@ describe("how the client paid", () => {
     expect(paymentLine(express({ payments: { initial: { method: "gridgo_voucher" } } } as never))).toBe("Voucher payment");
   });
 
+  it("says who takes the cash for every role, from the job's own pickup or delivery", () => {
+    // The Owner's read carries the order's own method and the installment.
+    const ownerPickup = express({
+      state: "payment_authorized",
+      paymentMethod: "counter_cash",
+      payments: { initial: { method: "cash", status: "not_submitted" } },
+    } as never);
+    const ownerDelivery = regular({
+      state: "payment_authorized",
+      payments: { initial: { method: "cash", status: "not_submitted" } },
+    } as never);
+    // Staff, Manager and PIN-worker reads lose payments, and GRIDGO writes the
+    // installment's generic cash over the order's method.
+    const workerPickup = express({ state: "payment_authorized", paymentMethod: "cash", payments: undefined } as never);
+    const workerDelivery = regular({ state: "payment_authorized", paymentMethod: "cash", payments: undefined } as never);
+    for (const [order, label] of [
+      [ownerPickup, "Cash to collect at pickup"],
+      [workerPickup, "Cash to collect at pickup"],
+      [ownerDelivery, "Cash to the rider"],
+      [workerDelivery, "Cash to the rider"],
+    ] as const) {
+      expect(paymentLine(order)).toBe(label);
+    }
+    // Once the counter took the cash, nobody is told to collect it again.
+    const workerCollected = express({
+      state: "delivered",
+      paymentMethod: "cash",
+      payments: undefined,
+      expressOrder: { status: "picked_up", printSettings: [print], events: [], pickedUpAt: "2026-11-21T03:00:00.000Z",
+        handedOver: { at: "2026-11-21T03:00:00.000Z", method: "pickup_pin", cashReceived: true } },
+    } as never);
+    expect(paymentLine(workerCollected)).toBe("Cash payment");
+    const workerHandedOver = express({
+      paymentMethod: "cash",
+      payments: undefined,
+      expressOrder: { status: "picked_up", printSettings: [print], events: [], pickedUpAt: "2026-11-21T03:00:00.000Z" },
+    } as never);
+    expect(paymentLine(workerHandedOver)).toBe("Cash payment");
+    // No fulfilment mode: a neutral cash label, never a guess at who collects.
+    expect(paymentLine({ paymentMethod: "cash", payments: undefined } as never)).toBe("Cash payment");
+  });
+
   it("agrees with the chip on a cash-on-delivery order not yet paid", () => {
     const cod = regular({ state: "payment_authorized", payments: { initial: { method: "cash", status: "not_submitted" } } } as never);
     expect(paymentLine(cod)).toBe("Cash to the rider");
   });
 
-  it("only cash is collected; everything else is already paid at the counter", () => {
-    expect(alreadyPaidAtCounter(express())).toBe(true);
-    expect(alreadyPaidAtCounter(regular())).toBe(false);
-    expect(alreadyPaidAtCounter(express({ payments: { initial: { method: "gridgo_voucher" } } } as never))).toBe(true);
+  it("only cash is collected; the counter names the method, never a payment", () => {
+    expect(noCashAtCounterLine(express())).toBe("No cash to collect. The client pays in the app.");
+    expect(noCashAtCounterLine(regular())).toBeNull();
+    expect(noCashAtCounterLine(express({ payments: { initial: { method: "gridgo_voucher" } } } as never))).toBe(
+      "No cash to collect. The client pays by voucher.",
+    );
   });
 
-  it("never says already paid when the method is missing or unknown", () => {
-    expect(alreadyPaidAtCounter(express({ paymentMethod: null, payments: {} } as never))).toBe(false);
-    expect(alreadyPaidAtCounter(express({ paymentMethod: "something_new", payments: { initial: { method: "something_new" } } } as never))).toBe(false);
+  it("says nothing about cash when the method is missing or unknown", () => {
+    expect(noCashAtCounterLine(express({ paymentMethod: null, payments: {} } as never))).toBeNull();
+    expect(noCashAtCounterLine(express({ paymentMethod: "something_new", payments: { initial: { method: "something_new" } } } as never))).toBeNull();
   });
 });
 
@@ -227,5 +272,13 @@ describe("To do", () => {
     expect(todoTitle(0)).toBe("All done for now");
     expect(todoTitle(1)).toBe("1 thing to do");
     expect(todoTitle(3)).toBe("3 things to do");
+  });
+});
+
+describe("the payment line beside a status chip", () => {
+  it("drops a line that only repeats the chip, and keeps one that adds to it", () => {
+    const sent = { paymentMethod: "qr_manual", payments: { initial: { method: "qr_manual", status: "pending_confirmation" } } } as never;
+    expect(paymentLineBeside(sent, "Payment sent, awaiting confirmation")).toBeNull();
+    expect(paymentLineBeside(sent, "In production")).toBe("Payment sent, awaiting confirmation");
   });
 });

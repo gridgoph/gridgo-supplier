@@ -189,3 +189,15 @@ it("tags a group Express order in the job list, and only a group order", async (
   await render(<JobCard job={express} />);
   expect(screen.queryByTestId("group-order-chip")).toBeNull();
 });
+
+it("says a pending payment once, in the chip, not again in the payment line", async () => {
+  // Fewer words: the chip already reads "Payment sent, awaiting confirmation".
+  const pending = {
+    ...job,
+    state: "payment_authorized",
+    paymentMethod: "qr_manual",
+    payments: { initial: { method: "qr_manual", status: "pending_confirmation" } },
+  } as unknown as Order;
+  await render(<JobCard job={pending} />);
+  expect(screen.getAllByText("Payment sent, awaiting confirmation")).toHaveLength(1);
+});

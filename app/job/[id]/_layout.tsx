@@ -60,24 +60,28 @@ export default function JobLayout() {
         name="advance"
         options={{
           title: "Production update",
+          // The sheet draws its own title and a way out (FlowScreen), as
+          // Android already shows it; a header on top said it twice.
+          headerShown: false,
           presentation: "formSheet",
           sheetAllowedDetents: productionSheetDetents(),
           sheetGrabberVisible: true,
           sheetCornerRadius: radius.card,
           sheetElevation: 24,
-          headerBackButtonDisplayMode: "minimal",
         }}
       />
       <Stack.Screen
         name="progress"
         options={{
           title: "Printing progress",
+          // The sheet draws its own title and a way out (FlowScreen), as
+          // Android already shows it; a header on top said it twice.
+          headerShown: false,
           presentation: "formSheet",
           sheetAllowedDetents: productionSheetDetents(),
           sheetGrabberVisible: true,
           sheetCornerRadius: radius.card,
           sheetElevation: 24,
-          headerBackButtonDisplayMode: "minimal",
         }}
       />
       <Stack.Screen name="self-qc" options={{ title: "Packaging" }} />
