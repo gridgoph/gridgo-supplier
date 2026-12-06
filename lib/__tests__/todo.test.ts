@@ -152,6 +152,21 @@ describe("how the client paid", () => {
     ] as const) {
       expect(paymentLine(order)).toBe(label);
     }
+    // Once the counter took the cash, nobody is told to collect it again.
+    const workerCollected = express({
+      state: "delivered",
+      paymentMethod: "cash",
+      payments: undefined,
+      expressOrder: { status: "picked_up", printSettings: [print], events: [], pickedUpAt: "2026-11-21T03:00:00.000Z",
+        handedOver: { at: "2026-11-21T03:00:00.000Z", method: "pickup_pin", cashReceived: true } },
+    } as never);
+    expect(paymentLine(workerCollected)).toBe("Cash payment");
+    const workerHandedOver = express({
+      paymentMethod: "cash",
+      payments: undefined,
+      expressOrder: { status: "picked_up", printSettings: [print], events: [], pickedUpAt: "2026-11-21T03:00:00.000Z" },
+    } as never);
+    expect(paymentLine(workerHandedOver)).toBe("Cash payment");
     // No fulfilment mode: a neutral cash label, never a guess at who collects.
     expect(paymentLine({ paymentMethod: "cash", payments: undefined } as never)).toBe("Cash payment");
   });

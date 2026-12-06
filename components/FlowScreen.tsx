@@ -77,6 +77,12 @@ export function FlowScreen({
   if (loading) {
     return (
       <View className="gg-screen gg-page pt-4">
+        {/* First, so it is on screen at a sheet's first, shorter stop. */}
+        {onClose ? (
+          <View className="mb-6">
+            <SecondaryButton label="Close" onPress={onClose} />
+          </View>
+        ) : null}
         <View accessibilityRole="progressbar" accessibilityLabel="Loading this job">
           <View className="gap-3">
             <SkeletonBlock className="h-7 w-2/3" />
@@ -89,11 +95,6 @@ export function FlowScreen({
             <SkeletonBlock className="h-12 w-full" />
           </View>
         </View>
-        {onClose ? (
-          <View className="mt-8">
-            <SecondaryButton label="Close" onPress={onClose} />
-          </View>
-        ) : null}
       </View>
     );
   }

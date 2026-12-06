@@ -139,19 +139,19 @@ describe("client payment alerts in the shop's words", () => {
   // permission the job may no longer have.
   it("says a receipt was submitted and sends the shop to the job for its status", () => {
     const sent = alert({ type: "express_order", title: "Start printing", body: "The client sent the payment." });
-    expect(presentAlertTitle(sent)).toBe("Start printing");
+    expect(presentAlertTitle(sent)).toBe("Payment receipt sent");
     expect(presentAlertBody(sent)).toBe("The client submitted a payment receipt. Open the job to check its status.");
     expect(presentAlertBody(sent)).not.toMatch(/print now|awaiting confirmation|paid/i);
   });
 
-  it("gives a receipt GRIDGO checks first the same lead", () => {
+  it("gives a receipt GRIDGO checks first the same title and body", () => {
     const review = alert({
       type: "express_order",
       title: "GRIDGO is checking the payment",
       body: "Hold the slot; GRIDGO confirms within minutes.",
     });
-    expect(presentAlertTitle(review)).toBe("GRIDGO is checking the payment");
-    expect(presentAlertBody(review)).toBe("The client submitted a payment receipt. Hold the slot; GRIDGO confirms within minutes.");
+    expect(presentAlertTitle(review)).toBe("Payment receipt sent");
+    expect(presentAlertBody(review)).toBe("The client submitted a payment receipt. Open the job to check its status.");
   });
 
   it("drops the payment claim from a job that may start", () => {

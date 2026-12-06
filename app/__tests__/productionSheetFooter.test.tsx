@@ -167,7 +167,20 @@ describe("with no header, while the job loads or after a failed read", () => {
           <Sheet />
         </SafeAreaProvider>,
       );
-      await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+      // Above the placeholders, so it is on screen at the sheet's first height.
+      const close = screen.getByRole("button", { name: "Close" });
+      const loading = screen.getByLabelText("Loading this job");
+      const order = (n: { parent: unknown }) => {
+        const path: unknown[] = [];
+        for (let at: { parent: unknown } | null = n; at; at = at.parent as never) path.unshift(at);
+        return path;
+      };
+      const [a, b] = [order(close as never), order(loading as never)];
+      let i = 0;
+      while (a[i] === b[i]) i++;
+      const parent = a[i - 1] as { children: unknown[] };
+      expect(parent.children.indexOf(a[i])).toBeLessThan(parent.children.indexOf(b[i]));
+      await fireEvent.press(close);
       expect(router.back).toHaveBeenCalledTimes(1);
       await view.unmount();
     });
