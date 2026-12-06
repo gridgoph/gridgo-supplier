@@ -10,58 +10,37 @@ import { ErrorNotice } from "@/components/ErrorNotice";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import { ADD_PRODUCTS_COPY as COPY } from "@/lib/addProducts";
-import { checkAddProductsSwitch, loadAddProducts } from "@/lib/addProductsApi";
 import { liveGeneration } from "@/lib/live";
 import { useAddProducts, useAddProductsVisit } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
 
-type Phase = { kind: "loading" } | { kind: "ready" } | { kind: "failed"; message: string };
-
 /**
  * Add products, step 1: Category (gridgo-supplier#347).
  *
- * Re-proves GRIDGO's `addProducts.enabled` switch on every visit. If the switch
- * is off, absent, fails to read, or this GRIDGO has no `/me/add-products`, the
- * shop is handed to today's add flow instead.
+ * Re-proves GRIDGO's `addProducts.enabled` switch on every visit through the
+ * single visit loader in `store/addProducts.ts`. If the switch is off, absent,
+ * fails to read, or this GRIDGO has no `/me/add-products`, the shop is handed
+ * to today's add flow instead.
  */
 export default function AddProductsCategoryScreen() {
   const insets = useSafeAreaInsets();
-  const { liveGen, catalogue } = useAddProductsVisit();
-  const [phase, setPhase] = useState<Phase>({ kind: "loading" });
+  const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
   const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let active = true;
-    void (async () => {
-      const on = await checkAddProductsSwitch();
-      if (!active || liveGeneration() !== liveGen) return;
-      if (!on) {
-        router.replace(OLD_FLOW);
-        return;
-      }
-      const result = await loadAddProducts();
-      if (!active || liveGeneration() !== liveGen) return;
-      if (result.status === "not_open_yet") {
-        router.replace(OLD_FLOW);
-        return;
-      }
-      if (result.status === "failed") {
-        setPhase({ kind: "failed", message: result.message });
-        return;
-      }
-      useAddProducts.getState().setCatalogue(result.value, liveGen);
-      setPhase({ kind: "ready" });
-    })();
+    void useAddProducts
+      .getState()
+      .loadForVisit(liveGen)
+      .then((outcome) => {
+        if (!active || liveGeneration() !== liveGen) return;
+        if (outcome === "not_open_yet") router.replace(OLD_FLOW);
+      });
     return () => {
       active = false;
     };
   }, [attempt, liveGen]);
-
-  function retry() {
-    setPhase({ kind: "loading" });
-    setAttempt((n) => n + 1);
-  }
 
   const categories = catalogue?.categories ?? [];
 
@@ -75,7 +54,7 @@ export default function AddProductsCategoryScreen() {
             <Text className="text-body text-text-secondary">{COPY.category.lede}</Text>
           </View>
 
-          {phase.kind === "loading" && !catalogue ? (
+          {loadStatus !== "failed" && !catalogue ? (
             <View className="gap-3" testID="add-products-loading">
               {[0, 1, 2, 3].map((key) => (
                 <SkeletonBlock key={key} className="h-20 w-full rounded-card" />
@@ -83,9 +62,11 @@ export default function AddProductsCategoryScreen() {
             </View>
           ) : null}
 
-          {phase.kind === "failed" ? <ErrorNotice message={phase.message} onRetry={retry} /> : null}
+          {loadStatus === "failed" && loadError ? (
+            <ErrorNotice message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
+          ) : null}
 
-          {phase.kind === "ready" && catalogue && categories.length === 0 ? (
+          {loadStatus === "ready" && catalogue && categories.length === 0 ? (
             <EmptyState
               title="Nothing to add here yet"
               body="GRIDGO has not opened any products in this list yet. You can still add a product the usual way."

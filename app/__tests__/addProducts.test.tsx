@@ -10,7 +10,7 @@ import { ProductRail } from "@/components/myshop/ProductRail";
 import { useAddProductsHref } from "@/hooks/useAddProductsHref";
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 import * as api from "@/lib/api";
-import { setLiveOwner } from "@/lib/live";
+import { liveGeneration, setLiveOwner } from "@/lib/live";
 import { useAddProducts } from "@/store/addProducts";
 
 let mockFocusCallbacks: (() => (() => void) | void)[] = [];
@@ -67,7 +67,8 @@ beforeEach(() => {
   mockFocusCleanups = [];
   (useLocalSearchParams as jest.Mock).mockReturnValue({});
   setLiveOwner("shop_1|open|||");
-  useAddProducts.setState({ activeScreens: 0, generation: null, catalogue: null, picked: {} });
+  useAddProducts.getState().reset();
+  useAddProducts.setState({ activeScreens: 0 });
   (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: false } });
   (api.getAddProducts as jest.Mock).mockResolvedValue(SAMPLE_ADD_PRODUCTS_PAYLOAD);
 });
@@ -468,6 +469,106 @@ describe("Visit isolation, acting context changes and Prices placeholder (B3)", 
     });
 
     await waitFor(() => expect(screen.queryByTestId("add-products-service-ap_brochures-added")).toBeNull());
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("None yet");
+
+    await view.unmount();
+  });
+
+  it("coalesces reloads across two mounted steps on acting-context change so an older reply cannot overwrite Added", async () => {
+    const categoryView = await render(<AddProductsCategoryScreen />);
+    expect(await screen.findByText("Marketing & Promotional")).toBeTruthy();
+
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
+    const servicesView = await render(<AddProductsServicesScreen />);
+    expect(screen.getByTestId("add-products-service-ap_flyers")).toBeTruthy();
+
+    // Now simulate an Owner → Manager acting-context change while both Category
+    // and Services remain mounted, with deferred out-of-order responses if two
+    // requests were fired.
+    jest.clearAllMocks();
+    const firstReply = deferred<unknown>();
+    const secondReply = deferred<unknown>();
+    const withFlyersAdded = {
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_flyers" ? { ...s, addedItemIds: ["mine_flyers"] } : s,
+      ),
+    };
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: false } });
+    (api.getAddProducts as jest.Mock)
+      .mockReturnValueOnce(firstReply.promise)
+      .mockReturnValueOnce(secondReply.promise);
+
+    await act(async () => {
+      setLiveOwner("shop_1|open||manager|");
+    });
+    await waitFor(() => expect(api.getAddProducts).toHaveBeenCalled());
+
+    // Only one /me/add-products request should be issued for the new acting generation.
+    expect(api.getAddProducts).toHaveBeenCalledTimes(1);
+
+    // Even if a second forced reload runs and resolves first with Flyers Added,
+    // the older reply resolving later must never overwrite it.
+    const forcedLoad = useAddProducts.getState().loadForVisit(liveGeneration(), { force: true });
+    await waitFor(() => expect(api.getAddProducts).toHaveBeenCalledTimes(2));
+
+    await act(async () => {
+      secondReply.resolve(withFlyersAdded);
+      await forcedLoad;
+    });
+    expect(screen.getByTestId("add-products-service-ap_flyers-added")).toBeTruthy();
+
+    await act(async () => {
+      firstReply.resolve(SAMPLE_ADD_PRODUCTS_PAYLOAD);
+      await Promise.resolve();
+    });
+
+    // Older reply was ignored: Flyers stays Added and cannot be ticked.
+    expect(screen.getByTestId("add-products-service-ap_flyers-added")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_flyers"));
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("None yet");
+
+    await servicesView.unmount();
+    await categoryView.unmount();
+  });
+
+  it("ignores a stale catalogue reply from an older acting context arriving after the newer context loaded", async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
+    const shopAReply = deferred<unknown>();
+    const shopBReply = deferred<unknown>();
+    const shopBWithFlyersAdded = {
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_flyers" ? { ...s, addedItemIds: ["shop_b_flyers"] } : s,
+      ),
+    };
+    (api.getAddProducts as jest.Mock)
+      .mockReturnValueOnce(shopAReply.promise)
+      .mockReturnValueOnce(shopBReply.promise);
+
+    const view = await render(<AddProductsServicesScreen />);
+    await waitFor(() => expect(api.getAddProducts).toHaveBeenCalledTimes(1));
+
+    // Acting context switches to Shop B before Shop A's reply returns.
+    await act(async () => {
+      setLiveOwner("shop_b|open|||");
+    });
+    await waitFor(() => expect(api.getAddProducts).toHaveBeenCalledTimes(2));
+
+    // Shop B's reply lands first (Flyers is Added).
+    await act(async () => {
+      shopBReply.resolve(shopBWithFlyersAdded);
+      await Promise.resolve();
+    });
+    expect(await screen.findByTestId("add-products-service-ap_flyers-added")).toBeTruthy();
+
+    // Shop A's stale reply lands second (Flyers is open): must be dropped.
+    await act(async () => {
+      shopAReply.resolve(SAMPLE_ADD_PRODUCTS_PAYLOAD);
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("add-products-service-ap_flyers-added")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_flyers"));
     expect(screen.getByTestId("add-products-selected").props.children).toBe("None yet");
 
     await view.unmount();

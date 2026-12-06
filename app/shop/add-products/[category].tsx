@@ -11,7 +11,6 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import { ADD_PRODUCTS_COPY as COPY, canTick, selectedLine, servicesIn } from "@/lib/addProducts";
-import { checkAddProductsSwitch, loadAddProducts } from "@/lib/addProductsApi";
 import { liveGeneration } from "@/lib/live";
 import { useAddProducts, useAddProductsVisit, usePicked } from "@/store/addProducts";
 
@@ -23,46 +22,32 @@ const OLD_FLOW = "/shop/add" as Href;
  * Ticks live in `store/addProducts.ts` for the duration of the active visit and
  * acting context, so going back to Category and in again, or on to Prices and
  * back, finds them as the shop left them; leaving the flow or changing account
- * clears them and re-proves the switch on the next visit.
+ * clears them and shares the single guarded reload for the new context.
  */
 export default function AddProductsServicesScreen() {
   const insets = useSafeAreaInsets();
   const { category: param } = useLocalSearchParams<{ category?: string }>();
   const code = typeof param === "string" ? param : "";
-  const { liveGen, catalogue } = useAddProductsVisit();
+  const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
   const toggle = useAddProducts((state) => state.toggle);
   const picked = usePicked(code);
-  const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  // Opened directly (deep link / reload) or after an acting-context change:
-  // re-prove the switch and read the catalogue fresh.
+  // Uses the visit's existing catalogue when already loaded for this acting
+  // generation, or shares the single guarded reload on direct entry / context change.
   useEffect(() => {
-    const current = useAddProducts.getState();
-    if (current.catalogue && current.generation === liveGen) return;
     let active = true;
-    void (async () => {
-      const on = await checkAddProductsSwitch();
-      if (!active || liveGeneration() !== liveGen) return;
-      if (!on) {
-        router.replace(OLD_FLOW);
-        return;
-      }
-      const result = await loadAddProducts();
-      if (!active || liveGeneration() !== liveGen) return;
-      if (result.status === "ok") useAddProducts.getState().setCatalogue(result.value, liveGen);
-      else if (result.status === "not_open_yet") router.replace(OLD_FLOW);
-      else setFailure(result.message);
-    })();
+    void useAddProducts
+      .getState()
+      .loadForVisit(liveGen)
+      .then((outcome) => {
+        if (!active || liveGeneration() !== liveGen) return;
+        if (outcome === "not_open_yet") router.replace(OLD_FLOW);
+      });
     return () => {
       active = false;
     };
   }, [attempt, liveGen]);
-
-  function retry() {
-    setFailure(null);
-    setAttempt((n) => n + 1);
-  }
 
   const category = catalogue?.categories.find((row) => row.code === code) ?? null;
   const services = catalogue ? servicesIn(catalogue, code) : [];
@@ -82,7 +67,7 @@ export default function AddProductsServicesScreen() {
             <Text className="text-body text-text-secondary">{COPY.services.lede}</Text>
           </View>
 
-          {!catalogue && !failure ? (
+          {loadStatus !== "failed" && !catalogue ? (
             <View className="gap-3" testID="add-products-loading">
               {[0, 1, 2, 3].map((key) => (
                 <SkeletonBlock key={key} className="h-20 w-full rounded-card" />
@@ -90,7 +75,9 @@ export default function AddProductsServicesScreen() {
             </View>
           ) : null}
 
-          {failure ? <ErrorNotice message={failure} onRetry={retry} /> : null}
+          {loadStatus === "failed" && loadError ? (
+            <ErrorNotice message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
+          ) : null}
 
           {catalogue && services.length === 0 ? (
             <EmptyState

@@ -8,7 +8,6 @@ import { SecondaryButton } from "@/components/SecondaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import { selectedServicesFor } from "@/lib/addProducts";
-import { checkAddProductsSwitch, loadAddProducts } from "@/lib/addProductsApi";
 import { liveGeneration } from "@/lib/live";
 import { useAddProducts, useAddProductsVisit, usePicked } from "@/store/addProducts";
 
@@ -21,51 +20,39 @@ const CATEGORY_START = "/shop/add-products" as Href;
  * `store/addProducts.ts`, the same place the price step will, and says plainly
  * that nothing is saved yet.
  *
- * A cold direct deep link (no active visit catalogue) always resolves through
- * the switch and `/me/add-products` check first, handing off to today's flow on
- * switch-off / failed settings / 404 / 405 or to Category when the flow is open.
+ * A cold direct deep link (no active visit catalogue) or an acting-context
+ * change resolves through the visit loader first, handing off to today's flow
+ * on switch-off / failed settings / 404 / 405 or to Category when the flow is
+ * open, without ever rendering the placeholder for an unverified visit.
  */
 export default function AddProductsPricesPlaceholder() {
   const { category: param } = useLocalSearchParams<{ category?: string }>();
   const code = typeof param === "string" ? param : "";
-  const { liveGen, catalogue } = useAddProductsVisit();
+  const [verifiedVisitGen] = useState<number | null>(() => {
+    const current = useAddProducts.getState();
+    const gen = liveGeneration();
+    return current.activeScreens > 0 && current.catalogue && current.generation === gen ? gen : null;
+  });
+  const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
   const picked = usePicked(code);
-  const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
+  const readyForPlaceholder = verifiedVisitGen !== null && verifiedVisitGen === liveGen && catalogue !== null;
 
   useEffect(() => {
-    const current = useAddProducts.getState();
-    if (current.catalogue && current.generation === liveGen) return;
+    if (verifiedVisitGen !== null && verifiedVisitGen === liveGen) return;
     let active = true;
-    void (async () => {
-      const on = await checkAddProductsSwitch();
-      if (!active || liveGeneration() !== liveGen) return;
-      if (!on) {
-        router.replace(OLD_FLOW);
-        return;
-      }
-      const result = await loadAddProducts();
-      if (!active || liveGeneration() !== liveGen) return;
-      if (result.status === "not_open_yet") {
-        router.replace(OLD_FLOW);
-        return;
-      }
-      if (result.status === "failed") {
-        setFailure(result.message);
-        return;
-      }
-      // No active visit selection: start the shop cleanly at Step 1 (Category).
-      router.replace(CATEGORY_START);
-    })();
+    void useAddProducts
+      .getState()
+      .loadForVisit(liveGen)
+      .then((outcome) => {
+        if (!active || liveGeneration() !== liveGen) return;
+        if (outcome === "not_open_yet") router.replace(OLD_FLOW);
+        else if (outcome === "ready") router.replace(CATEGORY_START);
+      });
     return () => {
       active = false;
     };
-  }, [attempt, liveGen]);
-
-  function retry() {
-    setFailure(null);
-    setAttempt((n) => n + 1);
-  }
+  }, [attempt, liveGen, verifiedVisitGen]);
 
   const selected = selectedServicesFor(catalogue, code, picked);
   const names = selected.map((service) => service.name);
@@ -75,13 +62,15 @@ export default function AddProductsPricesPlaceholder() {
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
         <View className="gg-page gap-4 pt-4">
           <AddProductsProgress step={3} label="Step 3 of 3 · Price" />
-          {!catalogue && !failure ? (
+          {!readyForPlaceholder && loadStatus !== "failed" ? (
             <View className="gap-3" testID="add-products-loading">
               <SkeletonBlock className="h-36 w-full rounded-card" />
             </View>
           ) : null}
-          {failure ? <ErrorNotice message={failure} onRetry={retry} /> : null}
-          {catalogue ? (
+          {!readyForPlaceholder && loadStatus === "failed" && loadError ? (
+            <ErrorNotice message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
+          ) : null}
+          {readyForPlaceholder ? (
             <View className="gg-card gap-3" testID="add-products-prices-placeholder">
               <Text className="text-overline text-text-muted">COMING NEXT</Text>
               <Text className="text-h3 text-text-primary">Prices are not open yet</Text>
