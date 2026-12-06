@@ -22,7 +22,8 @@ export const MIN_ORDER_MAX = 100_000;
 export const CUSTOM_UNIT_MAX = 20;
 export const ROW_NAME_MAX = 30;
 export const PACK_SIZE_PRESETS = [25, 50, 100, 200, 500, 1000] as const;
-const MAX_WHOLE_PESO_DIGITS = 7;
+export const WHOLE_PESO_ERROR = "Whole pesos only, no centavos";
+const MAX_CELL_INPUT_LENGTH = 16;
 
 export type ServiceUnitSelection = {
   /** Standard unit code, or `"custom"` for `+ Other`. */
@@ -47,8 +48,10 @@ export type ServicePriceDraft = {
   unit: ServiceUnitSelection;
   /** Remembered edited pack size per editable pack/box choice so toggling away and back keeps it. */
   packSizes: Partial<Record<"pack" | "box", number>>;
-  /** Minimum order in pieces, or null when the service has no minimum control. */
+  /** Minimum order in pieces currently shown, or null when the service has no minimum control. */
   minimumOrderPieces: number | null;
+  /** The shop's chosen minimum in pieces (or the server default); unit/pack changes re-align from this so toggling never ratchets. */
+  chosenMinimumPieces: number | null;
   /** Ready-time chip code for regular services, null for Express services. */
   readyTime: ReadyTimeCode | null;
   /** Shop's custom labels for `renamable: true` rows (e.g. `{ blue_paper: "Blueprint" }`). */
@@ -65,25 +68,35 @@ export function optionKeyFor(rowKey: string, columnKey: string, extraKey?: strin
 }
 
 /**
- * Whole pesos only (CEO Q5):
- * - empty clears the box (not offered);
- * - decimals, negatives and letters are refused without silently turning `"12.50"` into `"1250"`;
- * - leading zeros collapse so `"0"` can never be entered.
+ * Keep raw box text verbatim so invalid characters (like "." in "12.50") are
+ * never silently dropped into a wrong peso figure ("1250"). Only a blank /
+ * whitespace-only box clears to "".
  */
-export function parseWholePesoInput(next: string, previous: string): string {
-  const trimmed = next.trim();
-  if (trimmed === "") return "";
-  if (!/^\d+$/.test(trimmed)) return previous;
-  const stripped = trimmed.replace(/^0+/, "");
-  if (stripped === "") return "";
-  if (stripped.length > MAX_WHOLE_PESO_DIGITS) return previous;
-  return stripped;
+export function normalizeCellInput(raw: string): string {
+  if (raw.trim() === "") return "";
+  return raw.slice(0, MAX_CELL_INPUT_LENGTH);
+}
+
+/**
+ * Inline validation for one price box (CEO Q5: whole pesos only).
+ * Returns null for an empty box (not offered) or a positive whole-peso integer
+ * up to 7 digits; otherwise returns the inline error copy.
+ */
+export function cellPriceError(raw: string | undefined): string | null {
+  const trimmed = raw?.trim() ?? "";
+  if (trimmed === "") return null;
+  if (/^[1-9]\d{0,6}$/.test(trimmed)) return null;
+  if (/^0+$/.test(trimmed)) return "Enter a price above ₱0, or leave empty.";
+  if (/^0\d+$/.test(trimmed)) return "Remove the leading 0.";
+  if (/^[1-9]\d{7,}$/.test(trimmed)) return "Enter a smaller whole-peso amount.";
+  return WHOLE_PESO_ERROR;
 }
 
 /** Convert a whole-peso box string to integer PHP minor units, or null when empty / invalid. */
 export function wholePesoToMinor(raw: string | undefined): number | null {
-  if (!raw || !/^[1-9]\d{0,6}$/.test(raw)) return null;
-  return Number(raw) * 100;
+  const trimmed = raw?.trim() ?? "";
+  if (!/^[1-9]\d{0,6}$/.test(trimmed)) return null;
+  return Number(trimmed) * 100;
 }
 
 /** Derive the exact priced-option list in table order, omitting every empty or invalid box. */
@@ -170,8 +183,30 @@ function clientsSeeUnitPhrase(unit: ServiceUnitSelection): string {
   return unitPhrase(unit);
 }
 
-export function unitChangedMessage(unit: ServiceUnitSelection): string {
-  return `Unit changed to ${unitPhrase(unit)}. Your typed numbers stay — check that they match this unit.`;
+function minimumUnitWord(pieces: number, word: string): string {
+  if (pieces !== 1) return word;
+  if (word === "pcs") return "pc";
+  if (word === "boxes") return "box";
+  if (word.endsWith("s") && word.length > 2) return word.slice(0, -1);
+  return word;
+}
+
+export function unitChangedMessage(
+  unit: ServiceUnitSelection,
+  options: {
+    hasPrices?: boolean;
+    minimumMovedTo?: { pieces: number; word: string } | null;
+  } = {},
+): string {
+  const parts = [`Unit changed to ${unitPhrase(unit)}.`];
+  if (options.hasPrices ?? true) {
+    parts.push("Your typed numbers stay — check that they match this unit.");
+  }
+  if (options.minimumMovedTo) {
+    const { pieces, word } = options.minimumMovedTo;
+    parts.push(`Minimum order moved to ${pieces} ${minimumUnitWord(pieces, word)}.`);
+  }
+  return parts.join(" ");
 }
 
 /** Step size for the Minimum order stepper: pack quantity when pricing by pack/box/dozen/custom pack, else 1. */
@@ -304,6 +339,7 @@ export function defaultUnitFor(service: AddProductsService): ServiceUnitSelectio
 export function defaultServiceDraft(service: AddProductsService): ServicePriceDraft {
   const unit = defaultUnitFor(service);
   const step = packStepForUnit(unit);
+  const chosenMinimumPieces = service.minimumOrder ? service.minimumOrder.default : null;
   const minimumOrderPieces = service.minimumOrder
     ? alignMinimumToStep(service.minimumOrder.default, step)
     : null;
@@ -314,6 +350,7 @@ export function defaultServiceDraft(service: AddProductsService): ServicePriceDr
     unit,
     packSizes: {},
     minimumOrderPieces,
+    chosenMinimumPieces,
     readyTime: service.readyChips?.default ?? null,
     rowNames: {},
     activeExtraKey: service.table?.extraAxis?.values[0]?.key ?? null,

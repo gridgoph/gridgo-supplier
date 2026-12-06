@@ -193,7 +193,7 @@ describe("Add products A2: generic price grid across all 8 open services", () =>
 });
 
 describe("Add products A2: whole pesos, empty boxes, units, pack sheet, custom unit, minimum", () => {
-  it("keeps only positive whole-peso prices and drops empty boxes from the draft", async () => {
+  it("keeps raw text with an inline whole-peso error when typing 12.50 or 12,50 key by key or pasting, never storing 125000, and drops empty boxes (Q5, F1)", async () => {
     await openVisitWith("marketing_collateral", ["ap_flyers"]);
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
 
@@ -202,22 +202,60 @@ describe("Add products A2: whole pesos, empty boxes, units, pack sheet, custom u
     const a6One = screen.getByTestId("price-box-a6.one_side");
     const a6Two = screen.getByTestId("price-box-a6.two_sides");
 
-    // Fractional, zero, and non-numeric inputs are refused.
-    await fireEvent.changeText(a6One, "12.50");
-    expect(a6One.props.value).toBe("");
-    await fireEvent.changeText(a6One, "0");
-    expect(a6One.props.value).toBe("");
+    // Type "12.50" one key at a time: raw text stays in the box, error appears,
+    // draft never holds priceMinor 125000, and Clients see never reflects it.
+    let typed = "";
+    for (const ch of "12.50") {
+      typed += ch;
+      await fireEvent.changeText(a6One, typed);
+      expect(
+        useAddProducts.getState().drafts.ap_flyers?.prices.some((p) => p.priceMinor === 125000),
+      ).toBe(false);
+    }
+    expect(a6One.props.value).toBe("12.50");
+    expect(screen.getByText("Whole pesos only, no centavos")).toBeTruthy();
+    expect(useAddProducts.getState().drafts.ap_flyers?.prices).toEqual([]);
+    expect(screen.getByTestId("add-products-clients-see").props.children).not.toContain("1250");
+
+    // Correcting the text to "12" clears the error and stores 1200.
+    await fireEvent.changeText(a6One, "12");
+    expect(a6One.props.value).toBe("12");
+    expect(screen.queryByText("Whole pesos only, no centavos")).toBeNull();
+    expect(useAddProducts.getState().drafts.ap_flyers?.prices).toEqual([
+      { optionKey: "a6.one_side", priceMinor: 1200 },
+    ]);
+
+    // Typing "12,50" key by key in a second box also keeps raw text, shows the error, and never stores 125000.
+    let commaTyped = "";
+    for (const ch of "12,50") {
+      commaTyped += ch;
+      await fireEvent.changeText(a6Two, commaTyped);
+      expect(
+        useAddProducts.getState().drafts.ap_flyers?.prices.some((p) => p.priceMinor === 125000),
+      ).toBe(false);
+    }
+    expect(a6Two.props.value).toBe("12,50");
+    expect(screen.getByText("Whole pesos only, no centavos")).toBeTruthy();
+    expect(useAddProducts.getState().drafts.ap_flyers?.prices).toEqual([
+      { optionKey: "a6.one_side", priceMinor: 1200 },
+    ]);
+
+    // Pasting "12.50" directly keeps the raw text, shows the error, and stores no price.
+    await fireEvent.changeText(a6Two, "");
+    await fireEvent.changeText(a6Two, "12.50");
+    expect(a6Two.props.value).toBe("12.50");
+    expect(screen.getByText("Whole pesos only, no centavos")).toBeTruthy();
+    expect(useAddProducts.getState().drafts.ap_flyers?.prices).toEqual([
+      { optionKey: "a6.one_side", priceMinor: 1200 },
+    ]);
+
+    // Clearing removes the box and its error; valid whole pesos store cleanly.
+    await fireEvent.changeText(a6Two, "");
+    expect(screen.queryByText("Whole pesos only, no centavos")).toBeNull();
     await fireEvent.changeText(a6One, "450");
-    expect(a6One.props.value).toBe("450");
-    // Adding a decimal point after typing digits keeps the whole number.
-    await fireEvent.changeText(a6One, "450.");
-    expect(a6One.props.value).toBe("450");
-
-    await fireEvent.changeText(a6Two, "600");
-    await fireEvent.changeText(a6Two, ""); // cleared = not offered
-
-    const draft = useAddProducts.getState().drafts.ap_flyers;
-    expect(draft?.prices).toEqual([{ optionKey: "a6.one_side", priceMinor: 45000 }]);
+    expect(useAddProducts.getState().drafts.ap_flyers?.prices).toEqual([
+      { optionKey: "a6.one_side", priceMinor: 45000 },
+    ]);
 
     await view.unmount();
   });
@@ -345,23 +383,75 @@ describe("Add products A2: whole pesos, empty boxes, units, pack sheet, custom u
     await view.unmount();
   });
 
-  it("steps Shirts minimum by 1 for Shirt and by 12 for Dozen (Q12 + B11)", async () => {
+  it("returns Flyers minimum to 100 on pack 100 -> 30 -> 100 and reports minimum movement in unit notice (F2)", async () => {
+    await openVisitWith("marketing_collateral", ["ap_flyers"]);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      category: "marketing_collateral",
+      serviceId: "ap_flyers",
+      unitCode: "pack",
+    });
+
+    const view = await render(<AddProductsPricesScreen />);
+    expect(screen.getByTestId("minimum-order-value").props.children).toBe(100);
+
+    // Pack 100 -> 30 aligns 100 up to 120 and says so in the unit-change notice.
+    await view.rerender(
+      <View>
+        <AddProductsPricesScreen />
+        <AddProductsPackSizeSheet />
+      </View>,
+    );
+    await fireEvent.changeText(screen.getByLabelText("Pieces per pack"), "30");
+    await fireEvent.press(screen.getByTestId("pack-size-save"));
+    await view.rerender(<AddProductsPricesScreen />);
+
+    expect(screen.getByTestId("minimum-order-value").props.children).toBe(120);
+    expect(screen.getByTestId("price-unit-changed-notice").props.children).toContain("120");
+
+    // Pack 30 -> back to 100 re-aligns from remembered 100 (NOT 120) so minimum returns to 100.
+    await view.rerender(
+      <View>
+        <AddProductsPricesScreen />
+        <AddProductsPackSizeSheet />
+      </View>,
+    );
+    await fireEvent.changeText(screen.getByLabelText("Pieces per pack"), "100");
+    await fireEvent.press(screen.getByTestId("pack-size-save"));
+    await view.rerender(<AddProductsPricesScreen />);
+
+    expect(screen.getByTestId("minimum-order-value").props.children).toBe(100);
+    expect(screen.getByTestId("price-unit-changed-notice").props.children).toContain("100");
+
+    await view.unmount();
+  });
+
+  it("steps Shirts minimum by 1 for Shirt and by 12 for Dozen, returning to 1 on shirt -> dozen -> shirt (Q12, B11, F2)", async () => {
     await openVisitWith("corporate_event_merch", ["ap_shirts"]);
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "corporate_event_merch" });
 
     const view = await render(<AddProductsPricesScreen />);
     expect(screen.getByTestId("minimum-order-value").props.children).toBe(1);
-    await fireEvent.press(screen.getByTestId("minimum-order-plus"));
-    expect(screen.getByTestId("minimum-order-value").props.children).toBe(2);
 
-    // Switching to Dozen aligns minimum to 12 and steps by 12; Dozen is not editable.
+    // Switching to Dozen aligns 1 -> 12 and says so in the unit-change notice; Dozen is not editable.
     await fireEvent.press(screen.getByTestId("price-unit-dozen"));
     expect(screen.getAllByText("/dozen")).toHaveLength(6);
     expect(screen.getByTestId("minimum-order-value").props.children).toBe(12);
-    await fireEvent.press(screen.getByTestId("minimum-order-plus"));
-    expect(screen.getByTestId("minimum-order-value").props.children).toBe(24);
+    expect(screen.getByTestId("price-unit-changed-notice").props.children).toContain("12");
     await fireEvent.press(screen.getByTestId("price-unit-dozen"));
     expect(router.push).not.toHaveBeenCalled();
+
+    // Switching back to Shirt restores remembered minimum 1 (no ratchet to 12!).
+    await fireEvent.press(screen.getByTestId("price-unit-shirt"));
+    expect(screen.getByTestId("minimum-order-value").props.children).toBe(1);
+    expect(screen.getByTestId("price-unit-changed-notice").props.children).toContain("1");
+
+    // Explicit user stepping on Shirt updates remembered minimum (1 -> 2), then Dozen steps by 12 (12 -> 24).
+    await fireEvent.press(screen.getByTestId("minimum-order-plus"));
+    expect(screen.getByTestId("minimum-order-value").props.children).toBe(2);
+    await fireEvent.press(screen.getByTestId("price-unit-dozen"));
+    expect(screen.getByTestId("minimum-order-value").props.children).toBe(12);
+    await fireEvent.press(screen.getByTestId("minimum-order-plus"));
+    expect(screen.getByTestId("minimum-order-value").props.children).toBe(24);
 
     await view.unmount();
   });

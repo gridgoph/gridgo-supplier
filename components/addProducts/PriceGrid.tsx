@@ -11,6 +11,7 @@ import {
 } from "@/lib/addProducts";
 import {
   boxUnitNoun,
+  cellPriceError,
   optionKeyFor,
   type ServiceUnitSelection,
 } from "@/lib/addProductsPricing";
@@ -110,60 +111,83 @@ export function PriceGrid({
           </>
         );
 
+        const rowErrors: { key: string; colLabel: string; error: string }[] = [];
+        for (const col of table.columns) {
+          const key = optionKeyFor(row.key, col.key, activeExtra?.key ?? null);
+          const error = cellPriceError(cellInputs[key]);
+          if (error) rowErrors.push({ key, colLabel: col.label, error });
+        }
+
         return (
           <View
             key={row.key}
-            className={
-              idx === 0
-                ? "flex-row items-center py-2.5"
-                : "flex-row items-center border-t border-outline-subtle py-2.5"
-            }
+            className={idx === 0 ? "py-2.5" : "border-t border-outline-subtle py-2.5"}
           >
-            {row.renamable && onRenameRow ? (
-              <Pressable
-                onPress={() => onRenameRow(row)}
-                accessibilityRole="button"
-                accessibilityLabel={
-                  customName
-                    ? `${row.label}, you call it ${customName}. Tap to rename`
-                    : `${row.label}. Tap to name what you call it`
-                }
-                testID={`price-row-rename-${row.key}`}
-                className="gg-touch min-w-0 flex-1 justify-center pr-2"
-                style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
-              >
-                {rowBody}
-              </Pressable>
-            ) : (
-              <View className="min-w-0 flex-1 justify-center pr-2">{rowBody}</View>
-            )}
+            <View className="flex-row items-center">
+              {row.renamable && onRenameRow ? (
+                <Pressable
+                  onPress={() => onRenameRow(row)}
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    customName
+                      ? `${row.label}, you call it ${customName}. Tap to rename`
+                      : `${row.label}. Tap to name what you call it`
+                  }
+                  testID={`price-row-rename-${row.key}`}
+                  className="gg-touch min-w-0 flex-1 justify-center pr-2"
+                  style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+                >
+                  {rowBody}
+                </Pressable>
+              ) : (
+                <View className="min-w-0 flex-1 justify-center pr-2">{rowBody}</View>
+              )}
 
-            <View className={`shrink-0 flex-row items-center ${colGapClass}`}>
-              {table.columns.map((col) => {
-                const key = optionKeyFor(row.key, col.key, activeExtra?.key ?? null);
-                const val = cellInputs[key] ?? "";
-                const boxLabel = [
-                  activeExtra?.label,
-                  customName ? `${customName} (${row.label})` : row.label,
-                  col.label,
-                  `in pesos ${unitSuffix}`,
-                ]
-                  .filter(Boolean)
-                  .join(", ");
+              <View className={`shrink-0 flex-row items-center ${colGapClass}`}>
+                {table.columns.map((col) => {
+                  const key = optionKeyFor(row.key, col.key, activeExtra?.key ?? null);
+                  const val = cellInputs[key] ?? "";
+                  const hasError = cellPriceError(val) !== null;
+                  const boxLabel = [
+                    activeExtra?.label,
+                    customName ? `${customName} (${row.label})` : row.label,
+                    col.label,
+                    `in pesos ${unitSuffix}`,
+                  ]
+                    .filter(Boolean)
+                    .join(", ");
 
-                return (
-                  <PriceCellBox
-                    key={key}
-                    optionKey={key}
-                    value={val}
-                    unitSuffix={unitSuffix}
-                    widthClass={boxWidthClass}
-                    accessibilityLabel={boxLabel}
-                    onChange={(next) => onChangeCell(key, next)}
-                  />
-                );
-              })}
+                  return (
+                    <PriceCellBox
+                      key={key}
+                      optionKey={key}
+                      value={val}
+                      unitSuffix={unitSuffix}
+                      widthClass={boxWidthClass}
+                      error={hasError}
+                      accessibilityLabel={boxLabel}
+                      onChange={(next) => onChangeCell(key, next)}
+                    />
+                  );
+                })}
+              </View>
             </View>
+
+            {rowErrors.length > 0 ? (
+              <View className="mt-1.5 gap-0.5">
+                {rowErrors.map((item) => (
+                  <Text
+                    key={item.key}
+                    testID={`price-box-error-${item.key}`}
+                    accessibilityRole="alert"
+                    accessibilityLiveRegion="polite"
+                    className="text-caption text-error"
+                  >
+                    {rowErrors.length > 1 ? `${item.colLabel}: ${item.error}` : item.error}
+                  </Text>
+                ))}
+              </View>
+            ) : null}
           </View>
         );
       })}
@@ -239,6 +263,7 @@ function PriceCellBox({
   value,
   unitSuffix,
   widthClass,
+  error,
   accessibilityLabel,
   onChange,
 }: {
@@ -246,6 +271,7 @@ function PriceCellBox({
   value: string;
   unitSuffix: string;
   widthClass: string;
+  error: boolean;
   accessibilityLabel: string;
   onChange: (next: string) => void;
 }) {
@@ -261,7 +287,7 @@ function PriceCellBox({
       className={[
         widthClass,
         "min-h-14 items-center justify-center overflow-hidden rounded-field border bg-canvas px-1 py-1.5",
-        focused ? "border-brand" : filled ? "border-accent" : "border-outline",
+        error ? "border-error" : focused ? "border-brand" : filled ? "border-accent" : "border-outline",
       ].join(" ")}
     >
       <View className="w-full flex-row items-center justify-center">

@@ -1,17 +1,20 @@
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 import { normalizeAddProducts } from "@/lib/addProducts";
 import {
+  WHOLE_PESO_ERROR,
   alignMinimumToStep,
   boxUnitNoun,
+  cellPriceError,
   clientsSeeParts,
   defaultServiceDraft,
   derivePricedOptions,
+  normalizeCellInput,
   optionKeyFor,
   packStepForUnit,
-  parseWholePesoInput,
   priceNextButtonLabel,
   readyChipLabel,
   stepMinimum,
+  unitChangedMessage,
   unitChipLabel,
   validateCustomUnit,
   validatePackQty,
@@ -27,24 +30,47 @@ describe("Add products pricing domain rules", () => {
     return found;
   };
 
-  it("accepts positive whole pesos only and rejects decimals, zero, negatives and letters (Q5)", () => {
-    expect(parseWholePesoInput("450", "")).toBe("450");
-    expect(parseWholePesoInput("5", "")).toBe("5");
-    expect(parseWholePesoInput("", "450")).toBe("");
-    // Rejecting decimals must NOT turn "12.50" into "1250".
-    expect(parseWholePesoInput("12.50", "")).toBe("");
-    expect(parseWholePesoInput("12.", "12")).toBe("12");
-    expect(parseWholePesoInput("-50", "")).toBe("");
-    expect(parseWholePesoInput("abc", "10")).toBe("10");
-    expect(parseWholePesoInput("0", "")).toBe("");
-    expect(parseWholePesoInput("000", "")).toBe("");
-    expect(parseWholePesoInput("050", "")).toBe("50");
+  it("keeps raw box text, flags centavos/decimals/commas/zero/invalid inputs, and only converts positive whole pesos (Q5, F1)", () => {
+    expect(normalizeCellInput("450")).toBe("450");
+    expect(normalizeCellInput("12.50")).toBe("12.50");
+    expect(normalizeCellInput("12,50")).toBe("12,50");
+    expect(normalizeCellInput("   ")).toBe("");
+
+    expect(cellPriceError("")).toBeNull();
+    expect(cellPriceError("450")).toBeNull();
+    expect(cellPriceError("12")).toBeNull();
+    expect(cellPriceError("12.")).toBe(WHOLE_PESO_ERROR);
+    expect(cellPriceError("12.50")).toBe(WHOLE_PESO_ERROR);
+    expect(cellPriceError("12,50")).toBe(WHOLE_PESO_ERROR);
+    expect(cellPriceError("-50")).toBe(WHOLE_PESO_ERROR);
+    expect(cellPriceError("abc")).toBe(WHOLE_PESO_ERROR);
+    expect(cellPriceError("0")).toMatch(/above ₱0/i);
+    expect(cellPriceError("000")).toMatch(/above ₱0/i);
 
     expect(wholePesoToMinor("450")).toBe(45000);
+    expect(wholePesoToMinor("12")).toBe(1200);
     expect(wholePesoToMinor("0")).toBeNull();
     expect(wholePesoToMinor("")).toBeNull();
-    expect(wholePesoToMinor("12.5")).toBeNull();
+    expect(wholePesoToMinor("12.")).toBeNull();
+    expect(wholePesoToMinor("12.50")).toBeNull();
+    expect(wholePesoToMinor("12,50")).toBeNull();
     expect(wholePesoToMinor("-5")).toBeNull();
+  });
+
+  it("includes minimum-order movement in unit-change notice when shown minimum changes (F2)", () => {
+    const noticeBoth = unitChangedMessage(
+      { code: "pack", packQty: 30, customName: null },
+      { hasPrices: true, minimumMovedTo: { pieces: 120, word: "pcs" } },
+    );
+    expect(noticeBoth).toContain("per pack of 30");
+    expect(noticeBoth).toContain("Minimum order moved to 120 pcs");
+
+    const noticeMinOnly = unitChangedMessage(
+      { code: "dozen", packQty: 12, customName: null },
+      { hasPrices: false, minimumMovedTo: { pieces: 12, word: "shirts" } },
+    );
+    expect(noticeMinOnly).toContain("per dozen");
+    expect(noticeMinOnly).toContain("Minimum order moved to 12 shirts");
   });
 
   it("derives priced options strictly without empty or invalid boxes", () => {

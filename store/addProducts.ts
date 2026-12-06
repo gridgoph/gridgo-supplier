@@ -11,8 +11,8 @@ import {
   alignMinimumToStep,
   defaultServiceDraft,
   derivePricedOptions,
+  normalizeCellInput,
   packStepForUnit,
-  parseWholePesoInput,
   stepMinimum,
   unitChangedMessage,
   type ServicePriceDraft,
@@ -105,17 +105,35 @@ function applyUnitChange(
 ): ServicePriceDraft {
   const changed = !sameUnit(current.unit, nextUnit);
   const step = packStepForUnit(nextUnit);
+  const baseMinimum = current.chosenMinimumPieces ?? service.minimumOrder?.default ?? null;
   const minimumOrderPieces =
-    service.minimumOrder && current.minimumOrderPieces !== null
-      ? alignMinimumToStep(current.minimumOrderPieces, step)
+    service.minimumOrder && baseMinimum !== null
+      ? alignMinimumToStep(baseMinimum, step)
       : current.minimumOrderPieces;
+  const minMoved = Boolean(
+    service.minimumOrder &&
+      current.minimumOrderPieces !== null &&
+      minimumOrderPieces !== null &&
+      minimumOrderPieces !== current.minimumOrderPieces,
+  );
   const hasPrices = current.prices.length > 0;
+  const unitChangedNotice = !changed
+    ? current.unitChangedNotice
+    : hasPrices || minMoved
+      ? unitChangedMessage(nextUnit, {
+          hasPrices,
+          minimumMovedTo:
+            minMoved && service.minimumOrder && minimumOrderPieces !== null
+              ? { pieces: minimumOrderPieces, word: service.minimumOrder.word }
+              : null,
+        })
+      : null;
   return {
     ...current,
     unit: nextUnit,
     packSizes,
     minimumOrderPieces,
-    unitChangedNotice: changed && hasPrices ? unitChangedMessage(nextUnit) : current.unitChangedNotice,
+    unitChangedNotice,
   };
 }
 
@@ -219,17 +237,21 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
     set((state) =>
       updateDraft(state, service, (current) => {
         const prev = current.cellInputs[optionKey] ?? "";
-        const sanitized = parseWholePesoInput(rawInput, prev);
-        if (sanitized === prev) return current;
+        const normalized = normalizeCellInput(rawInput);
+        if (normalized === prev) return current;
         const cellInputs = { ...current.cellInputs };
-        if (sanitized === "") delete cellInputs[optionKey];
-        else cellInputs[optionKey] = sanitized;
+        if (normalized === "") delete cellInputs[optionKey];
+        else cellInputs[optionKey] = normalized;
         const prices = derivePricedOptions(service, cellInputs);
+        const dropPricesOnlyNotice =
+          prices.length === 0 &&
+          current.unitChangedNotice !== null &&
+          !current.unitChangedNotice.includes("Minimum order moved");
         return {
           ...current,
           cellInputs,
           prices,
-          unitChangedNotice: prices.length === 0 ? null : current.unitChangedNotice,
+          unitChangedNotice: dropPricesOnlyNotice ? null : current.unitChangedNotice,
         };
       }),
     ),
@@ -272,7 +294,17 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
         const step = packStepForUnit(current.unit);
         const next = stepMinimum(current.minimumOrderPieces, deltaSteps, step);
         if (next === current.minimumOrderPieces) return current;
-        return { ...current, minimumOrderPieces: next };
+        const unitChangedNotice = current.unitChangedNotice?.includes("Minimum order moved")
+          ? current.prices.length > 0
+            ? unitChangedMessage(current.unit, { hasPrices: true })
+            : null
+          : current.unitChangedNotice;
+        return {
+          ...current,
+          minimumOrderPieces: next,
+          chosenMinimumPieces: next,
+          unitChangedNotice,
+        };
       }),
     ),
   setReadyTime: (service, readyTime) =>
