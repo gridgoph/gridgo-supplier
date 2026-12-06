@@ -62,6 +62,18 @@ export function paymentLine(
   return paid ? PAYMENT_LINE[kind] : METHOD_ONLY_LINE[kind];
 }
 
+/**
+ * The payment line where a status chip sits above it: null when it would only
+ * repeat the chip ("Payment sent, awaiting confirmation" twice on one card).
+ */
+export function paymentLineBeside(
+  order: Parameters<typeof paymentLine>[0],
+  chipLabel: string | null | undefined,
+): string | null {
+  const line = paymentLine(order);
+  return line && line !== chipLabel ? line : null;
+}
+
 const METHOD_ONLY_LINE: Record<PaymentKind, string> = {
   in_app: "In-app payment",
   cash: "Cash to the rider",

@@ -3,6 +3,7 @@ import type { Order } from "@/lib/api";
 import { buildTodo } from "@/lib/homeBoard";
 import {
   noCashAtCounterLine,
+  paymentLineBeside,
   expressReadySteps,
   expressStage,
   fulfilmentLine,
@@ -229,5 +230,13 @@ describe("To do", () => {
     expect(todoTitle(0)).toBe("All done for now");
     expect(todoTitle(1)).toBe("1 thing to do");
     expect(todoTitle(3)).toBe("3 things to do");
+  });
+});
+
+describe("the payment line beside a status chip", () => {
+  it("drops a line that only repeats the chip, and keeps one that adds to it", () => {
+    const sent = { paymentMethod: "qr_manual", payments: { initial: { method: "qr_manual", status: "pending_confirmation" } } } as never;
+    expect(paymentLineBeside(sent, "Payment sent, awaiting confirmation")).toBeNull();
+    expect(paymentLineBeside(sent, "In production")).toBe("Payment sent, awaiting confirmation");
   });
 });

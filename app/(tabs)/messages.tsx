@@ -1,4 +1,4 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { Pressable } from "@/components/Pressable";
 import { router, useFocusEffect } from "expo-router";
@@ -97,6 +97,14 @@ export default function MessagesScreen() {
   }, [beginRead, filter, setInboxUnread]);
 
   useLiveRefresh(["jobs", "orders", "notifications"], reload);
+  // A reply sent from a chat that lands after the shop came back here.
+  const inboxChangedAt = useShopInboxStore((s) => s.changedAt);
+  const handledChange = useRef(0);
+  useEffect(() => {
+    if (!inboxChangedAt || inboxChangedAt === handledChange.current) return;
+    handledChange.current = inboxChangedAt;
+    void reload();
+  }, [inboxChangedAt, reload]);
   useFocusEffect(
     useCallback(() => {
       void reload();

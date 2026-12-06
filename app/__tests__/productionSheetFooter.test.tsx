@@ -101,6 +101,9 @@ describe("on Android", () => {
     );
     for (const name of ["advance", "progress"]) {
       expect(mockScreens[name]).toMatchObject({ presentation: "formSheet", sheetAllowedDetents: [1] });
+      // One title: the sheet draws its own, as Android already shows it.
+      expect(mockScreens[name]).toMatchObject({ headerShown: false });
+      expect(mockScreens[name].title).toBeTruthy();
     }
     await view.unmount();
   });
@@ -145,6 +148,8 @@ describe("on Android", () => {
     const footer = await screen.findByTestId("flow-footer");
     expect(insideScroll(footer as never)).toBe(false);
     expect(footer.props.style).toMatchObject({ paddingBottom: SMALL_ANDROID.insets.bottom + spacing.lg });
+    // With no header on the sheet, a visible way out sits beside the action.
+    expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
     await view.unmount();
   });
 });

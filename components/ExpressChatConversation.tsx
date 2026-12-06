@@ -54,6 +54,7 @@ import { firstNameOf } from "@/lib/shopInbox";
 import { useAlertsStore } from "@/store/alerts";
 import { isShopStaff, useSession } from "@/store/session";
 import { askPick } from "@/store/sheets";
+import { useShopInboxStore } from "@/store/shopInbox";
 
 const MAX_PAGES = 20;
 
@@ -214,6 +215,7 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
       setSendError(null);
       try {
         const posted = await post();
+        useShopInboxStore.getState().markChanged();
         typingSentAt.current = 0;
         if (posted.chat) setChat(posted.chat);
         if (posted.message) {

@@ -40,7 +40,7 @@ import { ShopReleasePanel } from "@/components/ShopReleasePanel";
 import { SpecialInstructionsPanel } from "@/components/SpecialInstructionsPanel";
 import { StatusChip } from "@/components/StatusChip";
 import { OrderReference } from "@/components/OrderReference";
-import { counterWorkLine, fulfilmentLine, paymentLine } from "@/lib/todo";
+import { counterWorkLine, fulfilmentLine, paymentLine, paymentLineBeside } from "@/lib/todo";
 import { canReportProgress, trackerOf } from "@/lib/tracker";
 import { acceptWindow } from "@/lib/acceptWindow";
 import { formatDeadlineFull, shopDueAt } from "@/lib/dates";
@@ -351,7 +351,7 @@ export default function JobWorkspaceScreen() {
           </View>
           {paymentLine(job) ? (
             <Text className="text-body text-text-secondary" testID="job-paid-line">
-              {[fulfilmentLine(job), paymentLine(job)].join(" · ")}
+              {[fulfilmentLine(job), paymentLineBeside(job, status.label)].filter(Boolean).join(" · ")}
             </Text>
           ) : null}
           {express ? (
