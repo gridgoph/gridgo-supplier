@@ -25,7 +25,6 @@ import { custodyForOrder, HANDOFF_SEQUENCE, RIDER_PACKS_SEQUENCE } from "@/lib/h
 import { RiderPackingPanel } from "@/components/RiderPackingPanel";
 import { ForcedStepNotice } from "@/components/ForcedStepNotice";
 import {
-  DO_NOT_PACK_YET,
   finishedStage,
   forcedSteps,
   isForcedByGridgo,
