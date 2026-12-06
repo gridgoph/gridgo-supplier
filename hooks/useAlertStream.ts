@@ -22,12 +22,15 @@ import { shouldToast, useToasts, useViewing } from "@/store/toasts";
  * A fresh start (mount, sign-in, a change of who is acting) is quiet: the
  * screens mounting with it read their own data, so the stream reads only its
  * own inbox, and a first connect inside `FRESH_GRACE_MS` reconciles nothing
- * more unless that read failed. Broadcasting then made every focused screen
- * repeat each read 80 ms later — Home sent 34 requests on a cold load, half of
- * them twice (e2e dev run, 6 Dec). Resume, reconnect and fallback still
- * reconcile every resource.
+ * more unless that read failed. Nor does the inbox replay that connect sends
+ * (notifications dated before the start, for `REPLAY_GRACE_MS`): it is old
+ * news to screens that have just read. Broadcasting either made every focused
+ * screen repeat each read 80 ms later — Home sent 34 requests on a cold load,
+ * half of them twice (e2e dev run, 6 Dec). Resume, reconnect, fallback and a
+ * new notification still reconcile every resource.
  */
 const FRESH_GRACE_MS = 5_000;
+const REPLAY_GRACE_MS = 3_000;
 
 export function useAlertStream(enabled = true): void {
   const userId = useSession((s) => s.user?.id ?? null);
@@ -51,6 +54,8 @@ export function useAlertStream(enabled = true): void {
     // A fresh start's first connect, while screens hold their own fresh reads.
     let quietUntil = 0;
     let ownReadFailed = false;
+    // The replay a quiet first connect sends: notifications the screens' reads already saw.
+    let replayQuietUntil = 0;
     const current = () => !stopped && generation === liveGeneration();
     async function flush() {
       timer = null;
@@ -92,7 +97,7 @@ export function useAlertStream(enabled = true): void {
         pending.add("notifications");
         if (!timer && !refreshing) timer = setTimeout(() => void flush(), 80);
       } else {
-        quietUntil = 0;
+        quietUntil = replayQuietUntil = 0;
         invalidate("*");
       }
       handle = openAlertStream({
@@ -100,11 +105,12 @@ export function useAlertStream(enabled = true): void {
           if (!current()) return;
           live = connected;
           if (!connected) {
-            quietUntil = 0;
+            quietUntil = replayQuietUntil = 0;
             return;
           }
           const quiet = Date.now() < quietUntil && !ownReadFailed;
           quietUntil = 0;
+          replayQuietUntil = quiet ? Date.now() + REPLAY_GRACE_MS : 0;
           if (!quiet) invalidate("*");
         },
         onResumeUnavailable: () => { if (current()) invalidate("*"); },
@@ -117,7 +123,8 @@ export function useAlertStream(enabled = true): void {
         },
         onNotification: (notification) => {
           if (!current() || (notification.userId && notification.userId !== userId)) return;
-          invalidate("*");
+          const replayed = !(Date.parse(notification.at) >= startedAt);
+          if (!(replayed && Date.now() < replayQuietUntil)) invalidate("*");
           if (seen.has(notification.id)) return;
           seen.add(notification.id);
           if (seen.size > 500) seen.delete(seen.values().next().value as string);

@@ -40,6 +40,9 @@ describe("authenticated app stream lifecycle", () => {
     await act(async () => {jest.advanceTimersByTime(100);});
     const handlers=(openAlertStream as jest.Mock).mock.calls[0][0];
     await act(async () => {handlers.onStatus(true);jest.advanceTimersByTime(100);});
+    // The connect replays the inbox's recent notifications: old news to screens that just read.
+    const old = {id:"n_old",userId:"owner",title:"Earlier",body:"",type:"shop_job_assigned",at:"2026-01-01T00:00:00.000Z"};
+    await act(async () => {handlers.onNotification(old);jest.advanceTimersByTime(100);});
     expect(onResource).not.toHaveBeenCalledWith("*");
     expect(api.listNotifications).toHaveBeenCalledTimes(1);
     // A reconnect after a drop still reconciles everything.
