@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { View } from "react-native";
 
@@ -24,6 +24,7 @@ jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   getSettings: jest.fn(),
   getAddProducts: jest.fn(),
+  getTemplateProduct: jest.fn(),
 }));
 
 async function openVisitWith(categoryCode: string, serviceIds: string[]) {
@@ -697,5 +698,288 @@ describe("Add products A2: Plans row rename, paging, back persistence, and switc
     expect(screen.getByText("Pack of 100")).toBeTruthy();
     expect(screen.getByTestId("price-box-a6.one_side").props.value).toBe("350");
     await view.unmount();
+  });
+});
+
+describe("Add products A2b: Express pair (Q5) and Stickers subtitle (Q6)", () => {
+  it("keeps Document printing entries on back from Plans 2 of 2 and preserves Plans entries when paging back and forth (Q5)", async () => {
+    const categoryView = await render(<AddProductsCategoryScreen />);
+    expect(await screen.findByText("Documents & Publications")).toBeTruthy();
+
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
+    const servicesView = await render(<AddProductsServicesScreen />);
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_document_printing"));
+    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toEqual({ checked: true });
+
+    // Page 1 of 2: Document printing
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans",
+    });
+    const docsPage = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Step 3 of 3 · Price · Documents")).toBeTruthy();
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByText("Next: Plans prices")).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByTestId("price-box-bw.a4"), "3");
+    await fireEvent.changeText(screen.getByTestId("price-box-light.a4"), "10");
+
+    // Push Page 2 of 2: Plans (native stack push keeps docsPage mounted underneath, and also persists in store)
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans",
+      index: "1",
+    });
+    const plansPage = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Step 3 of 3 · Price · Plans")).toBeTruthy();
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    expect(screen.getByText("Next: ready time")).toBeTruthy();
+
+    await fireEvent.changeText(screen.getByTestId("price-box-whiteprint_bw.a0"), "75");
+
+    // Simulate header back / hardware back from Plans 2 of 2 -> returns to Document printing 1 of 2 with entries kept.
+    await plansPage.unmount();
+    await docsPage.unmount();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans",
+      index: "0",
+    });
+    const docsReturned = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByTestId("price-box-bw.a4").props.value).toBe("3");
+    expect(screen.getByTestId("price-box-light.a4").props.value).toBe("10");
+
+    // Going forward to Plans 2 of 2 again keeps Plans entries too.
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans",
+      index: "1",
+    });
+    const plansReturned = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    expect(screen.getByTestId("price-box-whiteprint_bw.a0").props.value).toBe("75");
+
+    await plansReturned.unmount();
+    await docsReturned.unmount();
+    await servicesView.unmount();
+    await categoryView.unmount();
+    expect(useAddProducts.getState().drafts).toEqual({});
+  });
+
+  it("pages Document printing 1 of 3 -> Plans 2 of 3 -> ID photos 3 of 3 when all three are chosen (Q5)", async () => {
+    useAddProducts.getState().enterFlow();
+    await useAddProducts.getState().loadForVisit(liveGeneration());
+
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans,ap_id_photos",
+      index: "0",
+    });
+    const p1 = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Step 3 of 3 · Price · Documents")).toBeTruthy();
+    expect(screen.getByText("1 of 3")).toBeTruthy();
+    expect(screen.getByText("Next: Plans prices")).toBeTruthy();
+    await p1.unmount();
+
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans,ap_id_photos",
+      index: "1",
+    });
+    const p2 = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Step 3 of 3 · Price · Plans")).toBeTruthy();
+    expect(screen.getByText("2 of 3")).toBeTruthy();
+    expect(screen.getByText("Next: ID photos prices")).toBeTruthy();
+    await p2.unmount();
+
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans,ap_id_photos",
+      index: "2",
+    });
+    const p3 = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Step 3 of 3 · Price · ID photos")).toBeTruthy();
+    expect(screen.getByText("3 of 3")).toBeTruthy();
+    expect(screen.getByText("Next")).toBeTruthy();
+    await p3.unmount();
+
+    useAddProducts.getState().leaveFlow();
+  });
+
+  it("shows Document printing alone with no page counter when Plans is unticked, and Plans alone from Specialized (Q5)", async () => {
+    await openVisitWith("document_publication", ["ap_document_printing"]);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
+
+    const docsAlone = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Step 3 of 3 · Price · Documents")).toBeTruthy();
+    expect(screen.queryByText("1 of 2")).toBeNull();
+    expect(screen.getByText("Next: ready time")).toBeTruthy();
+    await docsAlone.unmount();
+    useAddProducts.getState().leaveFlow();
+
+    await openVisitWith("specialized_prototyping", ["ap_plans"]);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "specialized_prototyping" });
+    const plansAlone = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Step 3 of 3 · Price · Plans")).toBeTruthy();
+    expect(screen.queryByText("2 of 2")).toBeNull();
+    expect(screen.getByText("Next: ready time")).toBeTruthy();
+    await plansAlone.unmount();
+    useAddProducts.getState().leaveFlow();
+  });
+
+  it("prefills an existing Plans table from GET /me/template-products/:id, recovers on retry, preserves edits across back/forward, and never duplicates (Q5)", async () => {
+    (api.getAddProducts as jest.Mock).mockResolvedValueOnce({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_plans" ? { ...s, addedItemIds: ["sci_plans_1"] } : s,
+      ),
+    });
+    (api.getTemplateProduct as jest.Mock)
+      .mockRejectedValueOnce(new TypeError("Network request failed"))
+      .mockResolvedValueOnce({
+        item: {
+          id: "sci_plans_1",
+          version: 3,
+          unitName: "sheet",
+          minimumOrderPieces: null,
+          template: {
+            addProductsServiceId: "ap_plans",
+            addProductsServiceVersion: 1,
+            addProductsUnit: { code: "sheet", packQty: null, customName: null },
+            readyTime: 60,
+            rowNames: { blue_paper: "Blueprint" },
+          },
+        },
+        prices: [
+          { optionKey: "whiteprint_bw.a2_20x30", priceMinor: 2500 },
+          { optionKey: "blue_paper.a0", priceMinor: 12000 },
+        ],
+      });
+
+    useAddProducts.getState().enterFlow();
+    await useAddProducts.getState().loadForVisit(liveGeneration());
+
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans",
+      index: "1",
+    });
+    const plansView = await render(<AddProductsPricesScreen />);
+
+    // First attempt failed -> error notice shown, empty grid is NOT shown over the existing table.
+    expect(await screen.findByText(/Cannot reach GRIDGO/)).toBeTruthy();
+    expect(screen.queryByTestId("price-box-blue_paper.a0")).toBeNull();
+
+    // Retry loads and prefills the existing Plans table.
+    await fireEvent.press(screen.getByLabelText("Try again"));
+    const blueA0 = await screen.findByTestId("price-box-blue_paper.a0");
+    expect(blueA0.props.value).toBe("120");
+    expect(screen.getByTestId("price-box-whiteprint_bw.a2_20x30").props.value).toBe("25");
+    expect(screen.getByText("you call it: Blueprint")).toBeTruthy();
+    expect(screen.getByText("2 of 2")).toBeTruthy();
+    expect(useAddProducts.getState().drafts.ap_plans?.existingItemId).toBe("sci_plans_1");
+    expect(useAddProducts.getState().drafts.ap_plans?.existingItemVersion).toBe(3);
+
+    // Edit a box, back out to page 1, return to page 2 -> edit stays and server is not refetched.
+    await fireEvent.changeText(blueA0, "135");
+    await plansView.unmount();
+
+    const plansAgain = await render(<AddProductsPricesScreen />);
+    expect(screen.getByTestId("price-box-blue_paper.a0").props.value).toBe("135");
+    expect(api.getTemplateProduct).toHaveBeenCalledTimes(2); // initial failed + 1 retry only
+    expect(useAddProducts.getState().drafts.ap_plans?.existingItemId).toBe("sci_plans_1");
+
+    // Reaching Files lists Document printing and Plans once each (never duplicated).
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans",
+    });
+    const filesView = await render(<AddProductsFilesPlaceholder />);
+    expect(screen.getAllByText("Plans")).toHaveLength(1);
+    expect(screen.getAllByText("Document printing")).toHaveLength(1);
+    expect(screen.getByText(/2 prices · per sheet/)).toBeTruthy();
+
+    await filesView.unmount();
+    await plansAgain.unmount();
+    useAddProducts.getState().leaveFlow();
+  });
+
+  it("drops an in-flight existing-Plans prefill if the acting context changes before it resolves (Q5)", async () => {
+    let resolvePrefill!: (value: unknown) => void;
+    const prefillPromise = new Promise<unknown>((res) => {
+      resolvePrefill = res;
+    });
+    (api.getAddProducts as jest.Mock).mockResolvedValueOnce({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_plans" ? { ...s, addedItemIds: ["sci_shop_a_plans"] } : s,
+      ),
+    });
+    (api.getTemplateProduct as jest.Mock).mockReturnValueOnce(prefillPromise);
+
+    useAddProducts.getState().enterFlow();
+    await useAddProducts.getState().loadForVisit(liveGeneration());
+
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans",
+      index: "1",
+    });
+    const view = await render(<AddProductsPricesScreen />);
+    await waitFor(() => expect(api.getTemplateProduct).toHaveBeenCalledWith("sci_shop_a_plans"));
+
+    // Acting context switches to another shop before Shop A's prefill resolves.
+    await act(async () => {
+      setLiveOwner("shop_2|open|||");
+      resolvePrefill({
+        item: { id: "sci_shop_a_plans", version: 2, template: { addProductsServiceId: "ap_plans" } },
+        prices: [{ optionKey: "blue_paper.a0", priceMinor: 9900 }],
+      });
+      await Promise.resolve();
+    });
+
+    expect(useAddProducts.getState().drafts.ap_plans).toBeUndefined();
+    await view.unmount();
+    useAddProducts.getState().leaveFlow();
+  });
+
+  it("shows 'Set your price per sheet.' on Stickers while Per logo is hidden, and restores 'Set one or both ways to sell.' when Per logo opens (Q6)", async () => {
+    // Hidden (default fixture: per_logo status is soon)
+    await openVisitWith("marketing_collateral", ["ap_stickers"]);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
+
+    const hiddenView = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Set your price per sheet.")).toBeTruthy();
+    expect(screen.queryByText("Set one or both ways to sell.")).toBeNull();
+    await hiddenView.unmount();
+    useAddProducts.getState().leaveFlow();
+
+    // Shown (per_logo status is open)
+    (api.getAddProducts as jest.Mock).mockResolvedValueOnce({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_stickers" && s.tabs
+          ? {
+              ...s,
+              tabs: (s.tabs as { key: string; status: string }[]).map((t) =>
+                t.key === "per_logo" ? { ...t, status: "open" } : t,
+              ),
+            }
+          : s,
+      ),
+    });
+    await openVisitWith("marketing_collateral", ["ap_stickers"]);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
+
+    const openView = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Set one or both ways to sell.")).toBeTruthy();
+    expect(screen.queryByText("Set your price per sheet.")).toBeNull();
+    await openView.unmount();
+    useAddProducts.getState().leaveFlow();
+  });
+
+  it("hands off to today's flow when the switch is off on an Express pair deep link without reading Plans (Q5)", async () => {
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({
+      services: "ap_document_printing,ap_plans",
+      index: "1",
+    });
+
+    const offView = await render(<AddProductsPricesScreen />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
+    expect(api.getAddProducts).not.toHaveBeenCalled();
+    expect(api.getTemplateProduct).not.toHaveBeenCalled();
+    await offView.unmount();
   });
 });

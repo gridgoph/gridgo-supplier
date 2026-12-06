@@ -23,6 +23,7 @@ export const CUSTOM_UNIT_MAX = 20;
 export const ROW_NAME_MAX = 30;
 export const PACK_SIZE_PRESETS = [25, 50, 100, 200, 500, 1000] as const;
 export const WHOLE_PESO_ERROR = "Whole pesos only, no centavos";
+export const STICKERS_PER_SHEET_ONLY_SUBTITLE = "Set your price per sheet.";
 const MAX_CELL_INPUT_LENGTH = 16;
 
 export type ServiceUnitSelection = {
@@ -41,6 +42,10 @@ export type PricedOption = {
 
 export type ServicePriceDraft = {
   serviceId: string;
+  /** Existing listing ID when prefilling an already-added service (e.g. Plans in the Express pair), null for a new listing. */
+  existingItemId: string | null;
+  /** Listing version of `existingItemId` for `PUT /me/template-products/:id` `expectedVersion`, null for a new listing. */
+  existingItemVersion: number | null;
   /** Raw whole-peso strings keyed by `<row>.<column>[.<extra>]`. Empty boxes are absent. */
   cellInputs: Record<string, string>;
   /** Positive whole-peso prices in integer PHP minor units (`pesos * 100`), in table order. */
@@ -345,6 +350,8 @@ export function defaultServiceDraft(service: AddProductsService): ServicePriceDr
     : null;
   return {
     serviceId: service.id,
+    existingItemId: null,
+    existingItemVersion: null,
     cellInputs: {},
     prices: [],
     unit,
@@ -354,6 +361,166 @@ export function defaultServiceDraft(service: AddProductsService): ServicePriceDr
     readyTime: service.readyChips?.default ?? null,
     rowNames: {},
     activeExtraKey: service.table?.extraAxis?.values[0]?.key ?? null,
+    unitChangedNotice: null,
+  };
+}
+
+/**
+ * Single condition for whether Stickers' "Per logo" tab is hidden (CEO Q6).
+ * While Per logo is hidden (`status !== "open"`), Stickers uses "Set your price
+ * per sheet."; once Per logo opens, the server's two-way line returns.
+ */
+export function isPerLogoTabHidden(service: AddProductsService): boolean {
+  const perLogo = service.tabs?.find((tab) => tab.key === "per_logo");
+  return Boolean(perLogo && perLogo.status !== "open");
+}
+
+/** Subtitle under the Price screen title, applying the CEO Q6 Stickers rule in one place. */
+export function priceTableSubtitle(service: AddProductsService): string {
+  if (!service.table) return "";
+  if (isPerLogoTabHidden(service)) return STICKERS_PER_SHEET_ONLY_SUBTITLE;
+  return service.table.subtitle;
+}
+
+const asRecord = (value: unknown): Record<string, unknown> | null =>
+  value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+
+/**
+ * Hydrate an existing Add products listing from `GET /me/template-products/:id`
+ * into a `ServicePriceDraft` so an already-added service (such as Plans reached
+ * via the Express pair) renders prefilled and carries `existingItemId` /
+ * `existingItemVersion` rather than creating a duplicate listing.
+ */
+export function hydrateServiceDraft(
+  service: AddProductsService,
+  rawPayload: unknown,
+): ServicePriceDraft | null {
+  const table = service.table;
+  const root = asRecord(rawPayload);
+  const item = asRecord(root?.item);
+  if (!table || !root || !item || !Array.isArray(root.prices)) return null;
+
+  const existingItemId = typeof item.id === "string" && item.id.trim() ? item.id.trim() : null;
+  if (!existingItemId) return null;
+
+  const template = asRecord(item.template);
+  const savedServiceId =
+    typeof template?.addProductsServiceId === "string" ? template.addProductsServiceId.trim() : null;
+  if (savedServiceId && savedServiceId !== service.id) return null;
+
+  const existingItemVersion =
+    typeof item.version === "number" && Number.isSafeInteger(item.version) && item.version > 0
+      ? item.version
+      : null;
+
+  const base = defaultServiceDraft(service);
+
+  // Unit & remembered pack size (Plans is fixed /sheet; general services restore saved unit).
+  let unit = base.unit;
+  const packSizes: ServicePriceDraft["packSizes"] = {};
+  const savedUnit = asRecord(template?.addProductsUnit);
+  if (service.units && !service.units.fixed && savedUnit && typeof savedUnit.code === "string") {
+    const savedPack =
+      typeof savedUnit.packQty === "number" &&
+      Number.isSafeInteger(savedUnit.packQty) &&
+      savedUnit.packQty >= PACK_QTY_MIN &&
+      savedUnit.packQty <= PACK_QTY_MAX
+        ? savedUnit.packQty
+        : null;
+    if (savedUnit.code === "other" && service.units.allowOther) {
+      const customName = typeof savedUnit.customName === "string" ? savedUnit.customName.trim() : "";
+      if (customName && customName.length <= CUSTOM_UNIT_MAX) {
+        unit = { code: "custom", customName, packQty: savedPack };
+      }
+    } else {
+      const choice = service.units.choices.find((c) => c.code === savedUnit.code);
+      if (choice) {
+        const packQty = choice.editable ? (savedPack ?? choice.packQty) : choice.packQty;
+        unit = { code: choice.code, packQty, customName: null };
+        if ((choice.code === "pack" || choice.code === "box") && packQty) {
+          packSizes[choice.code] = packQty;
+        }
+      }
+    }
+  }
+
+  // Minimum order in pieces (when the service has a minimum control).
+  let chosenMinimumPieces = base.chosenMinimumPieces;
+  let minimumOrderPieces = base.minimumOrderPieces;
+  if (service.minimumOrder) {
+    const savedMin =
+      typeof item.minimumOrderPieces === "number" &&
+      Number.isSafeInteger(item.minimumOrderPieces) &&
+      item.minimumOrderPieces > 0
+        ? item.minimumOrderPieces
+        : null;
+    if (savedMin !== null) {
+      chosenMinimumPieces = savedMin;
+      minimumOrderPieces = alignMinimumToStep(savedMin, packStepForUnit(unit));
+    }
+  }
+
+  // Regular ready-time chip (when applicable).
+  let readyTime = base.readyTime;
+  if (service.readyChips && typeof template?.readyTime === "string") {
+    const candidate = template.readyTime as ReadyTimeCode;
+    if (service.readyChips.choices.includes(candidate)) readyTime = candidate;
+  }
+
+  // Renamable row names from `template.rowNames`, falling back to `item.table.rows[].shopName`.
+  const renamableKeys = new Set(table.rows.filter((r) => r.renamable).map((r) => r.key));
+  const rowNames: Record<string, string> = {};
+  const savedRowNames = asRecord(template?.rowNames);
+  if (savedRowNames) {
+    for (const [key, raw] of Object.entries(savedRowNames)) {
+      if (!renamableKeys.has(key) || typeof raw !== "string") continue;
+      const checked = validateRowName(raw);
+      if (checked.ok && checked.value) rowNames[key] = checked.value;
+    }
+  }
+  const savedTable = asRecord(item.table);
+  if (Array.isArray(savedTable?.rows)) {
+    for (const entry of savedTable.rows) {
+      const row = asRecord(entry);
+      const key = typeof row?.key === "string" ? row.key : "";
+      if (!renamableKeys.has(key) || rowNames[key] || typeof row?.shopName !== "string") continue;
+      const checked = validateRowName(row.shopName);
+      if (checked.ok && checked.value) rowNames[key] = checked.value;
+    }
+  }
+
+  // Filled boxes only, constrained to valid option keys on the current table.
+  const validOptionKeys = new Set<string>();
+  const extras = table.extraAxis?.values ?? [null];
+  for (const extra of extras) {
+    for (const row of table.rows) {
+      for (const col of table.columns) {
+        validOptionKeys.add(optionKeyFor(row.key, col.key, extra?.key ?? null));
+      }
+    }
+  }
+  const cellInputs: Record<string, string> = {};
+  for (const entry of root.prices) {
+    const row = asRecord(entry);
+    const key = typeof row?.optionKey === "string" ? row.optionKey : "";
+    const minor = typeof row?.priceMinor === "number" ? row.priceMinor : NaN;
+    if (!validOptionKeys.has(key) || !Number.isSafeInteger(minor) || minor <= 0) continue;
+    cellInputs[key] = minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2);
+  }
+  const prices = derivePricedOptions(service, cellInputs);
+
+  return {
+    ...base,
+    existingItemId,
+    existingItemVersion,
+    cellInputs,
+    prices,
+    unit,
+    packSizes,
+    minimumOrderPieces,
+    chosenMinimumPieces,
+    readyTime,
+    rowNames,
     unitChangedNotice: null,
   };
 }

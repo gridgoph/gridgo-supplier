@@ -31,3 +31,16 @@ export async function loadAddProducts(): Promise<BoardOutcome<AddProductsCatalog
     return { status: "failed", message: humanizeApiError(error, offlineMessage("load the products you can add")) };
   }
 }
+
+/**
+ * `GET /me/template-products/:id` to prefill an already-added service's price
+ * table (e.g. an existing Plans table reached through the Express pair) so it
+ * is updated rather than duplicated.
+ */
+export async function loadExistingAddProductsTable(itemId: string): Promise<BoardOutcome<unknown>> {
+  try {
+    return { status: "ok", value: await api.getTemplateProduct(itemId) };
+  } catch (error) {
+    return { status: "failed", message: humanizeApiError(error, offlineMessage("load your current prices")) };
+  }
+}
