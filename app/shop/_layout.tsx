@@ -23,6 +23,10 @@ export default function ShopLayout() {
   return (
     <Stack screenOptions={nestedStackScreenOptions(scheme, top)}>
       <Stack.Screen name="add" options={{ title: "Add a product" }} />
+      {/* The new Add products flow, opened only while GRIDGO's switch is on (`hooks/useAddProductsHref.ts`). */}
+      <Stack.Screen name="add-products/index" options={{ title: "Add products" }} />
+      <Stack.Screen name="add-products/[category]" options={{ title: "Add products" }} />
+      <Stack.Screen name="add-products/prices" options={{ title: "Add products" }} />
       <Stack.Screen name="product/[id]" options={{ title: "Product" }} />
       <Stack.Screen name="ask-template" options={{ title: "Ask GRIDGO" }} />
       <Stack.Screen name="setup-help" options={{ title: "Let GRIDGO set it up" }} />

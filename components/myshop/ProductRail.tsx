@@ -6,6 +6,7 @@ import { RenderGuard } from "@/components/RenderGuard";
 import { SamplePhoto } from "@/components/SamplePhoto";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { StatusChip } from "@/components/StatusChip";
+import { useAddProductsHref } from "@/hooks/useAddProductsHref";
 import { useThemeColors } from "@/hooks/useTheme";
 import {
   boardContextFor,
@@ -54,6 +55,7 @@ export function liveCount(listings: Listing[], services: ServiceLine[], shopAppr
  */
 export function ProductRail({ listings, total, services, readiness, shopApproved, loading, error }: Props) {
   const colors = useThemeColors();
+  const addHref = useAddProductsHref();
   const live = liveCount(listings, services, shopApproved, readiness);
 
   return (
@@ -87,7 +89,7 @@ export function ProductRail({ listings, total, services, readiness, shopApproved
               </RenderGuard>
             ))}
         <Pressable
-          onPress={() => router.push("/shop/add" as Href)}
+          onPress={() => router.push(addHref)}
           accessibilityRole="button"
           accessibilityLabel="Add a product"
           style={({ pressed }) => [{ width: 112, minHeight: 176 }, pressed ? { opacity: 0.7 } : null]}

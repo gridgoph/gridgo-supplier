@@ -20,6 +20,7 @@ jest.mock("react-native-safe-area-context", () => ({
 
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
+  getSettings: jest.fn(async () => ({})),
   me: jest.fn(),
   getSupplierProfile: jest.fn(),
   getShopStatus: jest.fn(),

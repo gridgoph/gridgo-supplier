@@ -336,7 +336,8 @@ export const DOCUMENTS_PRODUCT = "documents";
  */
 export function documentsSetupHref(listings: Pick<Listing, "id" | "express" | "subcategoryCode" | "pricingUnit">[]): Href {
   const listing = listings.find(showExpressSwitch);
-  return listing ? expressSettingsHref(listing.id) : ({ pathname: "/shop/add", params: { express: DOCUMENTS_PRODUCT } } as unknown as Href);
+  if (listing) return expressSettingsHref(listing.id);
+  return { pathname: "/shop/add", params: { express: DOCUMENTS_PRODUCT } } as unknown as Href;
 }
 
 export const NO_PRICES_BANNER = {
