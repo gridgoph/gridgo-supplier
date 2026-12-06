@@ -132,3 +132,37 @@ describe("alerts about jobs let go and deadline requests", () => {
     expect(presentAlertBody(alert)).toMatch(/Pause work/);
   });
 });
+
+describe("client payment alerts in the shop's words", () => {
+  // Both Express receipt alerts say what the status chip says while a receipt
+  // waits for Operations, and nothing calls a pending payment clear.
+  it("says a QR receipt under the limit is sent, not paid, and the shop may print", () => {
+    const sent = alert({ type: "express_order", title: "Start printing", body: "The client sent the payment." });
+    expect(presentAlertTitle(sent)).toBe("Start printing");
+    expect(presentAlertBody(sent)).toBe("Payment sent, awaiting confirmation. You can print now.");
+  });
+
+  it("says a receipt GRIDGO checks first in the same words", () => {
+    const review = alert({
+      type: "express_order",
+      title: "GRIDGO is checking the payment",
+      body: "Hold the slot; GRIDGO confirms within minutes.",
+    });
+    expect(presentAlertTitle(review)).toBe("GRIDGO is checking the payment");
+    expect(presentAlertBody(review)).toBe("Payment sent, awaiting confirmation. Hold the slot; GRIDGO confirms within minutes.");
+  });
+
+  it("drops the payment claim from a job that may start", () => {
+    const mayStart = alert({
+      type: "shop_job_may_start",
+      title: "You can start this job",
+      body: "Payment is clear. Open Jobs to begin production.",
+    });
+    expect(presentAlertBody(mayStart)).toBe("Open Jobs to begin production.");
+  });
+
+  it("leaves other Express alerts as GRIDGO wrote them", () => {
+    const cash = alert({ type: "express_order", title: "Start printing", body: "The client pays cash at pickup." });
+    expect(presentAlertBody(cash)).toBe("The client pays cash at pickup.");
+  });
+});

@@ -19,11 +19,12 @@ jest.mock("@/lib/api", () => ({
 jest.mock("@/store/sheets", () => ({
   ...jest.requireActual("@/store/sheets"),
   askConfirm: jest.fn(),
+  askPhotoPolicy: jest.fn(),
 }));
 
 import ProductActionsSheet from "@/app/product-actions";
 import { deleteCatalogItem, getCatalogItem, updateCatalogItem } from "@/lib/api";
-import { askConfirm } from "@/store/sheets";
+import { askConfirm, askPhotoPolicy } from "@/store/sheets";
 
 /** An approved listing on the board, as GRIDGO sends it. */
 function item(overrides: Record<string, unknown> = {}) {
@@ -60,13 +61,29 @@ describe("a product's quick actions", () => {
       .mockResolvedValueOnce(item({ active: true, version: 5 }));
     view = await render(<ProductActionsSheet />);
 
-    await fireEvent.press(await screen.findByRole("switch", { name: "Live" }));
+    // One fixed question, so "Off" can only mean clients cannot see it.
+    await fireEvent.press(await screen.findByRole("switch", { name: "Show to clients" }));
 
     expect(updateCatalogItem).toHaveBeenCalledWith("item_1", 3, { active: false });
     expect(await screen.findByText(/Your prices and ready time are kept/)).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText("Undo, show it to clients again"));
     expect(updateCatalogItem).toHaveBeenLastCalledWith("item_1", 4, { active: true });
+    expect(await screen.findByText("Live again. Clients can order it.")).toBeTruthy();
+  });
+
+  it("shows a hidden approved product again without asking the photo rules again", async () => {
+    // Showing it again is no new submission: GRIDGO already approved its photos.
+    (getCatalogItem as jest.Mock).mockResolvedValue(item({ active: false, photos: [{ id: "ph_1", fileId: "file_1" }] }));
+    (updateCatalogItem as jest.Mock).mockResolvedValueOnce(item({ active: true, version: 4 }));
+    view = await render(<ProductActionsSheet />);
+
+    const toggle = await screen.findByRole("switch", { name: "Show to clients" });
+    expect(screen.getByText(/^Hidden\./)).toBeTruthy();
+    await fireEvent.press(toggle);
+
+    expect(askPhotoPolicy).not.toHaveBeenCalled();
+    expect(updateCatalogItem).toHaveBeenCalledWith("item_1", 3, { active: true });
     expect(await screen.findByText("Live again. Clients can order it.")).toBeTruthy();
   });
 
@@ -103,7 +120,7 @@ describe("a product's quick actions", () => {
     view = await render(<ProductActionsSheet />);
 
     expect(await screen.findByText(/Only GRIDGO can put it back/)).toBeTruthy();
-    expect(screen.queryByRole("switch", { name: "Live" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Show to clients" })).toBeNull();
   });
 
   it("reloads a product another phone changed, and removes only after a fresh confirm", async () => {

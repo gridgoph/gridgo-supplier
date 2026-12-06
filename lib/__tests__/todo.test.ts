@@ -2,7 +2,7 @@ import { presentJobStatus } from "@/lib/jobState";
 import type { Order } from "@/lib/api";
 import { buildTodo } from "@/lib/homeBoard";
 import {
-  alreadyPaidAtCounter,
+  noCashAtCounterLine,
   expressReadySteps,
   expressStage,
   fulfilmentLine,
@@ -133,15 +133,17 @@ describe("how the client paid", () => {
     expect(paymentLine(cod)).toBe("Cash to the rider");
   });
 
-  it("only cash is collected; everything else is already paid at the counter", () => {
-    expect(alreadyPaidAtCounter(express())).toBe(true);
-    expect(alreadyPaidAtCounter(regular())).toBe(false);
-    expect(alreadyPaidAtCounter(express({ payments: { initial: { method: "gridgo_voucher" } } } as never))).toBe(true);
+  it("only cash is collected; the counter names the method, never a payment", () => {
+    expect(noCashAtCounterLine(express())).toBe("No cash to collect. The client pays in the app.");
+    expect(noCashAtCounterLine(regular())).toBeNull();
+    expect(noCashAtCounterLine(express({ payments: { initial: { method: "gridgo_voucher" } } } as never))).toBe(
+      "No cash to collect. The client pays by voucher.",
+    );
   });
 
-  it("never says already paid when the method is missing or unknown", () => {
-    expect(alreadyPaidAtCounter(express({ paymentMethod: null, payments: {} } as never))).toBe(false);
-    expect(alreadyPaidAtCounter(express({ paymentMethod: "something_new", payments: { initial: { method: "something_new" } } } as never))).toBe(false);
+  it("says nothing about cash when the method is missing or unknown", () => {
+    expect(noCashAtCounterLine(express({ paymentMethod: null, payments: {} } as never))).toBeNull();
+    expect(noCashAtCounterLine(express({ paymentMethod: "something_new", payments: { initial: { method: "something_new" } } } as never))).toBeNull();
   });
 });
 

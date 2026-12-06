@@ -13,7 +13,7 @@ import { awaitsFirstApproval, isTakenDown, priceLine, type Listing } from "@/lib
 import { ARCHIVED_SENTENCE, BOARD_NOT_OPEN_YET, loadListing, removeListing, saveListing } from "@/lib/listingsApi";
 import { productHref, templateStanding } from "@/lib/productTemplates";
 import { useListingWizard } from "@/store/listingWizard";
-import { endPhotoPolicySubmission, ensurePhotoPolicy } from "@/store/photoPolicy";
+import { SHOW_LABEL, showHint } from "@/lib/listingVisibility";
 import { askConfirm } from "@/store/sheets";
 
 const PRODUCT_CHANGED_MESSAGE =
@@ -65,23 +65,16 @@ export default function ProductActionsSheet() {
     };
   }, [apply, id]);
 
+  // Showing a product again is not a submission: the switch is only here for
+  // one GRIDGO already approved (or a template product), so its photos were
+  // already held to the photo policies and nothing goes back to review. The
+  // policies are asked where photos change and where a listing is first put up.
   async function setShown(next: boolean, fromUndo = false) {
     if (!listing || busy) return;
-    if (next) {
-      // Putting a listing up is a submission: the photo policies come first.
-      const policy = await ensurePhotoPolicy(listing, "submit");
-      if (policy === "check_photos") {
-        router.back();
-        router.push({ pathname: "/shop/[id]/photos", params: { id: listing.id } });
-        return;
-      }
-      if (policy !== "confirmed") return;
-    }
     setBusy(true);
     setFeedback(null);
     const result = await saveListing(listing, { active: next });
     setBusy(false);
-    if (next && result.status === "ok") endPhotoPolicySubmission(listing.id);
     if (result.status === "ok") {
       setListing(result.value);
       setFeedback({
@@ -189,8 +182,8 @@ export default function ProductActionsSheet() {
         <View className="gap-1">
           {switchable ? (
             <SwitchRow
-              label={listing.onTheBoard ? "Live" : "Hidden"}
-              hint="Hiding is instant. Your prices are kept."
+              label={SHOW_LABEL}
+              hint={showHint(listing.onTheBoard)}
               value={listing.onTheBoard}
               disabled={busy}
               onChange={(next) => void setShown(next)}

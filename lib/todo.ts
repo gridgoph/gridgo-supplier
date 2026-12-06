@@ -1,7 +1,7 @@
 import type { Order } from "@/lib/api";
 import { printColourLabel, awaitsCounterCode, expressView, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
 import { clientPaymentStanding, unconfirmedPaymentLabel } from "@/lib/payment";
-import { clientPaymentLine, readClientPayment } from "@/lib/shopMoney";
+import { clientPaymentLine, paymentMethodsLine, readClientPayment } from "@/lib/shopMoney";
 import { actionsForJob, primaryAction, type SupplierActionKind, type SupplierActionRoute } from "@/lib/jobState";
 
 /**
@@ -54,8 +54,9 @@ export function paymentLine(
   const paid = standing === "confirmed";
   // GRIDGO's own record of every method the client used wins: it is the only
   // one that says a job was paid partly by voucher and partly in the app.
-  const recorded = clientPaymentLine(readClientPayment(order.clientPayment));
-  if (recorded) return paid ? recorded : unclaimed(recorded);
+  const recorded = readClientPayment(order.clientPayment);
+  const line = paid ? clientPaymentLine(recorded) : paymentMethodsLine(recorded);
+  if (line) return line;
   const kind = paymentKind(order);
   if (!kind) return null;
   return paid ? PAYMENT_LINE[kind] : METHOD_ONLY_LINE[kind];
@@ -67,19 +68,18 @@ const METHOD_ONLY_LINE: Record<PaymentKind, string> = {
   voucher: "Voucher payment",
 };
 
-/** "Paid in app + voucher" → "In-app payment + voucher": the method, not a claim. */
-function unclaimed(line: string): string {
-  return line.replace(/^Paid in app/, METHOD_ONLY_LINE.in_app).replace(/^Paid by voucher/, METHOD_ONLY_LINE.voucher);
-}
-
 /**
- * Nothing to collect at the counter: only when GRIDGO says the client paid in
+ * Nothing to collect at the counter: only when GRIDGO says the client pays in
  * the app or by voucher. A missing or unknown method says nothing, because
- * "Don't collect cash" on a guess could cost the shop the job's money.
+ * "No cash to collect" on a guess could cost the shop the job's money. It
+ * names the method, never a payment: an in-app receipt may still be with
+ * Operations when the client arrives.
  */
-export function alreadyPaidAtCounter(order: Pick<Order, "paymentMethod" | "payments">): boolean {
+export function noCashAtCounterLine(order: Pick<Order, "paymentMethod" | "payments">): string | null {
   const kind = paymentKind(order);
-  return kind === "in_app" || kind === "voucher";
+  if (kind === "in_app") return "No cash to collect. The client pays in the app.";
+  if (kind === "voucher") return "No cash to collect. The client pays by voucher.";
+  return null;
 }
 
 /**

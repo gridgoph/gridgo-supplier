@@ -84,3 +84,29 @@ const UNCONFIRMED_LABEL: Record<Exclude<ClientPaymentStanding, "confirmed">, str
 export function unconfirmedPaymentLabel(standing: ClientPaymentStanding | null): string | null {
   return standing && standing !== "confirmed" ? UNCONFIRMED_LABEL[standing] : null;
 }
+
+/**
+ * Payment alerts in the same words as the status chip (gridgo-supplier#350).
+ * GRIDGO writes "The client sent the payment" when a QR receipt under the
+ * review limit lets the shop print, "Hold the slot" when Operations checks
+ * it first, and "Payment is clear" on any job that may start — which an
+ * Express receipt still with Operations is not. A receipt is "sent" until
+ * confirmed; the alert never says more than the job's own chip does.
+ */
+const SENT = UNCONFIRMED_LABEL.sent;
+
+export function presentPaymentAlert(alert: {
+  type?: string | null;
+  title: string;
+  body: string;
+}): { title: string; body: string } | null {
+  const body = alert.body.trim();
+  if (alert.type === "express_order") {
+    if (body === "The client sent the payment.") return { title: alert.title, body: `${SENT}. You can print now.` };
+    if (body === "Hold the slot; GRIDGO confirms within minutes.") return { title: alert.title, body: `${SENT}. ${body}` };
+  }
+  if (alert.type === "shop_job_may_start" && body.startsWith("Payment is clear. ")) {
+    return { title: alert.title, body: body.slice("Payment is clear. ".length) };
+  }
+  return null;
+}
