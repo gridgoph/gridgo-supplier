@@ -25,7 +25,7 @@ import { useNow } from "@/hooks/useNow";
 import { useThemeColors } from "@/hooks/useTheme";
 import { formatPhp } from "@/lib/api";
 import { orderReference } from "@/lib/orderReference";
-import { alreadyPaidAtCounter, workLine } from "@/lib/todo";
+import { noCashAtCounterLine, workLine } from "@/lib/todo";
 import { useFileOpens } from "@/store/fileOpens";
 import { isShopStaff, useSession } from "@/store/session";
 
@@ -186,10 +186,10 @@ export default function CounterCodeScreen() {
               Wrong code. Check it with the client.
             </Text>
           ) : null}
-          {alreadyPaidAtCounter(job) ? (
+          {noCashAtCounterLine(job) ? (
             <View className="flex-row items-center gap-2" testID="counter-code-paid">
               <Check size={18} color={colors.success} strokeWidth={2.5} />
-              <Text className="text-body font-medium text-success">Already paid. Don&apos;t collect cash.</Text>
+              <Text className="min-w-0 flex-1 text-body font-medium text-success">{noCashAtCounterLine(job)}</Text>
             </View>
           ) : null}
           {!wrong && !locked ? (

@@ -87,9 +87,13 @@ export default function ProgressScreen() {
       subject={job?.title}
       actionError={problem}
       pinFooter
+      onClose={() => router.back()}
       footer={
         open ? (
-          <PrimaryButton label={busy ? "Saving…" : "Save progress"} disabled={busy} onPress={() => void save()} />
+          <>
+            <PrimaryButton label={busy ? "Saving…" : "Save progress"} disabled={busy} onPress={() => void save()} />
+            <SecondaryButton label="Not now" disabled={busy} onPress={() => router.back()} />
+          </>
         ) : (
           <SecondaryButton label="Back to the job" onPress={() => router.back()} />
         )

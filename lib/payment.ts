@@ -84,3 +84,90 @@ const UNCONFIRMED_LABEL: Record<Exclude<ClientPaymentStanding, "confirmed">, str
 export function unconfirmedPaymentLabel(standing: ClientPaymentStanding | null): string | null {
   return standing && standing !== "confirmed" ? UNCONFIRMED_LABEL[standing] : null;
 }
+
+/**
+ * Payment alerts that stay true when read later (gridgo-supplier#350).
+ * GRIDGO writes "Start printing / The client sent the payment" when a QR
+ * receipt under the review limit lets the shop print, "GRIDGO is checking the
+ * payment / Hold the slot" when Operations checks it first, and "Payment is
+ * clear" on any job that may start — which an Express receipt still with
+ * Operations is not. A stored alert is read again after Operations may have
+ * rejected or confirmed the receipt, so both receipt alerts name the event
+ * and send the shop to the job, whose chip says where the payment stands.
+ */
+const RECEIPT_BODIES = new Set(["The client sent the payment.", "Hold the slot; GRIDGO confirms within minutes."]);
+const RECEIPT = {
+  title: "Payment receipt sent",
+  body: "The client submitted a payment receipt. Open the job to check its status.",
+};
+
+export function presentPaymentAlert(alert: {
+  type?: string | null;
+  title: string;
+  body: string;
+}): { title: string; body: string } | null {
+  const body = alert.body.trim();
+  if (alert.type === "express_order" && RECEIPT_BODIES.has(body)) return RECEIPT;
+  if (alert.type === "shop_job_may_start" && body.startsWith("Payment is clear. ")) {
+    return { title: alert.title, body: body.slice("Payment is clear. ".length) };
+  }
+  return null;
+}
+
+/**
+ * Whether GRIDGO will refuse "It's ready" for want of a confirmed payment
+ * (gridgo-api `docs/EXPRESS_API.md`, accept-first delivery: `409
+ * payment_required`). A receipt under the review limit lets the shop print an
+ * accept-first Express delivery, but a rider is called only once Operations
+ * confirms the payment. This only lets the screen say so before the tap;
+ * GRIDGO's refusal is what the card trusts, and a read without payments
+ * (Staff) or without `acceptFlow` (older orders) predicts nothing.
+ */
+export function readyWaitsOnPayment(
+  order: Partial<Pick<Order, "payments" | "paymentMethod" | "fulfillmentMode" | "expressOrder">>,
+): boolean {
+  const express = order.expressOrder as { acceptFlow?: unknown } | null | undefined;
+  if (express?.acceptFlow !== 2 || order.fulfillmentMode !== "delivery") return false;
+  const standing = clientPaymentStanding(order);
+  return standing === "sent" || standing === "not_received";
+}
+
+/** What the shop is told while "It's ready" waits on GRIDGO's payment check. */
+export const READY_WAITS_ON_PAYMENT =
+  "Waiting on GRIDGO's payment check. You can mark this ready as soon as the client's payment is confirmed. This updates by itself.";
+
+/** The same wait when the client's receipt was turned back and the payment has not arrived. */
+export const READY_WAITS_ON_RESEND =
+  "The client's payment has not arrived yet. You can mark this ready once GRIDGO confirms it. This updates by itself.";
+
+/**
+ * GRIDGO's last answer, when the job's own record cannot say the wait is over:
+ * Staff, Managers and PIN workers are never sent payment fields, so for them
+ * nothing on the phone can clear this by itself. It says only what the phone
+ * knows — the payment is not confirmed — never that a check is under way: a
+ * receipt Operations turned back is waiting on the client, not on GRIDGO. The
+ * shop taps Check again; it promises no automatic update. (When GRIDGO adds a
+ * payment-free readiness signal to the work projection, this reads that.)
+ */
+export const READY_REFUSED_FOR_PAYMENT =
+  "The client's payment is not confirmed yet, so this job can't be marked ready.";
+
+/**
+ * How "It's ready" waits on the payment, if it does:
+ * - `auto`: the job's own record shows the wait (an Owner read), and a later
+ *   read clears it — `text` says which wait.
+ * - `retry`: GRIDGO refused for want of payment and the record cannot say when
+ *   that ends, so the shop is offered Check again.
+ */
+export type ReadyPaymentWait = { kind: "auto"; text: string } | { kind: "retry"; text: string };
+
+export function readyPaymentWait(
+  order: Partial<Pick<Order, "payments" | "paymentMethod" | "fulfillmentMode" | "expressOrder">>,
+  refused: boolean,
+): ReadyPaymentWait | null {
+  if (readyWaitsOnPayment(order)) {
+    const resend = clientPaymentStanding(order) === "not_received";
+    return { kind: "auto", text: resend ? READY_WAITS_ON_RESEND : READY_WAITS_ON_PAYMENT };
+  }
+  return refused ? { kind: "retry", text: READY_REFUSED_FOR_PAYMENT } : null;
+}

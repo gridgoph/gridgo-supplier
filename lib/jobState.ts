@@ -394,8 +394,10 @@ function riderPacksSteps(order: JobActionOrder, proofStep: SupplierAction | null
     });
   }
   if (finished?.stage === "approved") {
-    if (owesReceiptScan(order)) return demote(proofStep, receiptScanStep());
-    return demote(proofStep, readyStep(order));
+    // GRIDGO approved the work: calling the rider is the job's next move, and
+    // an owed proof waits beside it rather than ahead of it (e2e dev run, 6 Dec).
+    if (owesReceiptScan(order)) return lead(receiptScanStep(), proofStep);
+    return lead(readyStep(order), proofStep);
   }
   // GRIDGO is reviewing, or holds the step itself: nothing forward is the shop's.
   return proofStep ? [proofStep] : [];
@@ -480,6 +482,12 @@ function receiptScanStep(): SupplierAction {
 function demote(proof: SupplierAction | null, forward: SupplierAction): SupplierAction[] {
   if (!proof) return [forward];
   return [proof, { ...forward, primary: false }];
+}
+
+/** The forward step first, an owed proof in the quiet slot. */
+function lead(forward: SupplierAction, proof: SupplierAction | null): SupplierAction[] {
+  if (!proof) return [forward];
+  return [forward, { ...proof, primary: false }];
 }
 
 function percentText(share: number): string {

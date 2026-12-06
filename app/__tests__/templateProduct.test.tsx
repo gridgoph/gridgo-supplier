@@ -94,7 +94,7 @@ describe("a GRIDGO template product", () => {
     const view = await render(<TemplateProductScreen />);
     expect(await screen.findByText("Prices to confirm")).toBeTruthy();
     // No Live switch until the shop confirms.
-    expect(screen.queryByLabelText("Hidden")).toBeNull();
+    expect(screen.queryByLabelText("Show to clients")).toBeNull();
     expect(screen.getByDisplayValue("15")).toBeTruthy();
 
     (loadTemplateProduct as jest.Mock).mockResolvedValue(answer(product({ shopConfirmed: true }, { active: true })));
@@ -144,8 +144,8 @@ describe("a GRIDGO template product", () => {
     (setLive as jest.Mock).mockResolvedValue({ status: "ok", value: product({ shopConfirmed: true }, { active: true }) });
 
     const view = await render(<TemplateProductScreen />);
-    expect(await screen.findAllByText("Hidden")).toBeTruthy();
-    await fireEvent.press(screen.getByLabelText("Hidden"));
+    expect(await screen.findByText("Hidden. Clients cannot see it.")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Show to clients"));
     await waitFor(() => expect(setLive).toHaveBeenCalledWith(hidden, true));
     expect(await screen.findByText("Live. Clients can order it.")).toBeTruthy();
     await view.unmount();

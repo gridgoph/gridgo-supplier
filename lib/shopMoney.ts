@@ -361,8 +361,13 @@ export function manilaDate(at: Date): string {
 /* -------------------------------------------------------------------------- */
 /* The words                                                                   */
 
+/**
+ * A method's name, never a claim that the money arrived: the snapshot GRIDGO
+ * keeps is the method the client chose, with no payment status beside it, so
+ * a QR receipt Operations has not confirmed yet reads the same as a paid one.
+ */
 const METHOD_LABEL: Record<ClientPaymentMethod, string> = {
-  in_app_qr: "Paid in app",
+  in_app_qr: "In-app payment",
   cash_to_rider: "Cash to the rider",
   voucher: "Voucher",
   counter_cash: "Cash at your counter",
@@ -372,12 +377,25 @@ export function paymentMethodLabel(method: ClientPaymentMethod): string {
   return METHOD_LABEL[method];
 }
 
-/** "Paid in app", "Paid in app + voucher", "Cash to the rider". */
+/** "In-app payment", "In-app payment + voucher", "Cash to the rider": methods, no claim. */
+export function paymentMethodsLine(payment: ClientPayment | null | undefined): string | null {
+  if (!payment?.methods.length) return null;
+  const [first, ...rest] = payment.methods;
+  const lead = first === "voucher" ? "Voucher payment" : METHOD_LABEL[first];
+  return [lead, ...rest.map((m) => METHOD_LABEL[m].toLowerCase())].join(" + ");
+}
+
+const PAID_LABEL: Record<ClientPaymentMethod, string> = { ...METHOD_LABEL, in_app_qr: "Paid in app" };
+
+/**
+ * "Paid in app", "Paid in app + voucher", "Cash to the rider". Only for a job
+ * whose first payment GRIDGO is known to hold (`lib/todo.ts` `paymentLine`).
+ */
 export function clientPaymentLine(payment: ClientPayment | null | undefined): string | null {
   if (!payment?.methods.length) return null;
   const [first, ...rest] = payment.methods;
-  const lead = first === "voucher" ? "Paid by voucher" : METHOD_LABEL[first];
-  return [lead, ...rest.map((m) => METHOD_LABEL[m].toLowerCase())].join(" + ");
+  const lead = first === "voucher" ? "Paid by voucher" : PAID_LABEL[first];
+  return [lead, ...rest.map((m) => PAID_LABEL[m].toLowerCase())].join(" + ");
 }
 
 /** The tag beside a job: Express is paid daily, Regular in parts. */

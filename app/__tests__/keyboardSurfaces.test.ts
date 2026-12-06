@@ -73,6 +73,7 @@ const HANDLED_BY_ITS_CALLERS = [
   "components/listing/wizard/PickStep.tsx",
   "components/templates/PriceTable.tsx",
   "components/templates/MoreOptions.tsx",
+  "components/addProducts/PriceGrid.tsx",
 ];
 
 /**
@@ -132,6 +133,8 @@ const CALLER_CHECKS: { component: string; users: RegExp; least: number }[] = [
   { component: "PickStep", users: /<PickStep\b/, least: 1 },
   // Six-digit boxes: the emailed code (inside JobTicketCode) and the Express counter code.
   { component: "DigitBoxes", users: /<DigitBoxes\b/, least: 2 },
+  // The generic Add products price grid sits inside the keyboard-aware Prices screen.
+  { component: "PriceGrid", users: /<PriceGrid\b/, least: 1 },
 ];
 
 /**

@@ -2,7 +2,17 @@ import { render, screen } from "@testing-library/react-native";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
-jest.mock("expo-router", () => ({ router: { push: jest.fn() } }));
+jest.mock("expo-router", () => ({
+  router: { push: jest.fn() },
+  useFocusEffect: (callback: () => void) => {
+    const { useEffect } = jest.requireActual<typeof import("react")>("react");
+    useEffect(callback, [callback]);
+  },
+}));
+jest.mock("@/lib/api", () => ({
+  ...jest.requireActual("@/lib/api"),
+  getSettings: jest.fn(async () => ({})),
+}));
 
 import { ProductRail } from "@/components/myshop/ProductRail";
 import { normalizeListing, type Listing } from "@/lib/listings";

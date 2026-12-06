@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 
-import { formatDeadlineFull } from "@/lib/dates";
+import { formatDueFull } from "@/lib/dates";
 
 import JobWorkspaceScreen from "@/app/job/[id]/index";
 import type { MilestoneCode, Order, PayoutMilestone } from "@/lib/api";
@@ -537,9 +537,9 @@ describe("job workspace due date", () => {
     const readyBy = "2026-10-14T18:00:00+08:00";
     (getOrder as jest.Mock).mockResolvedValue(job({ promisedDate: null, deadline: "2026-10-15T18:00:00+08:00", readyBy }));
     await render(<JobWorkspaceScreen />);
-    const dates = await screen.findAllByText(`Ready by ${formatDeadlineFull(readyBy)}`);
+    const dates = await screen.findAllByText(`Ready by ${formatDueFull(readyBy)}`);
     expect(dates[0].props.className).toBe("text-body-lg text-text-secondary");
-    expect(screen.queryByText(new RegExp(formatDeadlineFull("2026-10-15T18:00:00+08:00")))).toBeNull();
+    expect(screen.queryByText(new RegExp(formatDueFull("2026-10-15T18:00:00+08:00")))).toBeNull();
   });
 
   it.each([
@@ -553,7 +553,7 @@ describe("job workspace due date", () => {
     expect(screen.queryByText(/Client needs it by|Promised/)).toBeNull();
     expect(screen.queryByText(/Due in|Late by/)).toBeNull();
     for (const date of [promisedDate, deadline]) {
-      if (date) expect(screen.queryByText(new RegExp(formatDeadlineFull(date)))).toBeNull();
+      if (date) expect(screen.queryByText(new RegExp(formatDueFull(date)))).toBeNull();
     }
   });
 });
@@ -790,7 +790,7 @@ describe("job workspace before packaging", () => {
     expect(within(delivery).getByText("Zone")).toBeTruthy();
     // Without readyBy, GRIDGO's filled date is the client's deadline: the row says Not specified instead.
     expect(within(delivery).getAllByText("Not specified")).toHaveLength(2);
-    expect(within(delivery).queryByText(new RegExp(formatDeadlineFull("2026-08-12T02:00:00.000Z")))).toBeNull();
+    expect(within(delivery).queryByText(new RegExp(formatDueFull("2026-08-12T02:00:00.000Z")))).toBeNull();
     fireEvent.press(screen.getByRole("button", { name: /^What happened so far/ }));
     const history = await screen.findByTestId("job-brief-history");
     // No internal payout label, and an unnamed row is not attributed to GRIDGO.

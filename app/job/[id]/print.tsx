@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { Monitor } from "lucide-react-native";
@@ -9,15 +9,15 @@ import { ClientChatRow } from "@/components/ClientChatRow";
 import { ExpressPrintList } from "@/components/ExpressPrintList";
 import { FlowScreen } from "@/components/FlowScreen";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { ReadyWaitsOnPayment } from "@/components/express/ReadyWaitsOnPayment";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { useExpressCard } from "@/hooks/useExpressCard";
 import { useJob } from "@/hooks/useJob";
 import { useThemeColors } from "@/hooks/useTheme";
 import { clientChatHref, clientChatOf, showsClientChat } from "@/lib/clientChat";
-import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { expressView, fileReplacement } from "@/lib/expressOrder";
 import { orderReference } from "@/lib/orderReference";
-import { expressStage } from "@/lib/todo";
+import { expressDueLine, expressStage } from "@/lib/todo";
 import { transitionOrder, type Order } from "@/lib/api";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { actionsForJob } from "@/lib/jobState";
@@ -31,7 +31,7 @@ export default function PrintScreen() {
 }
 
 function FocusedPrint({ id }: { id: string }) {
-  const { job, loading, error, reload, revoked } = useJob(id);
+  const { job, loading, error, reload, quietReload, revoked } = useJob(id);
   const result = useReplacementResult(id, job, revoked);
   const [starting, setStarting] = useState(false);
   const [race, setRace] = useState(false);
@@ -64,7 +64,8 @@ function FocusedPrint({ id }: { id: string }) {
   const showRace = race && !held && !printing;
   let controls = null;
   if (job && !held) {
-    if (printing) controls = <Footer job={job} reload={reload} />;
+    // A quiet read: the footer's answer to the last tap stays on screen.
+    if (printing) controls = <Footer job={job} reload={quietReload} />;
     else if (showRace) controls = <SecondaryButton label="Check again" onPress={async () => { await reload(); setRace(false); }} />;
     else if (canStart) controls = (
       <PrimaryButton testID="print-start" label={starting ? "Starting…" : "Start printing"}
@@ -75,7 +76,10 @@ function FocusedPrint({ id }: { id: string }) {
   const instruction = showRace ? "Do not print yet. GRIDGO is processing a file replacement."
     : canStart ? "Start printing to open the current production file." : "This job is not ready to print.";
   return (
-    <FlowScreen loading={loading} error={error} onRetry={() => void reload()} title="Print it"
+    // A job already on screen stays through a read that did not get through, so
+    // the footer, its last answer and the payment check survive a dropped
+    // connection. A job GRIDGO took away is cleared by useJob (403/404).
+    <FlowScreen loading={loading && !job} error={job ? null : error} onRetry={() => void reload()} title="Print it"
       subject={job?.title} lede={job ? ledeOf(job) : undefined} actionError={startError} footer={controls}>
       {job ? <FileReplacementPanel job={job} reload={reload} /> : null}
       {job && !held && (printing ? <PrintBody job={job} />
@@ -86,9 +90,7 @@ function FocusedPrint({ id }: { id: string }) {
 
 function ledeOf(job: Order): string | undefined {
   const ref = orderReference(job.id);
-  const due = formatDeadlineTime(shopDueAt(job));
-  const who = job.fulfillmentMode === "delivery" ? "Rider" : "Client";
-  return [ref ? `#${ref}` : null, due ? `${who} at ${due}` : null].filter(Boolean).join(" · ") || undefined;
+  return [ref ? `#${ref}` : null, expressDueLine(job)].filter(Boolean).join(" · ") || undefined;
 }
 
 function PrintBody({ job }: { job: Order }) {
@@ -123,13 +125,34 @@ function PrintBody({ job }: { job: Order }) {
   );
 }
 
+/** How often the job is read again while It's ready waits on GRIDGO's payment check. */
+const PAYMENT_CHECK_POLL_MS = 10_000;
+
 function Footer({ job, reload }: { job: Order; reload: () => Promise<unknown> }) {
   const card = useExpressCard(job, reload);
+  const wait = card.paymentWait;
+  // Only a wait the job's own record shows can clear on a read: the live
+  // stream usually says when Operations confirms, and this covers a dropped one.
+  const waiting = wait?.kind === "auto";
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void reload(), PAYMENT_CHECK_POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, reload]);
   if (expressStage(job) !== "working") {
     return <SecondaryButton label="Back to To do" onPress={() => router.navigate("/(tabs)/home")} />;
   }
   return (
     <View className="gap-2">
+      {wait ? (
+        <ReadyWaitsOnPayment
+          wait={wait}
+          busy={card.busy === "ready"}
+          onCheckAgain={async () => {
+            if (await card.ready()) router.navigate("/(tabs)/home");
+          }}
+        />
+      ) : null}
       {card.error ? (
         <Text className="text-body text-error" accessibilityRole="alert">
           {card.error}

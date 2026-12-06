@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { router } from "expo-router";
 
 import MessagesScreen from "@/app/(tabs)/messages";
@@ -89,4 +89,24 @@ it("asks GRIDGO for the chats that need a reply, and opens one with the client's
   await waitFor(() => expect(screen.queryByText("Lia")).toBeNull());
   await fireEvent.press(screen.getByText("Mika"));
   expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/client-messages", params: { id: "ord_1", client: "Mika" } });
+});
+
+it("reads the inbox again when a reply the shop sent lands after it went back", async () => {
+  // QA 6 Dec 2026: Back was tapped while the reply was still sending, so the
+  // list read before GRIDGO had it and kept showing the client's message.
+  await render(<MessagesScreen />);
+  expect(await screen.findByText("No reply yet · 1 min")).toBeTruthy();
+
+  const answered = everything();
+  answered.threads[0] = {
+    ...answered.threads[0],
+    needsReply: false,
+    unansweredSince: null,
+    lastMessage: { ...answered.threads[0].lastMessage!, body: "Ready na po.", senderLabel: "Print shop", senderFirstName: "Bea", mine: true },
+  };
+  jest.mocked(api.getShopChats).mockResolvedValue(answered);
+  await act(async () => useShopInboxStore.getState().markChanged());
+
+  await waitFor(() => expect(screen.queryByText("No reply yet · 1 min")).toBeNull());
+  expect(screen.getByText("Ready na po.", { exact: false })).toBeTruthy();
 });

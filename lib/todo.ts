@@ -1,7 +1,8 @@
 import type { Order } from "@/lib/api";
+import { formatDueTime, shopDueAt } from "@/lib/dates";
 import { printColourLabel, awaitsCounterCode, expressView, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
 import { clientPaymentStanding, unconfirmedPaymentLabel } from "@/lib/payment";
-import { clientPaymentLine, readClientPayment } from "@/lib/shopMoney";
+import { clientPaymentLine, paymentMethodsLine, readClientPayment } from "@/lib/shopMoney";
 import { actionsForJob, primaryAction, type SupplierActionKind, type SupplierActionRoute } from "@/lib/jobState";
 
 /**
@@ -39,7 +40,8 @@ const PAYMENT_LINE: Record<PaymentKind, string> = {
 };
 
 export function paymentLine(
-  order: Pick<Order, "paymentMethod" | "payments"> & Partial<Pick<Order, "clientPayment">>,
+  order: Pick<Order, "paymentMethod" | "payments"> &
+    Partial<Pick<Order, "clientPayment" | "fulfillmentMode" | "expressOrder">>,
 ): string | null {
   // A payment GRIDGO does not hold yet reads exactly as the status chip does
   // (`unconfirmedPaymentLabel`), plus a voucher part GRIDGO recorded.
@@ -54,32 +56,60 @@ export function paymentLine(
   const paid = standing === "confirmed";
   // GRIDGO's own record of every method the client used wins: it is the only
   // one that says a job was paid partly by voucher and partly in the app.
-  const recorded = clientPaymentLine(readClientPayment(order.clientPayment));
-  if (recorded) return paid ? recorded : unclaimed(recorded);
+  const recorded = readClientPayment(order.clientPayment);
+  const line = paid ? clientPaymentLine(recorded) : paymentMethodsLine(recorded);
+  if (line) return line;
   const kind = paymentKind(order);
   if (!kind) return null;
-  return paid ? PAYMENT_LINE[kind] : METHOD_ONLY_LINE[kind];
-}
-
-const METHOD_ONLY_LINE: Record<PaymentKind, string> = {
-  in_app: "In-app payment",
-  cash: "Cash to the rider",
-  voucher: "Voucher payment",
-};
-
-/** "Paid in app + voucher" → "In-app payment + voucher": the method, not a claim. */
-function unclaimed(line: string): string {
-  return line.replace(/^Paid in app/, METHOD_ONLY_LINE.in_app).replace(/^Paid by voucher/, METHOD_ONLY_LINE.voucher);
+  if (paid) return PAYMENT_LINE[kind];
+  return kind === "cash" ? unpaidCashLine(order) : METHOD_ONLY_LINE[kind];
 }
 
 /**
- * Nothing to collect at the counter: only when GRIDGO says the client paid in
- * the app or by voucher. A missing or unknown method says nothing, because
- * "Don't collect cash" on a guess could cost the shop the job's money.
+ * Unpaid cash on a read with no installment (Staff, Managers, shared phones):
+ * GRIDGO writes the installment's generic `cash` over the order's own method,
+ * so the job's pickup or delivery is what says who takes the money — the
+ * Owner's words for each, and a neutral one when the mode is missing. Once
+ * the client collected (`pickedUpAt`, or GRIDGO's `handedOver` record), the
+ * counter already took the cash, so the line names the method only.
  */
-export function alreadyPaidAtCounter(order: Pick<Order, "paymentMethod" | "payments">): boolean {
+function unpaidCashLine(order: Partial<Pick<Order, "fulfillmentMode" | "expressOrder">>): string {
+  const express = order.expressOrder as Record<string, unknown> | null | undefined;
+  if (express?.pickedUpAt || express?.handedOver) return "Cash payment";
+  if (order.fulfillmentMode === "pickup") return "Cash to collect at pickup";
+  if (order.fulfillmentMode === "delivery") return "Cash to the rider";
+  return "Cash payment";
+}
+
+/**
+ * The payment line where a status chip sits above it: null when it would only
+ * repeat the chip ("Payment sent, awaiting confirmation" twice on one card).
+ */
+export function paymentLineBeside(
+  order: Parameters<typeof paymentLine>[0],
+  chipLabel: string | null | undefined,
+): string | null {
+  const line = paymentLine(order);
+  return line && line !== chipLabel ? line : null;
+}
+
+const METHOD_ONLY_LINE: Record<Exclude<PaymentKind, "cash">, string> = {
+  in_app: "In-app payment",
+  voucher: "Voucher payment",
+};
+
+/**
+ * Nothing to collect at the counter: only when GRIDGO says the client pays in
+ * the app or by voucher. A missing or unknown method says nothing, because
+ * "No cash to collect" on a guess could cost the shop the job's money. It
+ * names the method, never a payment: an in-app receipt may still be with
+ * Operations when the client arrives.
+ */
+export function noCashAtCounterLine(order: Pick<Order, "paymentMethod" | "payments">): string | null {
   const kind = paymentKind(order);
-  return kind === "in_app" || kind === "voucher";
+  if (kind === "in_app") return "No cash to collect. The client pays in the app.";
+  if (kind === "voucher") return "No cash to collect. The client pays by voucher.";
+  return null;
 }
 
 /**
@@ -227,6 +257,20 @@ export function expressReadySteps(order: Order, now: Date = new Date()): string[
 export function expressReadyPhotoStep(order: Order, now: Date = new Date()): SupplierActionKind | null {
   const kinds = actionsForJob(order, now).map((a) => a.kind);
   return (["send_finished_photos", "add_production_photo"] as const).find((kind) => kinds.includes(kind)) ?? null;
+}
+
+/**
+ * When an Express job is promised, in the words of who comes for it: "Rider
+ * at 9:38 PM tomorrow", "Client at 7:09 AM". GRIDGO's own time, with its day
+ * when that is not today. Null without a time.
+ */
+export function expressDueLine(
+  order: Pick<Order, "fulfillmentMode"> & { readyBy?: string | null },
+  now: Date = new Date(),
+): string | null {
+  const due = formatDueTime(shopDueAt(order), now);
+  if (!due) return null;
+  return `${order.fulfillmentMode === "delivery" ? "Rider" : "Client"} at ${due}`;
 }
 
 /** The timeline note each step leaves on the client's order. */

@@ -144,12 +144,17 @@ describe("MoneyActivity", () => {
     },
   );
 
-  it("shows how each job was paid, its daily tag and its launch bonus", async () => {
+  it("shows each job's payment method, its daily tag and its launch bonus", async () => {
     await render(<MoneyActivity read={read} period="week" onPeriod={() => {}} />);
-    expect(screen.getByText(/^Paid in app \+ voucher · /)).toBeTruthy();
+    // Money carries no payment status: a receipt Operations has not confirmed
+    // must not read as paid, so the methods are named without a claim.
+    expect(screen.getByText(/^In-app payment \+ voucher · /)).toBeTruthy();
+    expect(screen.queryByText(/Paid in app/)).toBeNull();
+    expect(screen.getByText("Payment methods")).toBeTruthy();
+    expect(screen.queryByText("How clients paid")).toBeNull();
     expect(screen.getByText("Paid daily")).toBeTruthy();
     expect(screen.getByText("+₱14.40 launch bonus")).toBeTruthy();
-    expect(screen.getByText("Paid in app")).toBeTruthy();
+    expect(screen.getByText("In-app payment")).toBeTruthy();
     expect(screen.getByText("Voucher")).toBeTruthy();
   });
 

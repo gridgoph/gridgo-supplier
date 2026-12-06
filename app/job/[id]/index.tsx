@@ -40,10 +40,10 @@ import { ShopReleasePanel } from "@/components/ShopReleasePanel";
 import { SpecialInstructionsPanel } from "@/components/SpecialInstructionsPanel";
 import { StatusChip } from "@/components/StatusChip";
 import { OrderReference } from "@/components/OrderReference";
-import { counterWorkLine, fulfilmentLine, paymentLine } from "@/lib/todo";
+import { counterWorkLine, fulfilmentLine, paymentLine, paymentLineBeside } from "@/lib/todo";
 import { canReportProgress, trackerOf } from "@/lib/tracker";
 import { acceptWindow } from "@/lib/acceptWindow";
-import { formatDeadlineFull, shopDueAt } from "@/lib/dates";
+import { formatDueFull, shopDueAt } from "@/lib/dates";
 import { waitsForDispatch } from "@/lib/dispatchHours";
 import { EXPRESS_JOB_NOTE, isExpressOrder } from "@/lib/express";
 import { clientOnTheWay, expressView, fileReplacement, pinHandover } from "@/lib/expressOrder";
@@ -351,7 +351,7 @@ export default function JobWorkspaceScreen() {
           </View>
           {paymentLine(job) ? (
             <Text className="text-body text-text-secondary" testID="job-paid-line">
-              {[fulfilmentLine(job), paymentLine(job)].join(" · ")}
+              {[fulfilmentLine(job), paymentLineBeside(job, status.label)].filter(Boolean).join(" · ")}
             </Text>
           ) : null}
           {express ? (
@@ -379,7 +379,7 @@ export default function JobWorkspaceScreen() {
           <SchedulingNotice order={job} />
           {dueAt ? (
             <Text className="text-body-lg text-text-secondary">
-              Ready by {formatDeadlineFull(dueAt)}
+              Ready by {formatDueFull(dueAt)}
             </Text>
           ) : null}
           {reviewPaused ? (

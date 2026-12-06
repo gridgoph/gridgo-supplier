@@ -57,6 +57,7 @@ import {
 import { chooseFile } from "@/lib/pickFile";
 import { useAlertsStore } from "@/store/alerts";
 import { askPick } from "@/store/sheets";
+import { useShopInboxStore } from "@/store/shopInbox";
 
 type PendingFile = { uri: string; name: string; mimeType: string; pdf: boolean };
 
@@ -245,6 +246,7 @@ export function ClientChatConversation({ orderId, onOpenJob }: { orderId: string
       const fileIds: string[] = [];
       for (const file of pending) fileIds.push(await uploadChatFile(file, CLIENT_CHAT_PURPOSE));
       const posted = await api.sendClientChatMessage(orderId, body, fileIds);
+      useShopInboxStore.getState().markChanged();
       setDraft("");
       setPending([]);
       if (posted.chat) setChat(posted.chat);

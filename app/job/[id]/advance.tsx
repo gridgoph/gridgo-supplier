@@ -91,6 +91,7 @@ export default function AdvanceJobScreen() {
       lede={step ? undefined : "This job has already moved on, so there is nothing to update from here."}
       actionError={action.error}
       pinFooter
+      onClose={() => router.back()}
       footer={
         unavailable ? (
           <PrimaryButton label="Back to job" onPress={() => router.back()} />

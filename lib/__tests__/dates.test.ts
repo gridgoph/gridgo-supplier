@@ -1,4 +1,4 @@
-import { formatClockTime, formatRelativeDay, shopDueAt } from "@/lib/dates";
+import { formatClockTime, formatDueTime, formatRelativeDay, shopDueAt } from "@/lib/dates";
 
 describe("formatRelativeDay", () => {
   const now = new Date("2026-08-08T12:00:00+08:00");
@@ -38,5 +38,26 @@ describe("shopDueAt", () => {
     const blankReadyBy = { readyBy: "", deadline: "2026-08-13T09:00:00+08:00" };
     expect(shopDueAt(blankReadyBy)).toBeNull();
     expect(shopDueAt({})).toBeNull();
+  });
+});
+
+describe("formatDueTime", () => {
+  // e2e dev run, 6 Dec: "Rider at 9:38 PM" meant the next day. Manila time, whatever the phone's zone.
+  const now = new Date("2026-12-06T12:00:00+08:00");
+
+  it("is the bare time today", () => {
+    expect(formatDueTime("2026-12-06T21:38:00+08:00", now)).toMatch(/^9:38\sPM$/);
+  });
+
+  it("says tomorrow", () => {
+    expect(formatDueTime("2026-12-07T21:38:00+08:00", now)).toMatch(/^9:38\sPM tomorrow$/);
+  });
+
+  it("names the day further out", () => {
+    expect(formatDueTime("2026-12-08T10:00:00+08:00", now)).toMatch(/^Tue, Dec 8, 10:00\sAM$/);
+  });
+
+  it("is empty without a time", () => {
+    expect(formatDueTime(null, now)).toBe("");
   });
 });

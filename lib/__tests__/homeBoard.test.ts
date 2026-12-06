@@ -225,6 +225,25 @@ describe("the day's obligations", () => {
   });
 });
 
+describe("a job GRIDGO approved for rider pickup", () => {
+  // e2e dev run, 6 Dec (shots 165, 176): the card led with the start-of-production photo.
+  it("leads with Ready for rider pickup and says the owed proof underneath", () => {
+    const approved = job({
+      id: "approved",
+      state: "supplier_self_qc",
+      handoverFlow: "rider_packs",
+      shopHandover: {
+        finished: { at: "2026-08-11T06:00:00.000Z", supplierId: "user_supplier", photoFileIds: ["f1"] },
+        review: { at: "2026-08-11T07:00:00.000Z", decision: "approved", note: "" },
+      },
+    } as never);
+    const [row] = buildObligations([approved], new Date("2026-08-11T08:00:00+08:00"));
+    expect(row).toMatchObject({ kind: "produce", actionLabel: "Ready for rider pickup" });
+    expect(row.alsoOwed).toMatchObject({ actionKind: "add_proof", route: "/job/[id]/fulfilment" });
+    expect(row.alsoOwed?.amountMinor).toBeGreaterThan(0);
+  });
+});
+
 describe("greeting", () => {
   it("uses the first name and the time of day", () => {
     expect(greeting("Ben Santos", new Date("2026-08-11T08:00:00"))).toBe("Good morning, Ben");
