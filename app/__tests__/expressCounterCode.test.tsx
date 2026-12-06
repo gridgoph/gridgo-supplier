@@ -80,7 +80,9 @@ describe("counter code entry", () => {
     const input = await screen.findByTestId("counter-code-input");
     expect(input.props.showSoftInputOnFocus).toBe(false);
     expect(screen.getByTestId("counter-code-paid")).toBeTruthy();
-    expect(screen.getByText("Already paid. Don't collect cash.")).toBeTruthy();
+    // The method says no cash changes hands; it is no claim GRIDGO has the money.
+    expect(screen.getByText("No cash to collect. The client pays in the app.")).toBeTruthy();
+    expect(screen.queryByText(/Already paid/)).toBeNull();
     for (const digit of ["4", "8", "2", "1", "7"]) await fireEvent.press(screen.getByTestId(`number-pad-${digit}`));
     await fireEvent.press(screen.getByTestId("number-pad-del"));
     await fireEvent.press(screen.getByTestId("number-pad-1"));

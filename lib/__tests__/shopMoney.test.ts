@@ -1,5 +1,7 @@
 import {
   clientPaymentLine,
+  paymentMethodsLine,
+  paymentMethodLabel,
   historyAmount,
   historyLabel,
   howYouEarnLines,
@@ -233,6 +235,19 @@ describe("how each job was paid", () => {
     expect(clientPaymentLine({ methods: ["counter_cash"], settlement: "daily" })).toBe(
       "Cash at your counter",
     );
+  });
+
+  it("names the methods without claiming payment where no status is known (Money)", () => {
+    // GET /me/shop-money carries the method snapshot and no payment status, so a
+    // QR receipt still waiting for Operations must not read as paid there.
+    expect(paymentMethodsLine({ methods: ["in_app_qr"], settlement: "daily" })).toBe("In-app payment");
+    expect(paymentMethodsLine({ methods: ["in_app_qr", "voucher"], settlement: "daily" })).toBe(
+      "In-app payment + voucher",
+    );
+    expect(paymentMethodsLine({ methods: ["voucher"], settlement: "staged" })).toBe("Voucher payment");
+    expect(paymentMethodsLine({ methods: ["cash_to_rider"], settlement: "staged" })).toBe("Cash to the rider");
+    expect(paymentMethodsLine({ methods: [], settlement: "staged" })).toBeNull();
+    expect(paymentMethodLabel("in_app_qr")).toBe("In-app payment");
   });
 
   it("puts GRIDGO's recorded methods on job cards ahead of the older payment method", () => {

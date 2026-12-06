@@ -1,8 +1,9 @@
 import { Text, View } from "react-native";
-import { router, type Href } from "expo-router";
+import { router } from "expo-router";
 
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
+import { useAddProductsHref } from "@/hooks/useAddProductsHref";
 import { PRODUCT_NUDGE_COPY as COPY } from "@/lib/productNudge";
 
 type Props = {
@@ -18,7 +19,8 @@ type Props = {
  * add flow, so a new product goes through the same review as any other.
  */
 export function MoreOrdersCard({ documents, takesYellow }: Props) {
-  const add = () => router.push("/shop/add" as Href);
+  const addHref = useAddProductsHref();
+  const add = () => router.push(addHref);
   return (
     <View testID="more-orders-card">
       <View className="gap-3 rounded-card border-2 border-action-yellow bg-surface p-4">

@@ -1,5 +1,6 @@
 import type { Order } from "@/lib/api";
 import {
+  actionsForJob,
   isAwaitingDecision,
   presentJobStatus,
   primaryAction,
@@ -13,8 +14,8 @@ import { summarizePayouts, unreleasedMinor } from "@/lib/payout";
 import { deadlineUrgency, type UrgencyLevel } from "@/lib/urgency";
 import { acceptWindow, acceptWindowLine } from "@/lib/acceptWindow";
 import { shopRelease } from "@/lib/shopRecovery";
-import { expressStage } from "@/lib/todo";
-import { clientOnTheWay, fileReplacement, pinHandover } from "@/lib/expressOrder";
+import { expressDueLine, expressStage } from "@/lib/todo";
+import { clientOnTheWay, fileReplacement, isExpressDocumentOrder, pinHandover } from "@/lib/expressOrder";
 
 /**
  * What a shop opens this app to find out.
@@ -127,6 +128,16 @@ export type Obligation = {
   urgency: UrgencyLevel;
   /** Set on a proof row: what filing it releases. */
   amountMinor?: number;
+  /**
+   * A proof still owed on a job whose next step leads (after GRIDGO approved
+   * the finished work): said under the step, never ahead of it.
+   */
+  alsoOwed?: {
+    label: string;
+    actionKind: "add_proof";
+    route: SupplierActionRoute;
+    amountMinor?: number;
+  };
 };
 
 /**
@@ -204,17 +215,27 @@ export function buildObligations(jobs: Order[], now: Date = new Date()): Obligat
     }
 
     if (action) {
+      const expressDue = isExpressDocumentOrder(job) ? expressDueLine(job, now) : null;
+      const proof = actionsForJob(job, now).find((a) => a.kind === "add_proof" && !a.primary);
       out.push({
         id: `${job.id}:produce`,
         orderId: job.id,
         kind: "produce",
         title: job.title,
-        detail: urgency.level === "undated" ? action.consequence : urgency.label,
+        // An Express job is minutes of work: "Due in 42 hours" read as a slow job (e2e dev run, 6 Dec).
+        detail: expressDue
+          ? `Express · ${expressDue}`
+          : urgency.level === "undated" || isExpressDocumentOrder(job)
+            ? action.consequence
+            : urgency.label,
         actionLabel: action.label,
         route: routeForAction(action.kind),
         actionKind: action.kind,
         status,
         urgency: urgency.level,
+        ...(proof
+          ? { alsoOwed: { label: proof.label, actionKind: "add_proof", route: routeForAction("add_proof"), amountMinor: proofAmount(job) } }
+          : {}),
       });
       continue;
     }

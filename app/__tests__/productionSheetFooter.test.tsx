@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import AdvanceJobScreen from "@/app/job/[id]/advance";
 import ProgressScreen from "@/app/job/[id]/progress";
+import { router } from "expo-router";
 import JobLayout from "@/app/job/[id]/_layout";
 import { spacing } from "@/constants/theme";
 import * as api from "@/lib/api";
@@ -101,6 +102,9 @@ describe("on Android", () => {
     );
     for (const name of ["advance", "progress"]) {
       expect(mockScreens[name]).toMatchObject({ presentation: "formSheet", sheetAllowedDetents: [1] });
+      // One title: the sheet draws its own, as Android already shows it.
+      expect(mockScreens[name]).toMatchObject({ headerShown: false });
+      expect(mockScreens[name].title).toBeTruthy();
     }
     await view.unmount();
   });
@@ -145,7 +149,54 @@ describe("on Android", () => {
     const footer = await screen.findByTestId("flow-footer");
     expect(insideScroll(footer as never)).toBe(false);
     expect(footer.props.style).toMatchObject({ paddingBottom: SMALL_ANDROID.insets.bottom + spacing.lg });
+    // With no header on the sheet, a visible way out sits beside the action.
+    expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
     await view.unmount();
+  });
+});
+
+describe("with no header, while the job loads or after a failed read", () => {
+  describe.each([
+    ["Start production", () => <AdvanceJobScreen />],
+    ["Printing progress", () => <ProgressScreen />],
+  ])("%s", (_name, Sheet) => {
+    it("offers a way back to the job while it loads", async () => {
+      (api.getOrder as jest.Mock).mockReturnValue(new Promise(() => {}));
+      const view = await render(
+        <SafeAreaProvider initialMetrics={TALL_PHONE}>
+          <Sheet />
+        </SafeAreaProvider>,
+      );
+      // Above the placeholders, so it is on screen at the sheet's first height.
+      const close = screen.getByRole("button", { name: "Close" });
+      const loading = screen.getByLabelText("Loading this job");
+      const order = (n: { parent: unknown }) => {
+        const path: unknown[] = [];
+        for (let at: { parent: unknown } | null = n; at; at = at.parent as never) path.unshift(at);
+        return path;
+      };
+      const [a, b] = [order(close as never), order(loading as never)];
+      let i = 0;
+      while (a[i] === b[i]) i++;
+      const parent = a[i - 1] as { children: unknown[] };
+      expect(parent.children.indexOf(a[i])).toBeLessThan(parent.children.indexOf(b[i]));
+      await fireEvent.press(close);
+      expect(router.back).toHaveBeenCalledTimes(1);
+      await view.unmount();
+    });
+
+    it("offers a way back beside Try again when the read fails", async () => {
+      (api.getOrder as jest.Mock).mockRejectedValue(new TypeError("Network request failed"));
+      const view = await render(
+        <SafeAreaProvider initialMetrics={TALL_PHONE}>
+          <Sheet />
+        </SafeAreaProvider>,
+      );
+      expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+      expect(router.back).toHaveBeenCalledTimes(1);
+      await view.unmount();
+    });
   });
 });
 

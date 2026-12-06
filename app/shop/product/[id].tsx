@@ -28,6 +28,7 @@ import {
   offersAnyExpress,
 } from "@/lib/express";
 import { EXPRESS_PLAN_PRICES_FIX, EXPRESS_PLAN_PRICES_REQUIRED } from "@/lib/expressPlanPricing";
+import { SHOW_LABEL, showHint } from "@/lib/listingVisibility";
 import { firstPhotoUrl, isPrinterCapSet, needsPrinterCap, type Listing } from "@/lib/listings";
 import {
   draftRows,
@@ -300,8 +301,8 @@ export default function TemplateProductScreen() {
             <SwitchRow
               value={listing.onTheBoard}
               onChange={(next) => void toggleLive(next)}
-              label={listing.onTheBoard ? "Live" : "Hidden"}
-              hint="Hiding is instant. Your prices are kept."
+              label={SHOW_LABEL}
+              hint={showHint(listing.onTheBoard)}
               disabled={busy != null}
             />
           </View>

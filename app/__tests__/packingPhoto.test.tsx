@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import HandoffScreen from "@/app/job/[id]/handoff";
 import * as api from "@/lib/api";
 import { askConfirm } from "@/store/sheets";
@@ -164,8 +164,21 @@ it("does not repeat a refusal the checklist already says", async () => {
 });
 it("says GRIDGO's own reason when it refuses the step", async () => {
   mockActionError = "Add a photo of the finished prints packed and ready before marking Ready for dispatch.";
+  mockJob = {
+    ...mockJob,
+    supplierId: "shop",
+    state: "supplier_self_qc",
+    handoverFlow: "rider_packs",
+    shopHandover: {
+      finished: { at: "2026-10-15T02:00:00.000Z", supplierId: "shop", photoFileIds: ["f1"] },
+      review: { at: "2026-10-15T03:00:00.000Z", decision: "approved", note: "" },
+    },
+    transitionReadiness: { ready_for_dispatch: { allowed: true, missing: [] } },
+  };
   const view = await render(<HandoffScreen />);
   expect(screen.getByText(mockActionError)).toBeTruthy();
+  // Beside the pinned Ready for rider pickup, where the shop pressed it.
+  expect(within(screen.getByTestId("flow-footer")).getByText(mockActionError)).toBeTruthy();
   expect(screen.queryByText(/would not accept this/)).toBeNull();
   await view.unmount();
 });
@@ -198,13 +211,10 @@ describe("the newer handover", () => {
     expect(screen.queryByText("The rider checks the unpacked products")).toBeNull();
     await fireEvent.press(screen.getByLabelText("What happens next, 5 steps"));
     expect(screen.getByText("The rider checks the unpacked products")).toBeTruthy();
+    // One confirmation: this screen is it, with no sheet asking again (e2e dev run, 6 Dec).
+    expect(screen.getByTestId("flow-footer")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Ready for rider pickup"));
-    expect(askConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        confirmLabel: "Ready for rider pickup",
-        consequence: expect.stringContaining("Prepare packing materials. Do not pack yet; the rider checks the unpacked items first."),
-      }),
-    );
+    expect(askConfirm).not.toHaveBeenCalled();
     expect(mockRun).toHaveBeenCalledWith(expect.objectContaining({ targetState: "ready_for_dispatch" }));
     await view.unmount();
   });

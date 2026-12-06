@@ -8,13 +8,13 @@ import { formatPhp } from "@/lib/money";
 import { orderReference } from "@/lib/orderReference";
 import {
   CLIENT_PAYMENT_METHODS,
-  clientPaymentLine,
   HISTORY_FILTERS,
   historyAmount,
   historyLabel,
   manilaDate,
   matchesHistoryFilter,
   paymentMethodLabel,
+  paymentMethodsLine,
   settlementLabel,
   whenLabel,
   type HistoryFilter,
@@ -76,7 +76,7 @@ export function MoneyActivity({
       />
 
       <View className="gap-3">
-        <Text className="text-h3 text-text-primary">How clients paid</Text>
+        <Text className="text-h3 text-text-primary">Payment methods</Text>
         {methodTotal ? (
           <View className="gg-card gap-3" testID="client-payment-methods">
             {CLIENT_PAYMENT_METHODS.filter((m) => read.paymentMethods[m]).map((method) => {
@@ -155,7 +155,7 @@ export function MoneyActivity({
           <Text className="text-h3 text-text-primary">Pay by job</Text>
           <View className="gg-card gap-3" testID="pay-by-job">
             {read.jobs.slice(0, JOBS_SHOWN).map((job, index) => {
-              const paid = clientPaymentLine(job.clientPayment);
+              const paid = paymentMethodsLine(job.clientPayment);
               const tag = settlementLabel(job.clientPayment);
               const bonus = job.bonus && job.bonus.amountMinor > 0 ? job.bonus.amountMinor : 0;
               return (

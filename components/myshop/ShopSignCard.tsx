@@ -84,7 +84,7 @@ export function ShopSignCard({
         </Pressable>
 
         {sign ? (
-          <View className="items-center" style={{ width: 116 }}>
+          <View className="items-center" style={{ width: 128 }}>
             <Pressable
               onPress={onSignPress}
               disabled={!canChange}
@@ -117,9 +117,14 @@ export function ShopSignCard({
                 }
                 style={{ transform: [{ rotate: sign.open ? "-2deg" : "2deg" }] }}
               >
+                {/* One word on one line: at 116 wide with 3 of tracking, CLOSED
+                    wrapped as "CLOSE / D" on a Redmi 9 (QA 6 Dec 2026). */}
                 <Text
                   className={sign.open ? "text-h3 font-black text-success" : "text-h3 font-black text-error"}
-                  style={{ letterSpacing: 3 }}
+                  style={{ letterSpacing: 2 }}
+                  numberOfLines={1}
+                  adjustsFontSizeToFit
+                  minimumFontScale={0.7}
                 >
                   {sign.word}
                 </Text>

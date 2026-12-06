@@ -734,6 +734,8 @@ export type Settings = {
   shopMoney?: unknown;
   /** The payment gateway's name under "Pay by QR Ph". Absent from an older API. */
   paymentGatewayDisplayName?: unknown;
+  /** The new Add products switch. Read only through `addProductsSwitchedOn` in `lib/addProducts.ts`. */
+  addProducts?: unknown;
 };
 
 /** Stored file metadata. `fileId` is the only durable identity a client keeps. */
@@ -2973,6 +2975,15 @@ export async function listProductTemplates(query: { q?: string; group?: string }
   if (query.group) params.set("group", query.group);
   const search = params.toString();
   return request<unknown>(`/me/product-templates${search ? `?${search}` : ""}`);
+}
+
+/**
+ * The new Add products flow's categories and services (gridgo-api
+ * `docs/PRODUCT_TEMPLATES_API.md` → "Add products catalogue"). Read only
+ * through `lib/addProductsApi.ts`.
+ */
+export async function getAddProducts(): Promise<unknown> {
+  return request<unknown>("/me/add-products");
 }
 
 /** The client's view and a dated ready-by example for a table not saved yet. Saves nothing. */

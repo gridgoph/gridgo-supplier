@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshControl, Text, View } from "react-native";
 import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
-import { router, type Href } from "expo-router";
+import { router } from "expo-router";
 
 import { AlertsBell } from "@/components/AlertsBell";
 import { BoardPager } from "@/components/BoardPager";
@@ -42,6 +42,7 @@ import { motion } from "@/constants/theme";
 import { useBoard } from "@/hooks/useBoard";
 import { useReadiness } from "@/hooks/useReadiness";
 import { listingReadinessFor, type Readiness } from "@/lib/readiness";
+import { useAddProductsHref } from "@/hooks/useAddProductsHref";
 import { useCatalogueView } from "@/hooks/useCatalogueView";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useThemeColors } from "@/hooks/useTheme";
@@ -208,6 +209,7 @@ export default function BoardScreen() {
 
   // The tour lights the add control and the wall, so it waits for the board.
   useTourScreen("catalogue", !firstLoad);
+  const addHref = useAddProductsHref();
 
   /**
    * "Add a listing" opens the new-listing flow, which the tour does not follow.
@@ -216,7 +218,7 @@ export default function BoardScreen() {
    */
   function addListing() {
     if (user?.id) useTour.getState().complete(user.id, "catalogue.add");
-    router.push("/shop/add" as Href);
+    router.push(addHref);
   }
 
   async function pickKind() {
