@@ -17,8 +17,8 @@ const approved: Obligation = {
   actionLabel: "Ready for rider pickup",
   route: "/job/[id]/handoff",
   actionKind: "ready_for_pickup",
-  status: { label: "Approved", tone: "success", icon: "check" },
-  urgency: "upcoming",
+  status: { label: "Approved", tone: "success", icon: "circle-check" },
+  urgency: "ok",
   alsoOwed: { label: "Add start-of-production proof", actionKind: "add_proof", route: "/job/[id]/fulfilment", amountMinor: 16000 },
 } as Obligation;
 
