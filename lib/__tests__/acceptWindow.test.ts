@@ -90,10 +90,11 @@ describe("the hour to answer a new job", () => {
   });
 
   it("names the day only when it is not today", () => {
-    const now = new Date(2026, 9, 5, 15, 0);
-    expect(answerByTime(new Date(2026, 9, 5, 15, 40), now)).not.toMatch(/tomorrow/);
-    expect(answerByTime(new Date(2026, 9, 6, 8, 30), now)).toMatch(/tomorrow$/);
-    expect(answerByTime(new Date(2026, 9, 8, 8, 30), now)).toMatch(/Oct/);
+    // Manila's day, whatever the phone's zone.
+    const now = new Date("2026-10-05T15:00:00+08:00");
+    expect(answerByTime(new Date("2026-10-05T15:40:00+08:00"), now)).not.toMatch(/tomorrow/);
+    expect(answerByTime(new Date("2026-10-06T08:30:00+08:00"), now)).toMatch(/tomorrow$/);
+    expect(answerByTime(new Date("2026-10-08T08:30:00+08:00"), now)).toMatch(/Oct/);
   });
 
   it("formats a countdown as minutes and seconds", () => {

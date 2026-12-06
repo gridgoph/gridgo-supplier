@@ -1,5 +1,3 @@
-import { toDayKey } from "@/lib/day";
-
 /**
  * Date/time display helpers. Times are shown in the device locale; deadlines
  * from the API already carry +08:00 (Asia/Manila) for the pilot.
@@ -35,18 +33,40 @@ export function formatClockTime(date: Date, opts?: { seconds?: boolean }): strin
   });
 }
 
+/** The shops' zone. Manila keeps no daylight saving, so its day is UTC+8 all year. */
+const SHOP_TIME_ZONE = "Asia/Manila";
+const SHOP_OFFSET_MS = 8 * 3_600_000;
+
+/** The Manila calendar day an instant falls on, whatever zone the phone is set to. */
+function shopDayKey(at: Date): string {
+  return new Date(at.getTime() + SHOP_OFFSET_MS).toISOString().slice(0, 10);
+}
+
 /**
  * A promised time with its day when that is not today: "9:38 PM",
  * "9:38 PM tomorrow", or the full date further out. A bare clock time read
  * the evening before meant the next morning (e2e dev run, 6 Dec).
+ *
+ * Said in Manila time, with Manila's today and tomorrow, whatever zone the
+ * phone is set to: a phone left on another zone turned 12:10 AM tomorrow into
+ * "4:10 PM" (proved under other zones by `lib/zoneChecks`).
  */
 export function formatDueTime(iso: string | null | undefined, now: Date = new Date()): string {
-  const time = formatDeadlineTime(iso);
-  if (!time || !iso) return "";
-  const day = toDayKey(new Date(iso));
-  if (day === toDayKey(now)) return time;
-  if (day === toDayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))) return `${time} tomorrow`;
-  return formatDeadlineFull(iso);
+  if (!iso) return "";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const time = at.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: SHOP_TIME_ZONE });
+  const day = shopDayKey(at);
+  if (day === shopDayKey(now)) return time;
+  if (day === shopDayKey(new Date(now.getTime() + 86_400_000))) return `${time} tomorrow`;
+  return at.toLocaleString("en-PH", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: SHOP_TIME_ZONE,
+  });
 }
 
 export function formatDeadlineFull(iso: string | null | undefined): string {

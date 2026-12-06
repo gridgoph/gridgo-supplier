@@ -62,12 +62,13 @@ describe("step words", () => {
   });
 
   it("gives the promised ready time while it has not happened", () => {
-    const sameDay = new Date(at("12:00"));
-    expect(stepDetail(steps[3], sameDay)).toMatch(/^about 3:30\sPM$/);
+    // Said in Manila time whatever the phone's zone (lib/zoneChecks proves it under others).
+    const ready = { ...steps[3], expectedAt: "2026-11-27T15:30:00+08:00" };
+    const sameDay = new Date("2026-11-27T12:00:00+08:00");
+    expect(stepDetail(ready, sameDay)).toMatch(/^about 3:30\sPM$/);
     expect(stepDetail(steps[4], sameDay)).toBeNull();
     // Read the evening before, the time carries its day.
-    const dayBefore = new Date(new Date(at("20:00")).getTime() - 86_400_000);
-    expect(stepDetail(steps[3], dayBefore)).toMatch(/^about 3:30\sPM tomorrow$/);
+    expect(stepDetail(ready, new Date("2026-11-26T20:00:00+08:00"))).toMatch(/^about 3:30\sPM tomorrow$/);
   });
 
   it("says the rider on a delivery's ready step", () => {
