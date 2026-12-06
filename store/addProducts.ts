@@ -11,6 +11,7 @@ import {
   alignMinimumToStep,
   defaultServiceDraft,
   derivePricedOptions,
+  hydrateServiceDraft,
   normalizeCellInput,
   packStepForUnit,
   stepMinimum,
@@ -18,11 +19,23 @@ import {
   type ServicePriceDraft,
   type ServiceUnitSelection,
 } from "@/lib/addProductsPricing";
-import { checkAddProductsSwitch, loadAddProducts } from "@/lib/addProductsApi";
+import {
+  checkAddProductsSwitch,
+  loadAddProducts,
+  loadExistingAddProductsTable,
+} from "@/lib/addProductsApi";
 import { liveGeneration, subscribeLiveGeneration } from "@/lib/live";
 
 export type AddProductsLoadStatus = "idle" | "loading" | "ready" | "not_open_yet" | "failed";
 export type AddProductsLoadOutcome = "ready" | "not_open_yet" | "failed" | "stale";
+export type ServicePrefillStatus = "idle" | "loading" | "ready" | "failed";
+export type ServicePrefillOutcome = "ready" | "failed" | "stale";
+
+export type ServicePrefillState = {
+  itemId: string;
+  status: ServicePrefillStatus;
+  error: string | null;
+};
 
 /**
  * Visit- and acting-context-scoped state for the new Add products flow
@@ -45,12 +58,22 @@ type AddProductsState = {
   catalogue: AddProductsCatalogue | null;
   /** Ticked service IDs (`service.id`) per category code, in tick order. */
   picked: Record<string, string[]>;
+  /** Whether ticking Document printing also includes Plans as the Express pair (CEO Q5; ticked by default). */
+  pairWithPlans: boolean;
   /** Price-step drafts keyed by `service.id`, ready for Files/Review & save. */
   drafts: Record<string, ServicePriceDraft>;
+  /** Existing-table hydration state keyed by `service.id` (e.g. an already-added Plans table). */
+  prefills: Record<string, ServicePrefillState>;
   enterFlow: () => void;
   leaveFlow: () => void;
   loadForVisit: (expectedGeneration: number, options?: { force?: boolean }) => Promise<AddProductsLoadOutcome>;
+  prefillExistingService: (
+    expectedGeneration: number,
+    service: AddProductsService,
+    options?: { force?: boolean },
+  ) => Promise<ServicePrefillOutcome>;
   toggle: (categoryCode: string, serviceId: string) => void;
+  togglePairWithPlans: () => void;
   setCellPrice: (service: AddProductsService, optionKey: string, rawInput: string) => void;
   selectPresetUnit: (service: AddProductsService, code: AddProductsUnitCode) => void;
   setPackSize: (service: AddProductsService, code: "pack" | "box", packQty: number) => void;
@@ -68,9 +91,19 @@ type InFlightLoad = {
   promise: Promise<AddProductsLoadOutcome>;
 };
 
+type InFlightPrefill = {
+  seq: number;
+  generation: number;
+  itemId: string;
+  promise: Promise<ServicePrefillOutcome>;
+};
+
 let inFlight: InFlightLoad | null = null;
+let prefillSeqCounter = 0;
+const inFlightPrefills = new Map<string, InFlightPrefill>();
 
 function clearDraftFields(requestSeq: number) {
+  inFlightPrefills.clear();
   return {
     generation: null,
     requestSeq: requestSeq + 1,
@@ -78,7 +111,9 @@ function clearDraftFields(requestSeq: number) {
     loadError: null,
     catalogue: null,
     picked: {},
+    pairWithPlans: true,
     drafts: {},
+    prefills: {},
   };
 }
 
@@ -145,7 +180,9 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
   loadError: null,
   catalogue: null,
   picked: {},
+  pairWithPlans: true,
   drafts: {},
+  prefills: {},
   enterFlow: () =>
     set((state) => {
       const stale = state.activeScreens === 0 || state.generation !== liveGeneration();
@@ -224,14 +261,108 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
     inFlight = { seq, generation: expectedGeneration, promise };
     return promise;
   },
+  prefillExistingService: async (expectedGeneration, service, options = {}) => {
+    const itemId = service.addedItemIds[0];
+    if (!itemId) return "ready";
+    const force = Boolean(options.force);
+    const state = get();
+    if (
+      expectedGeneration !== liveGeneration() ||
+      state.activeScreens === 0 ||
+      state.generation !== expectedGeneration
+    ) {
+      return "stale";
+    }
+    const existing = state.prefills[service.id];
+    const running = inFlightPrefills.get(service.id);
+    if (!force && state.generation === expectedGeneration) {
+      if (existing?.itemId === itemId && existing.status === "ready") return "ready";
+      if (running && running.generation === expectedGeneration && running.itemId === itemId) {
+        return running.promise;
+      }
+    }
+
+    const visitSeq = state.requestSeq;
+    const seq = ++prefillSeqCounter;
+    set((now) => ({
+      prefills: {
+        ...now.prefills,
+        [service.id]: { itemId, status: "loading", error: null },
+      },
+    }));
+
+    const isCurrent = () => {
+      const now = get();
+      return (
+        now.activeScreens > 0 &&
+        now.requestSeq === visitSeq &&
+        liveGeneration() === expectedGeneration &&
+        inFlightPrefills.get(service.id)?.seq === seq
+      );
+    };
+
+    const promise = (async (): Promise<ServicePrefillOutcome> => {
+      const result = await loadExistingAddProductsTable(itemId);
+      if (!isCurrent()) return "stale";
+      if (result.status !== "ok") {
+        const message =
+          result.status === "failed" ? result.message : "Could not load your current prices. Try again.";
+        set((now) => ({
+          prefills: {
+            ...now.prefills,
+            [service.id]: { itemId, status: "failed", error: message },
+          },
+        }));
+        return "failed";
+      }
+      const hydrated = hydrateServiceDraft(service, result.value);
+      if (!hydrated) {
+        set((now) => ({
+          prefills: {
+            ...now.prefills,
+            [service.id]: {
+              itemId,
+              status: "failed",
+              error: "Could not read your current prices. Try again.",
+            },
+          },
+        }));
+        return "failed";
+      }
+      set((now) => ({
+        drafts: { ...now.drafts, [service.id]: hydrated },
+        prefills: {
+          ...now.prefills,
+          [service.id]: { itemId, status: "ready", error: null },
+        },
+      }));
+      return "ready";
+    })().finally(() => {
+      if (inFlightPrefills.get(service.id)?.seq === seq) {
+        inFlightPrefills.delete(service.id);
+      }
+    });
+
+    inFlightPrefills.set(service.id, { seq, generation: expectedGeneration, itemId, promise });
+    return promise;
+  },
   toggle: (categoryCode, serviceId) =>
     set((state) => {
       if (state.activeScreens === 0 || state.generation !== liveGeneration()) return state;
       const current = state.picked[categoryCode] ?? [];
-      const next = current.includes(serviceId)
-        ? current.filter((id) => id !== serviceId)
-        : [...current, serviceId];
-      return { picked: { ...state.picked, [categoryCode]: next } };
+      const already = current.includes(serviceId);
+      const next = already ? current.filter((id) => id !== serviceId) : [...current, serviceId];
+      const service = state.catalogue?.services.find((s) => s.id === serviceId);
+      const resetPair = !already && service?.express === "documents";
+      return {
+        picked: { ...state.picked, [categoryCode]: next },
+        ...(resetPair ? { pairWithPlans: true } : {}),
+      };
+    }),
+  togglePairWithPlans: () =>
+    set((state) => {
+      if (state.activeScreens === 0 || state.generation !== liveGeneration()) return state;
+      return { pairWithPlans: !state.pairWithPlans };
     }),
   setCellPrice: (service, optionKey, rawInput) =>
     set((state) =>
@@ -351,6 +482,24 @@ export function useAllPicked(): Record<string, string[]> {
   const liveGen = useSyncExternalStore(subscribeLiveGeneration, liveGeneration, liveGeneration);
   return useAddProducts((state) =>
     state.activeScreens > 0 && state.generation === liveGen ? state.picked : EMPTY_PICKED,
+  );
+}
+
+/** Whether the Express Plans companion choice under Document printing is ticked. */
+export function usePairWithPlans(): boolean {
+  const liveGen = useSyncExternalStore(subscribeLiveGeneration, liveGeneration, liveGeneration);
+  return useAddProducts((state) =>
+    state.activeScreens > 0 && state.generation === liveGen ? state.pairWithPlans : true,
+  );
+}
+
+/** Prefill loading state for an already-added service in the active visit. */
+export function useServicePrefill(serviceId: string | null): ServicePrefillState | null {
+  const liveGen = useSyncExternalStore(subscribeLiveGeneration, liveGeneration, liveGeneration);
+  return useAddProducts((state) =>
+    serviceId && state.activeScreens > 0 && state.generation === liveGen
+      ? (state.prefills[serviceId] ?? null)
+      : null,
   );
 }
 

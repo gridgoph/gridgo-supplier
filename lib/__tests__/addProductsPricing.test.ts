@@ -1,6 +1,7 @@
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 import { normalizeAddProducts } from "@/lib/addProducts";
 import {
+  STICKERS_PER_SHEET_ONLY_SUBTITLE,
   WHOLE_PESO_ERROR,
   alignMinimumToStep,
   boxUnitNoun,
@@ -8,10 +9,13 @@ import {
   clientsSeeParts,
   defaultServiceDraft,
   derivePricedOptions,
+  hydrateServiceDraft,
+  isPerLogoTabHidden,
   normalizeCellInput,
   optionKeyFor,
   packStepForUnit,
   priceNextButtonLabel,
+  priceTableSubtitle,
   readyChipLabel,
   stepMinimum,
   unitChangedMessage,
@@ -208,5 +212,68 @@ describe("Add products pricing domain rules", () => {
     expect(priceNextButtonLabel(plans, null)).toBe("Next: ready time");
     expect(priceNextButtonLabel(cards, null)).toBe("Next");
     expect(priceNextButtonLabel(flyers, null)).toBe("Next");
+  });
+
+  it("switches Stickers subtitle to 'Set your price per sheet.' while Per logo is hidden and returns the server line when Per logo opens (Q6)", () => {
+    const stickersHidden = byId("ap_stickers");
+    expect(isPerLogoTabHidden(stickersHidden)).toBe(true);
+    expect(priceTableSubtitle(stickersHidden)).toBe(STICKERS_PER_SHEET_ONLY_SUBTITLE);
+    expect(priceTableSubtitle(stickersHidden)).toBe("Set your price per sheet.");
+
+    const stickersOpen = {
+      ...stickersHidden,
+      tabs: stickersHidden.tabs!.map((t) => (t.key === "per_logo" ? { ...t, status: "open" as const } : t)),
+    };
+    expect(isPerLogoTabHidden(stickersOpen)).toBe(false);
+    expect(priceTableSubtitle(stickersOpen)).toBe("Set one or both ways to sell.");
+
+    const flyers = byId("ap_flyers");
+    expect(isPerLogoTabHidden(flyers)).toBe(false);
+    expect(priceTableSubtitle(flyers)).toBe(flyers.table!.subtitle);
+  });
+
+  it("hydrates an existing Plans table from GET /me/template-products/:id without duplicating or losing row names (Q5)", () => {
+    const plans = byId("ap_plans");
+    const hydrated = hydrateServiceDraft(plans, {
+      item: {
+        id: "sci_plans_1",
+        version: 4,
+        unitName: "sheet",
+        minimumOrderPieces: null,
+        template: {
+          addProductsServiceId: "ap_plans",
+          addProductsServiceVersion: 1,
+          addProductsUnit: { code: "sheet", packQty: null, customName: null },
+          readyTime: 60,
+          rowNames: { blue_paper: "Blueprint", unknown_row: "Ignored" },
+        },
+      },
+      prices: [
+        { optionKey: "whiteprint_bw.a2_20x30", priceMinor: 2500 },
+        { optionKey: "blue_paper.a0", priceMinor: 12000 },
+        { optionKey: "removed_row.a0", priceMinor: 5000 },
+      ],
+    });
+
+    expect(hydrated).not.toBeNull();
+    expect(hydrated!.existingItemId).toBe("sci_plans_1");
+    expect(hydrated!.existingItemVersion).toBe(4);
+    expect(hydrated!.cellInputs).toEqual({
+      "whiteprint_bw.a2_20x30": "25",
+      "blue_paper.a0": "120",
+    });
+    expect(hydrated!.prices).toEqual([
+      { optionKey: "whiteprint_bw.a2_20x30", priceMinor: 2500 },
+      { optionKey: "blue_paper.a0", priceMinor: 12000 },
+    ]);
+    expect(hydrated!.rowNames).toEqual({ blue_paper: "Blueprint" });
+
+    // Rejects a mismatched service payload rather than prefilling wrong data.
+    expect(
+      hydrateServiceDraft(plans, {
+        item: { id: "sci_docs_1", version: 1, template: { addProductsServiceId: "ap_document_printing" } },
+        prices: [],
+      }),
+    ).toBeNull();
   });
 });

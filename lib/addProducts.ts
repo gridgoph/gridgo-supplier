@@ -171,6 +171,7 @@ export const ADD_PRODUCTS_COPY = {
     none: "None yet",
     added: "Added",
     express: "EXPRESS",
+    pairExistingHint: "Already added — loads your current prices",
     next: "Next: Prices",
     nextLocal: "Sunod",
   },
@@ -424,9 +425,49 @@ export function canTick(service: AddProductsService): boolean {
   return service.status === "open" && service.addedItemIds.length === 0;
 }
 
+/**
+ * Whether an open service can join the Express pair (Plans alongside Document
+ * printing). An already-added Plans table is still eligible so it prefills
+ * instead of duplicating (CEO Q5).
+ */
+export function canPairExpressCompanion(service: AddProductsService): boolean {
+  return service.status === "open" && service.table !== null && service.units !== null;
+}
+
+/**
+ * The cross-category Express companion for Document printing (CEO Q5): when
+ * the shop ticks Document printing, offer GRIDGO's open Plans service beside
+ * it so the two page "1 of 2, 2 of 2" as drawn.
+ */
+export function expressPairCompanion(
+  catalogue: AddProductsCatalogue | null,
+  service: AddProductsService,
+): AddProductsService | null {
+  if (!catalogue || service.express !== "documents") return null;
+  return (
+    catalogue.services.find(
+      (candidate) =>
+        candidate.express === "plans" &&
+        candidate.id !== service.id &&
+        candidate.categoryCode !== service.categoryCode &&
+        canPairExpressCompanion(candidate),
+    ) ?? null
+  );
+}
+
+/** Clear wording for the extra Express-pair choice under Document printing. */
+export function expressPairLabel(companion: AddProductsService): string {
+  return `Also set ${companion.name} prices (Express)`;
+}
+
 /** "2 open" — GRIDGO's count, never one the phone made up. */
 export function openCountLabel(count: number): string {
   return `${count} open`;
+}
+
+/** The "Selected" line from an ordered list of chosen services. */
+export function selectedNamesLine(services: AddProductsService[]): string {
+  return services.length ? services.map((service) => service.name).join(", ") : ADD_PRODUCTS_COPY.services.none;
 }
 
 /** The "Selected" line: ticked names in GRIDGO's order. */
@@ -436,23 +477,57 @@ export function selectedLine(services: AddProductsService[], picked: string[]): 
 }
 
 /**
- * The ticked, still-tickable services for one category in GRIDGO's order.
+ * The ticked services for one category in paging order (GRIDGO's `sortOrder`,
+ * with Plans inserted immediately after Document printing when paired).
  * Shared across Services, Prices and Files so every step reads the same order.
  */
 export function selectedServicesFor(
   catalogue: AddProductsCatalogue | null,
   categoryCode: string,
   picked: string[],
+  options: { pairWithPlans?: boolean } = {},
 ): AddProductsService[] {
   if (!catalogue || picked.length === 0) return [];
-  return servicesIn(catalogue, categoryCode).filter(
-    (service) => picked.includes(service.id) && canTick(service),
-  );
+  const out: AddProductsService[] = [];
+  const seen = new Set<string>();
+  for (const service of servicesIn(catalogue, categoryCode)) {
+    if (!picked.includes(service.id) || !canTick(service)) continue;
+    if (!seen.has(service.id)) {
+      seen.add(service.id);
+      out.push(service);
+    }
+    if (options.pairWithPlans && service.express === "documents") {
+      const companion = expressPairCompanion(catalogue, service);
+      if (companion && !seen.has(companion.id)) {
+        seen.add(companion.id);
+        out.push(companion);
+      }
+    }
+  }
+  return out;
+}
+
+/**
+ * Route params from Services to Prices: keeps `category` for single-category
+ * selections, and passes explicit ordered `services` when the Express pair
+ * spans categories (Document printing + Plans).
+ */
+export function pricesParamsForSelection(
+  categoryCode: string,
+  selected: AddProductsService[],
+): { category: string } | { services: string } {
+  const crossesCategory = selected.some((service) => service.categoryCode !== categoryCode);
+  if (crossesCategory) {
+    return { services: selected.map((service) => service.id).join(",") };
+  }
+  return { category: categoryCode };
 }
 
 /**
  * Resolve the ordered services for the Prices / Files sequence:
- * - explicit `services` list (e.g. Documents + Plans across categories), else
+ * - explicit `services` list in caller order (e.g. Document printing -> Plans ->
+ *   other Documents services), allowing an already-added Plans table when paired
+ *   with Document printing so it prefills rather than duplicates; else
  * - ticked services in `categoryCode`, else
  * - all ticked services in the visit, always in GRIDGO's `sortOrder`.
  */
@@ -468,7 +543,24 @@ export function resolvePriceSequence(
       .map((s) => s.trim())
       .filter(Boolean);
     if (!ids.length) return [];
-    return catalogue.services.filter((service) => ids.includes(service.id) && canTick(service));
+    const byId = new Map(catalogue.services.map((service) => [service.id, service]));
+    const hasDocuments = ids.some((id) => {
+      const svc = byId.get(id);
+      return Boolean(svc && svc.express === "documents" && canTick(svc));
+    });
+    const seen = new Set<string>();
+    const out: AddProductsService[] = [];
+    for (const id of ids) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const service = byId.get(id);
+      if (!service) continue;
+      const allowed =
+        canTick(service) ||
+        (hasDocuments && service.express === "plans" && canPairExpressCompanion(service));
+      if (allowed) out.push(service);
+    }
+    return out;
   }
   if (params.category) {
     return selectedServicesFor(catalogue, params.category, allPicked[params.category] ?? []);

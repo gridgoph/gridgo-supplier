@@ -385,6 +385,104 @@ describe("Step 2: Services", () => {
 
     await view.unmount();
   });
+
+  it("offers Plans ticked by default under Document printing on Documents Services, supports unticking, and orders Documents -> Plans -> other services (Q5)", async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
+    const view = await render(<AddProductsServicesScreen />);
+
+    expect(await screen.findByText("DOCUMENTS & PUBLICATIONS")).toBeTruthy();
+    // Not shown before Document printing is ticked.
+    expect(screen.queryByTestId("add-products-pair-ap_plans")).toBeNull();
+
+    // Ticking Document printing shows Plans ticked by default and updates Selected + Next params.
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_document_printing"));
+    const pairRow = screen.getByTestId("add-products-pair-ap_plans");
+    expect(pairRow).toBeTruthy();
+    expect(pairRow.props.accessibilityState).toEqual({ checked: true });
+    expect(screen.getByText("Also set Plans prices (Express)")).toBeTruthy();
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("Document printing, Plans");
+
+    await fireEvent.press(screen.getByTestId("add-products-next"));
+    expect(router.push).toHaveBeenLastCalledWith({
+      pathname: "/shop/add-products/prices",
+      params: { services: "ap_document_printing,ap_plans" },
+    });
+
+    // Adding ID photos keeps Plans right after Document printing, before ID photos.
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_id_photos"));
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("Document printing, Plans, ID photos");
+    await fireEvent.press(screen.getByTestId("add-products-next"));
+    expect(router.push).toHaveBeenLastCalledWith({
+      pathname: "/shop/add-products/prices",
+      params: { services: "ap_document_printing,ap_plans,ap_id_photos" },
+    });
+
+    // Unticking Plans keeps Document printing + ID photos; unticking ID photos leaves Document printing alone.
+    await fireEvent.press(screen.getByTestId("add-products-pair-ap_plans"));
+    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toEqual({ checked: false });
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("Document printing, ID photos");
+
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_id_photos"));
+    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toEqual({ checked: false });
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("Document printing");
+    await fireEvent.press(screen.getByTestId("add-products-next"));
+    expect(router.push).toHaveBeenLastCalledWith({
+      pathname: "/shop/add-products/prices",
+      params: { category: "document_publication" },
+    });
+
+    // Unticking Document printing hides the Plans pair choice; re-ticking restores it ticked by default.
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_document_printing"));
+    expect(screen.queryByTestId("add-products-pair-ap_plans")).toBeNull();
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_document_printing"));
+    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toEqual({ checked: true });
+
+    await view.unmount();
+  });
+
+  it("keeps Specialized Plans alone on today's path with no extra pairing choice (Q5)", async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "specialized_prototyping" });
+    const view = await render(<AddProductsServicesScreen />);
+
+    expect(await screen.findByText("SPECIALIZED & PROTOTYPING")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_plans"));
+    expect(screen.queryByTestId("add-products-pair-ap_plans")).toBeNull();
+    expect(screen.queryByText(/Also set/i)).toBeNull();
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("Plans");
+
+    await fireEvent.press(screen.getByTestId("add-products-next"));
+    expect(router.push).toHaveBeenLastCalledWith({
+      pathname: "/shop/add-products/prices",
+      params: { category: "specialized_prototyping" },
+    });
+
+    await view.unmount();
+  });
+
+  it("still offers the Express pair choice when Plans is already added and notes it loads existing prices (Q5)", async () => {
+    (api.getAddProducts as jest.Mock).mockResolvedValueOnce({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_plans" ? { ...s, addedItemIds: ["sci_plans_1"] } : s,
+      ),
+    });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
+    const view = await render(<AddProductsServicesScreen />);
+
+    expect(await screen.findByText("DOCUMENTS & PUBLICATIONS")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_document_printing"));
+    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toEqual({ checked: true });
+    expect(screen.getByText("Also set Plans prices (Express)")).toBeTruthy();
+    expect(screen.getByText(/loads your current prices/i)).toBeTruthy();
+
+    await fireEvent.press(screen.getByTestId("add-products-next"));
+    expect(router.push).toHaveBeenLastCalledWith({
+      pathname: "/shop/add-products/prices",
+      params: { services: "ap_document_printing,ap_plans" },
+    });
+
+    await view.unmount();
+  });
 });
 
 describe("Visit isolation, acting context changes and Prices placeholder (B3)", () => {

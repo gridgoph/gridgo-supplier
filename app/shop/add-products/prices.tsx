@@ -25,6 +25,7 @@ import {
 import {
   clientsSeeParts,
   priceNextButtonLabel,
+  priceTableSubtitle,
   serviceShortName,
 } from "@/lib/addProductsPricing";
 import { liveGeneration } from "@/lib/live";
@@ -33,6 +34,7 @@ import {
   useAddProductsVisit,
   useAllPicked,
   useServiceDraft,
+  useServicePrefill,
 } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
@@ -90,7 +92,16 @@ export default function AddProductsPricesScreen() {
     : [];
   const service = sequence[pageIndex] ?? null;
   const nextService = sequence[pageIndex + 1] ?? null;
+  const existingItemId = service?.addedItemIds[0] ?? null;
+  const prefill = useServicePrefill(service?.id ?? null);
+  const prefillReady = !existingItemId || (prefill?.itemId === existingItemId && prefill.status === "ready");
+  const prefillFailed = Boolean(existingItemId && prefill?.itemId === existingItemId && prefill.status === "failed");
   const draft = useServiceDraft(service);
+
+  useEffect(() => {
+    if (!readyForPrices || !service || !existingItemId) return;
+    void useAddProducts.getState().prefillExistingService(liveGen, service);
+  }, [existingItemId, liveGen, readyForPrices, service]);
 
   const setCellPrice = useAddProducts((s) => s.setCellPrice);
   const selectPresetUnit = useAddProducts((s) => s.selectPresetUnit);
@@ -135,8 +146,36 @@ export default function AddProductsPricesScreen() {
   const activeService = service;
   const table = activeService.table!;
   const units = activeService.units!;
+  const subtitle = priceTableSubtitle(activeService);
   const overline = `${COPY.prices.progressPrefix} · ${serviceShortName(activeService)}`;
   const rightLabel = sequence.length > 1 ? `${pageIndex + 1} of ${sequence.length}` : undefined;
+
+  if (!prefillReady) {
+    return (
+      <View className="gg-screen">
+        <View className="gg-page gap-4 pt-4">
+          <AddProductsProgress step={3} label={overline} rightLabel={rightLabel} />
+          <View className="gap-1.5">
+            <Text className="text-h1 text-text-primary">{table.title}</Text>
+            <Text className="text-body text-text-secondary">{subtitle}</Text>
+          </View>
+          {prefillFailed && prefill?.error ? (
+            <ErrorNotice
+              message={prefill.error}
+              onRetry={() => {
+                void useAddProducts.getState().prefillExistingService(liveGen, activeService, { force: true });
+              }}
+            />
+          ) : (
+            <View className="gap-3" testID="add-products-prefill-loading">
+              <SkeletonBlock className="h-48 w-full rounded-card" />
+            </View>
+          )}
+        </View>
+      </View>
+    );
+  }
+
   const showUnitBar = units.fixed === null && (units.choices.length > 0 || units.allowOther);
   const showReadyChips = Boolean(activeService.readyChips && activeService.readyChips.choices.length > 1);
   const clientsSee = clientsSeeParts(activeService, draft, catalogue?.readyTimes ?? []);
@@ -189,7 +228,7 @@ export default function AddProductsPricesScreen() {
 
         <View className="gap-1.5">
           <Text className="text-h1 text-text-primary">{table.title}</Text>
-          <Text className="text-body text-text-secondary">{table.subtitle}</Text>
+          <Text className="text-body text-text-secondary">{subtitle}</Text>
         </View>
 
         {showUnitBar ? (

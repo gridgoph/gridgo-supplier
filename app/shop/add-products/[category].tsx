@@ -4,15 +4,23 @@ import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddProductsProgress } from "@/components/addProducts/AddProductsProgress";
-import { ServiceRow } from "@/components/addProducts/ServiceRow";
+import { ExpressPairChoice, ServiceRow } from "@/components/addProducts/ServiceRow";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
-import { ADD_PRODUCTS_COPY as COPY, canTick, selectedLine, servicesIn } from "@/lib/addProducts";
+import {
+  ADD_PRODUCTS_COPY as COPY,
+  canTick,
+  expressPairCompanion,
+  pricesParamsForSelection,
+  selectedNamesLine,
+  selectedServicesFor,
+  servicesIn,
+} from "@/lib/addProducts";
 import { liveGeneration } from "@/lib/live";
-import { useAddProducts, useAddProductsVisit, usePicked } from "@/store/addProducts";
+import { useAddProducts, useAddProductsVisit, usePairWithPlans, usePicked } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
 
@@ -30,7 +38,9 @@ export default function AddProductsServicesScreen() {
   const code = typeof param === "string" ? param : "";
   const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
   const toggle = useAddProducts((state) => state.toggle);
+  const togglePairWithPlans = useAddProducts((state) => state.togglePairWithPlans);
   const picked = usePicked(code);
+  const pairWithPlans = usePairWithPlans();
   const [attempt, setAttempt] = useState(0);
 
   // Uses the visit's existing catalogue when already loaded for this acting
@@ -53,6 +63,7 @@ export default function AddProductsServicesScreen() {
   const services = catalogue ? servicesIn(catalogue, code) : [];
   // A tick on a service that has since closed or been added does not count.
   const live = picked.filter((id) => services.some((service) => service.id === id && canTick(service)));
+  const selected = selectedServicesFor(catalogue, code, live, { pairWithPlans });
 
   return (
     <View className="gg-screen">
@@ -90,14 +101,26 @@ export default function AddProductsServicesScreen() {
 
           {services.length > 0 ? (
             <View className="gap-2.5">
-              {services.map((service) => (
-                <ServiceRow
-                  key={service.id}
-                  service={service}
-                  ticked={live.includes(service.id)}
-                  onToggle={canTick(service) ? () => toggle(code, service.id) : undefined}
-                />
-              ))}
+              {services.map((service) => {
+                const ticked = live.includes(service.id);
+                const companion = ticked ? expressPairCompanion(catalogue, service) : null;
+                return (
+                  <View key={service.id} className="gap-2">
+                    <ServiceRow
+                      service={service}
+                      ticked={ticked}
+                      onToggle={canTick(service) ? () => toggle(code, service.id) : undefined}
+                    />
+                    {companion ? (
+                      <ExpressPairChoice
+                        companion={companion}
+                        checked={pairWithPlans}
+                        onToggle={togglePairWithPlans}
+                      />
+                    ) : null}
+                  </View>
+                );
+              })}
             </View>
           ) : null}
         </View>
@@ -111,16 +134,19 @@ export default function AddProductsServicesScreen() {
           <View className="flex-row items-start justify-between gap-4">
             <Text className="text-body text-text-muted">{COPY.services.selected}</Text>
             <Text className="min-w-0 flex-1 text-right text-body font-bold text-text-primary" testID="add-products-selected">
-              {selectedLine(services, live)}
+              {selectedNamesLine(selected)}
             </Text>
           </View>
-          {live.length ? (
+          {selected.length ? (
             <PrimaryButton
               label={COPY.services.next}
               hint={COPY.services.nextLocal}
               testID="add-products-next"
               onPress={() =>
-                router.push({ pathname: "/shop/add-products/prices", params: { category: code } } as unknown as Href)
+                router.push({
+                  pathname: "/shop/add-products/prices",
+                  params: pricesParamsForSelection(code, selected),
+                } as unknown as Href)
               }
             />
           ) : null}

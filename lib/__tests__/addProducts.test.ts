@@ -6,13 +6,18 @@ import {
   ADD_PRODUCTS_COPY,
   addProductsSwitchedOn,
   canTick,
+  expressPairCompanion,
+  expressPairLabel,
   normalizeAddProducts,
   openCountLabel,
+  pricesParamsForSelection,
+  resolvePriceSequence,
   selectedLine,
+  selectedNamesLine,
   selectedServicesFor,
   servicesIn,
 } from "@/lib/addProducts";
-import { loadAddProducts } from "@/lib/addProductsApi";
+import { loadAddProducts, loadExistingAddProductsTable } from "@/lib/addProductsApi";
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 
 describe("addProductsSwitchedOn", () => {
@@ -130,6 +135,104 @@ describe("selection helpers", () => {
     ]);
     expect(picked.map((s) => s.id)).toEqual(["ap_flyers", "ap_brochures"]);
   });
+
+  it("identifies the Express pair companion (Plans) for Document printing only, including an already-added Plans table", () => {
+    const docs = servicesIn(catalogue, "document_publication").find((s) => s.id === "ap_document_printing")!;
+    const idPhotos = servicesIn(catalogue, "document_publication").find((s) => s.id === "ap_id_photos")!;
+    const plans = servicesIn(catalogue, "specialized_prototyping").find((s) => s.id === "ap_plans")!;
+
+    expect(expressPairCompanion(catalogue, docs)?.id).toBe("ap_plans");
+    expect(expressPairLabel(plans)).toBe("Also set Plans prices (Express)");
+    expect(expressPairCompanion(catalogue, idPhotos)).toBeNull();
+    expect(expressPairCompanion(catalogue, plans)).toBeNull();
+    expect(expressPairCompanion(catalogue, marketing[0])).toBeNull();
+
+    const withExistingPlans = normalizeAddProducts({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_plans" ? { ...s, addedItemIds: ["sci_plans_1"] } : s,
+      ),
+    });
+    const docsExisting = servicesIn(withExistingPlans, "document_publication")[0];
+    expect(expressPairCompanion(withExistingPlans, docsExisting)?.id).toBe("ap_plans");
+
+    const withPlansSoon = normalizeAddProducts({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_plans" ? { ...s, status: "soon", table: null, units: null } : s,
+      ),
+    });
+    expect(expressPairCompanion(withPlansSoon, servicesIn(withPlansSoon, "document_publication")[0])).toBeNull();
+  });
+
+  it("orders Express pair as Document printing -> Plans -> other Documents services, and uses services param only when crossing categories", () => {
+    const docsAndPlans = selectedServicesFor(catalogue, "document_publication", ["ap_document_printing"], {
+      pairWithPlans: true,
+    });
+    expect(docsAndPlans.map((s) => s.id)).toEqual(["ap_document_printing", "ap_plans"]);
+    expect(selectedNamesLine(docsAndPlans)).toBe("Document printing, Plans");
+    expect(pricesParamsForSelection("document_publication", docsAndPlans)).toEqual({
+      services: "ap_document_printing,ap_plans",
+    });
+
+    const docsPlansAndId = selectedServicesFor(
+      catalogue,
+      "document_publication",
+      ["ap_id_photos", "ap_document_printing"],
+      { pairWithPlans: true },
+    );
+    expect(docsPlansAndId.map((s) => s.id)).toEqual(["ap_document_printing", "ap_plans", "ap_id_photos"]);
+    expect(selectedNamesLine(docsPlansAndId)).toBe("Document printing, Plans, ID photos");
+    expect(pricesParamsForSelection("document_publication", docsPlansAndId)).toEqual({
+      services: "ap_document_printing,ap_plans,ap_id_photos",
+    });
+
+    const docsAlone = selectedServicesFor(catalogue, "document_publication", ["ap_document_printing"], {
+      pairWithPlans: false,
+    });
+    expect(docsAlone.map((s) => s.id)).toEqual(["ap_document_printing"]);
+    expect(pricesParamsForSelection("document_publication", docsAlone)).toEqual({
+      category: "document_publication",
+    });
+
+    const idAlone = selectedServicesFor(catalogue, "document_publication", ["ap_id_photos"], {
+      pairWithPlans: true,
+    });
+    expect(idAlone.map((s) => s.id)).toEqual(["ap_id_photos"]);
+    expect(pricesParamsForSelection("document_publication", idAlone)).toEqual({
+      category: "document_publication",
+    });
+
+    const plansAlone = selectedServicesFor(catalogue, "specialized_prototyping", ["ap_plans"], {
+      pairWithPlans: true,
+    });
+    expect(plansAlone.map((s) => s.id)).toEqual(["ap_plans"]);
+    expect(pricesParamsForSelection("specialized_prototyping", plansAlone)).toEqual({
+      category: "specialized_prototyping",
+    });
+  });
+
+  it("preserves explicit services order in resolvePriceSequence and allows an already-added Plans companion when paired with Documents", () => {
+    const withExistingPlans = normalizeAddProducts({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) => {
+        if (s.id === "ap_plans") return { ...s, addedItemIds: ["sci_plans_1"] };
+        if (s.id === "ap_flyers") return { ...s, addedItemIds: ["sci_flyers_1"] };
+        return s;
+      }),
+    });
+
+    const seq = resolvePriceSequence(
+      withExistingPlans,
+      { services: "ap_document_printing,ap_plans,ap_id_photos,ap_booklets,ap_flyers,ap_plans" },
+      {},
+    );
+    expect(seq.map((s) => s.id)).toEqual(["ap_document_printing", "ap_plans", "ap_id_photos"]);
+
+    // Without Document printing in the list, an already-added Plans service is not unlocked.
+    const plansOnlyExisting = resolvePriceSequence(withExistingPlans, { services: "ap_plans" }, {});
+    expect(plansOnlyExisting).toEqual([]);
+  });
 });
 
 describe("iconForSymbol (B4: prototype keys and unknown symbols)", () => {
@@ -175,6 +278,31 @@ describe("loadAddProducts", () => {
     expect(offlineFail.status).toBe("failed");
     if (offlineFail.status === "failed") {
       expect(offlineFail.message).toContain("Cannot reach GRIDGO");
+    }
+  });
+});
+
+describe("loadExistingAddProductsTable", () => {
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  it("returns ok with the template product response on 200", async () => {
+    const payload = { item: { id: "sci_plans_1", version: 2 }, prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 7500 }] };
+    jest.spyOn(api, "getTemplateProduct").mockResolvedValue(payload);
+    expect(await loadExistingAddProductsTable("sci_plans_1")).toEqual({ status: "ok", value: payload });
+  });
+
+  it("returns failed with calm human copy on 404, 500 or offline errors", async () => {
+    jest.spyOn(api, "getTemplateProduct").mockRejectedValueOnce(new api.ApiError(404, { error: "catalog_item_not_found" }));
+    const missing = await loadExistingAddProductsTable("sci_plans_1");
+    expect(missing.status).toBe("failed");
+
+    jest.spyOn(api, "getTemplateProduct").mockRejectedValueOnce(new TypeError("Network request failed"));
+    const offline = await loadExistingAddProductsTable("sci_plans_1");
+    expect(offline.status).toBe("failed");
+    if (offline.status === "failed") {
+      expect(offline.message).toContain("Cannot reach GRIDGO");
     }
   });
 });

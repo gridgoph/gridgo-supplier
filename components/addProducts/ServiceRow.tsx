@@ -5,7 +5,7 @@ import { AddProductsSymbol } from "@/components/addProducts/AddProductsSymbol";
 import { SoonPill } from "@/components/addProducts/SoonPill";
 import { Pressable } from "@/components/Pressable";
 import { useThemeColors } from "@/hooks/useTheme";
-import { ADD_PRODUCTS_COPY, type AddProductsService } from "@/lib/addProducts";
+import { ADD_PRODUCTS_COPY, expressPairLabel, type AddProductsService } from "@/lib/addProducts";
 
 type Props = {
   service: AddProductsService;
@@ -99,6 +99,56 @@ export function ServiceRow({ service, ticked, onToggle }: Props) {
       style={({ pressed }) => (pressed ? { opacity: 0.8 } : undefined)}
     >
       {body}
+    </Pressable>
+  );
+}
+
+/**
+ * The single CEO-approved extra choice on the Documents Services screen (Q5):
+ * offered ticked by default under Document printing so the Express pair
+ * (Document printing + Plans) pages "1 of 2, 2 of 2" as drawn.
+ */
+export function ExpressPairChoice({
+  companion,
+  checked,
+  onToggle,
+}: {
+  companion: AddProductsService;
+  checked: boolean;
+  onToggle: () => void;
+}) {
+  const colors = useThemeColors();
+  const label = expressPairLabel(companion);
+  const existing = companion.addedItemIds.length > 0;
+  const hint = existing ? ADD_PRODUCTS_COPY.services.pairExistingHint : companion.subtitle;
+
+  return (
+    <Pressable
+      onPress={onToggle}
+      accessibilityRole="checkbox"
+      accessibilityState={{ checked }}
+      accessibilityLabel={hint ? `${label}. ${hint}` : label}
+      testID={`add-products-pair-${companion.id}`}
+      className={
+        checked
+          ? "gg-touch ml-4 flex-row items-center gap-3 rounded-card border border-brand bg-surface px-3.5 py-2.5"
+          : "gg-touch ml-4 flex-row items-center gap-3 rounded-card border border-outline bg-surface px-3.5 py-2.5"
+      }
+      style={({ pressed }) => (pressed ? { opacity: 0.8 } : undefined)}
+    >
+      <View className="min-w-0 flex-1">
+        <Text className="text-body font-bold text-text-primary">{label}</Text>
+        {hint ? <Text className="text-caption text-text-secondary">{hint}</Text> : null}
+      </View>
+      <View
+        className={
+          checked
+            ? "h-6 w-6 shrink-0 items-center justify-center rounded-sm bg-action-yellow"
+            : "h-6 w-6 shrink-0 rounded-sm border-2 border-outline"
+        }
+      >
+        {checked ? <Check size={15} color={colors.actionYellowOn} strokeWidth={3} aria-hidden /> : null}
+      </View>
     </Pressable>
   );
 }
