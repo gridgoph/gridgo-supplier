@@ -18,7 +18,17 @@ import { shouldToast, useToasts, useViewing } from "@/store/toasts";
  * reconciles all resources, and an unavailable stream falls back to a read
  * every 30 seconds while foregrounded. Backgrounding closes the connection.
  * Only newly dated, unseen notifications may toast; replay still refreshes data.
+ *
+ * A fresh start (mount, sign-in, a change of who is acting) is quiet: the
+ * screens mounting with it read their own data, so the stream reads only its
+ * own inbox, and a first connect inside `FRESH_GRACE_MS` reconciles nothing
+ * more unless that read failed. Broadcasting then made every focused screen
+ * repeat each read 80 ms later — Home sent 34 requests on a cold load, half of
+ * them twice (e2e dev run, 6 Dec). Resume, reconnect and fallback still
+ * reconcile every resource.
  */
+const FRESH_GRACE_MS = 5_000;
+
 export function useAlertStream(enabled = true): void {
   const userId = useSession((s) => s.user?.id ?? null);
   const verification = useSession((s) => s.user?.verificationStatus);
@@ -38,6 +48,9 @@ export function useAlertStream(enabled = true): void {
     let refreshing = false;
     const pending = new Set<string>();
     const seen = new Set<string>();
+    // A fresh start's first connect, while screens hold their own fresh reads.
+    let quietUntil = 0;
+    let ownReadFailed = false;
     const current = () => !stopped && generation === liveGeneration();
     async function flush() {
       timer = null;
@@ -54,7 +67,10 @@ export function useAlertStream(enabled = true): void {
           try {
             // An unanswered call in the inbox may still be ringing; `store/call.ts` decides.
             useCall.getState().noticeIncoming(await useAlertsStore.getState().refresh());
-          } catch { /* Next live event/resume or fallback catches up. */ }
+          } catch {
+            /* Next live event/resume or fallback catches up. */
+            ownReadFailed = true;
+          }
         }
       } finally {
         refreshing = false;
@@ -65,16 +81,31 @@ export function useAlertStream(enabled = true): void {
       pending.add(resource);
       if (!timer && !refreshing) timer = setTimeout(() => void flush(), 80);
     });
-    function start() {
+    function start(fresh: boolean) {
       if (!current()) return;
       handle?.close();
       // Even offline startup must load data and retry; no inbox preflight can block the transport.
-      invalidate("*");
+      if (fresh) {
+        // Screens mounting now read their own data: only the inbox is the stream's.
+        quietUntil = Date.now() + FRESH_GRACE_MS;
+        ownReadFailed = false;
+        pending.add("notifications");
+        if (!timer && !refreshing) timer = setTimeout(() => void flush(), 80);
+      } else {
+        quietUntil = 0;
+        invalidate("*");
+      }
       handle = openAlertStream({
         onStatus: (connected) => {
           if (!current()) return;
           live = connected;
-          if (connected) invalidate("*");
+          if (!connected) {
+            quietUntil = 0;
+            return;
+          }
+          const quiet = Date.now() < quietUntil && !ownReadFailed;
+          quietUntil = 0;
+          if (!quiet) invalidate("*");
         },
         onResumeUnavailable: () => { if (current()) invalidate("*"); },
         // Removed from the shop's team: drop the shop now, not on the next tap.
@@ -102,11 +133,11 @@ export function useAlertStream(enabled = true): void {
         },
       });
     }
-    if (foreground) start();
+    if (foreground) start(true);
     const appState = AppState.addEventListener("change", (next) => {
       foreground = next === "active";
       if (!foreground) { live = false; handle?.close(); handle = null; }
-      else start();
+      else start(false);
     });
     // Resilience for unsupported streams, network errors and unavailable native push.
     const fallback = setInterval(() => { if (foreground && !live && current()) invalidate("*"); }, 30_000);

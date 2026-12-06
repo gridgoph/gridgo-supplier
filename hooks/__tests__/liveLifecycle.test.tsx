@@ -32,6 +32,29 @@ describe("authenticated app stream lifecycle", () => {
     expect(onResource).toHaveBeenCalledWith("*");
     unsubscribe();
   });
+  it("a fresh start reads its own inbox but does not make every mounted screen read again (e2e dev run, 6 Dec)", async () => {
+    // Screens read their own data as they mount. A broadcast at start, or at
+    // the stream's first prompt connect, repeated every one of those reads 80 ms later.
+    const onResource = jest.fn(); const unsubscribe=subscribeLive(onResource);
+    await renderHook(() => useAlertStream());
+    await act(async () => {jest.advanceTimersByTime(100);});
+    const handlers=(openAlertStream as jest.Mock).mock.calls[0][0];
+    await act(async () => {handlers.onStatus(true);jest.advanceTimersByTime(100);});
+    expect(onResource).not.toHaveBeenCalledWith("*");
+    expect(api.listNotifications).toHaveBeenCalledTimes(1);
+    // A reconnect after a drop still reconciles everything.
+    await act(async () => {handlers.onStatus(false);handlers.onStatus(true);jest.advanceTimersByTime(100);});
+    expect(onResource).toHaveBeenCalledWith("*");
+    unsubscribe();
+  });
+  it("a return to the foreground still reconciles every screen", async () => {
+    const onResource = jest.fn(); const unsubscribe=subscribeLive(onResource);
+    await renderHook(() => useAlertStream());
+    await act(async () => {change("background");});
+    await act(async () => {change("active");jest.advanceTimersByTime(100);});
+    expect(onResource).toHaveBeenCalledWith("*");
+    unsubscribe();
+  });
   it("closes in background and reconnects with resource reconciliation on foreground", async () => {
     await renderHook(() => useAlertStream());
     await act(async () => {change("background");});
