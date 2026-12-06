@@ -807,6 +807,36 @@ function NextCard({
         ) : null}
       </View>
       <PrimaryButton label={obligation.actionLabel} onPress={onPress} />
+      {obligation.alsoOwed ? <AlsoOwed orderId={obligation.orderId} owed={obligation.alsoOwed} hideMoney={hideMoney} /> : null}
+    </View>
+  );
+}
+
+/**
+ * A proof still owed on a job whose next step leads: one line and a quiet
+ * button under the step, so the photo that releases money is not lost and the
+ * rider is not kept waiting for it.
+ */
+function AlsoOwed({
+  orderId,
+  owed,
+  hideMoney,
+}: {
+  orderId: string;
+  owed: NonNullable<Obligation["alsoOwed"]>;
+  hideMoney: boolean;
+}) {
+  return (
+    <View className="gap-3 border-t border-outline-subtle pt-4" testID="next-card-also-owed">
+      <Text className="text-body text-text-secondary">
+        {owed.amountMinor != null && !hideMoney
+          ? `Also: ${api.formatPhp(owed.amountMinor)} waits on a photo from you.`
+          : "Also: a photo from you is still owed on this job."}
+      </Text>
+      <SecondaryButton
+        label={owed.label}
+        onPress={() => router.push({ pathname: owed.route, params: { id: orderId, action: owed.actionKind } })}
+      />
     </View>
   );
 }

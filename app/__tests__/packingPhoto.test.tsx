@@ -198,13 +198,10 @@ describe("the newer handover", () => {
     expect(screen.queryByText("The rider checks the unpacked products")).toBeNull();
     await fireEvent.press(screen.getByLabelText("What happens next, 5 steps"));
     expect(screen.getByText("The rider checks the unpacked products")).toBeTruthy();
+    // One confirmation: this screen is it, with no sheet asking again (e2e dev run, 6 Dec).
+    expect(screen.getByTestId("flow-footer")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Ready for rider pickup"));
-    expect(askConfirm).toHaveBeenCalledWith(
-      expect.objectContaining({
-        confirmLabel: "Ready for rider pickup",
-        consequence: expect.stringContaining("Prepare packing materials. Do not pack yet; the rider checks the unpacked items first."),
-      }),
-    );
+    expect(askConfirm).not.toHaveBeenCalled();
     expect(mockRun).toHaveBeenCalledWith(expect.objectContaining({ targetState: "ready_for_dispatch" }));
     await view.unmount();
   });

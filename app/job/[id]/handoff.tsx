@@ -253,21 +253,18 @@ export default function HandoffScreen() {
     let saved = false;
     try {
       const whenRiders = closedLine ?? "Riders will be notified to accept this pickup.";
-      const confirmed = await askConfirm(
-        newer
-          ? {
-              question: `Call a rider for ${job.title}?`,
-              consequence: `${whenRiders} ${DO_NOT_PACK_YET}`,
-              confirmLabel: "Ready for rider pickup",
-              cancelLabel: "Not yet",
-            }
-          : {
-              question: `Mark the package ready for ${job.title}?`,
-              consequence: `${whenRiders} Keep the package at the counter and check it together when the rider arrives; all six checks must pass before transport.`,
-              confirmLabel: "Mark package ready",
-              cancelLabel: "Not yet",
-            },
-      );
+      // The newer handover's screen is the confirmation: it already says who
+      // holds the job, what the rider checks and not to pack, and the shop
+      // reached it from the job's own button. A sheet asking again was a
+      // third tap for one decision (e2e dev run, 6 Dec, shots 179–181).
+      const confirmed =
+        newer ||
+        (await askConfirm({
+          question: `Mark the package ready for ${job.title}?`,
+          consequence: `${whenRiders} Keep the package at the counter and check it together when the rider arrives; all six checks must pass before transport.`,
+          confirmLabel: "Mark package ready",
+          cancelLabel: "Not yet",
+        }));
       if (!confirmed) return;
 
       const updated = await action.run({
@@ -329,9 +326,7 @@ export default function HandoffScreen() {
           ? "Before a rider is called, attach a scan of your own receipt or invoice for this order."
           : newer && !held && !counterIssue
           ? step
-            ? expressReady
-              ? "Express jobs need no photos before they are ready."
-              : "GRIDGO approved your finished products."
+            ? `${expressReady ? "Express jobs need no photos before they are ready." : "GRIDGO approved your finished products."}${closedLine ? ` ${closedLine}` : ""}`
             : sendFinished
               ? "Before a rider is called, GRIDGO checks photos of the finished, unpacked products."
               : finished?.stage === "in_review" || finished?.stage === "with_gridgo"
@@ -353,6 +348,8 @@ export default function HandoffScreen() {
       // GRIDGO's own sentence for a refused step, even where a panel below
       // explains the fix: the shop pressed something and is owed the answer.
       actionError={sendError ?? (refusalShown ? null : action.error)}
+      // The one step stays on screen above the custody card and the fold.
+      pinFooter="always"
       footer={
         held && job ? (
           // The checklist row carries the way to Operations.

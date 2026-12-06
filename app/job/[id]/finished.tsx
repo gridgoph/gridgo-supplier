@@ -86,8 +86,9 @@ export default function FinishedProductsScreen() {
       }
       await api.submitFinishedProducts(job.id);
       setOnJob(0);
-      await reload();
+      // Sent is said the moment GRIDGO took it; the job's own record follows.
       setSent(true);
+      void reload();
     } catch (e) {
       // The job moved on while the photos were on their way: say so from the job as it stands.
       if (isFinishedPhotoNotAllowed(e)) await reload();
@@ -139,8 +140,11 @@ export default function FinishedProductsScreen() {
           : "Send GRIDGO photos of the finished products."
       }
       actionError={open ? sendError : null}
+      pinFooter="always"
       footer={
-        !ready ? (
+        sending ? (
+          <PrimaryButton label="Sending…" disabled onPress={() => undefined} />
+        ) : !ready ? (
           <SecondaryButton label="Back to job" onPress={() => router.back()} />
         ) : count ? (
           <>
@@ -159,7 +163,6 @@ export default function FinishedProductsScreen() {
               onPress={() => void upload.takePhoto()}
             />
             <SecondaryButton label="Choose from gallery" disabled={busy} onPress={() => void upload.pickImage()} />
-            <WhyWeAsk>{WHY_WE_ASK.finishedPhoto}</WhyWeAsk>
           </>
         )
       }
@@ -214,6 +217,8 @@ export default function FinishedProductsScreen() {
           )}
         </FieldShell>
       ) : null}
+      {/* In the scroll, not the pinned footer: the buttons keep the room. */}
+      {ready && !count ? <WhyWeAsk>{WHY_WE_ASK.finishedPhoto}</WhyWeAsk> : null}
     </FlowScreen>
   );
 }

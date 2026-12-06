@@ -1,5 +1,6 @@
 import type { Order } from "@/lib/api";
 import {
+  actionsForJob,
   isAwaitingDecision,
   presentJobStatus,
   primaryAction,
@@ -127,6 +128,16 @@ export type Obligation = {
   urgency: UrgencyLevel;
   /** Set on a proof row: what filing it releases. */
   amountMinor?: number;
+  /**
+   * A proof still owed on a job whose next step leads (after GRIDGO approved
+   * the finished work): said under the step, never ahead of it.
+   */
+  alsoOwed?: {
+    label: string;
+    actionKind: "add_proof";
+    route: SupplierActionRoute;
+    amountMinor?: number;
+  };
 };
 
 /**
@@ -205,6 +216,7 @@ export function buildObligations(jobs: Order[], now: Date = new Date()): Obligat
 
     if (action) {
       const expressDue = isExpressDocumentOrder(job) ? expressDueLine(job, now) : null;
+      const proof = actionsForJob(job, now).find((a) => a.kind === "add_proof" && !a.primary);
       out.push({
         id: `${job.id}:produce`,
         orderId: job.id,
@@ -221,6 +233,9 @@ export function buildObligations(jobs: Order[], now: Date = new Date()): Obligat
         actionKind: action.kind,
         status,
         urgency: urgency.level,
+        ...(proof
+          ? { alsoOwed: { label: proof.label, actionKind: "add_proof", route: routeForAction("add_proof"), amountMinor: proofAmount(job) } }
+          : {}),
       });
       continue;
     }
