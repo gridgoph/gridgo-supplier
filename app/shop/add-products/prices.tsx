@@ -177,9 +177,13 @@ export default function AddProductsPricesScreen() {
           {prefillFailed && prefill?.error ? (
             <ErrorNotice
               message={prefill.error}
-              onRetry={() => {
-                void useAddProducts.getState().prefillExistingService(liveGen, activeService, { force: true });
-              }}
+              onRetry={
+                prefill.retry
+                  ? () => {
+                      void useAddProducts.getState().prefillExistingService(liveGen, activeService, { force: true });
+                    }
+                  : undefined
+              }
             />
           ) : (
             <View className="gap-3" testID="add-products-prefill-loading">

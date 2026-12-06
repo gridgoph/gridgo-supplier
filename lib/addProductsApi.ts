@@ -54,6 +54,8 @@ export async function loadExistingAddProductsTable(itemId: string): Promise<Boar
   try {
     return { status: "ok", value: await api.getTemplateProduct(itemId) };
   } catch (error) {
+    // The listing is gone (or never was the shop's): no second read will find it.
+    if (error instanceof api.ApiError && error.status === 404) return { status: "not_open_yet" };
     return { status: "failed", message: humanizeApiError(error, offlineMessage("load your current prices")) };
   }
 }

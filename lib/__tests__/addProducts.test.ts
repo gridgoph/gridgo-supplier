@@ -295,10 +295,10 @@ describe("loadExistingAddProductsTable", () => {
     expect(await loadExistingAddProductsTable("sci_plans_1")).toEqual({ status: "ok", value: payload });
   });
 
-  it("returns failed with calm human copy on 404, 500 or offline errors", async () => {
+  it("says a missing table is gone (no retry) and an offline read failed (retry)", async () => {
     jest.spyOn(api, "getTemplateProduct").mockRejectedValueOnce(new api.ApiError(404, { error: "catalog_item_not_found" }));
     const missing = await loadExistingAddProductsTable("sci_plans_1");
-    expect(missing.status).toBe("failed");
+    expect(missing.status).toBe("not_open_yet");
 
     jest.spyOn(api, "getTemplateProduct").mockRejectedValueOnce(new TypeError("Network request failed"));
     const offline = await loadExistingAddProductsTable("sci_plans_1");

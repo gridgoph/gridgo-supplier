@@ -370,6 +370,43 @@ describe("pair and Plans from Specialized", () => {
   });
 });
 
+describe("an existing Plans table that cannot load", () => {
+  it.each([
+    ["is gone", () => Promise.reject(new ApiError(404, { error: "not_found", message: "Not found." }))],
+    [
+      "belongs to another service",
+      () => Promise.resolve({ item: { id: "sci_plans_1", version: 2, template: { addProductsServiceId: "ap_flyers" } }, prices: [] }),
+    ],
+  ])("stops offering Try again when the table %s", async (_label, answer) => {
+    (api.getAddProducts as jest.Mock).mockResolvedValue(
+      catalogueWith((s) => (s.id === "ap_plans" ? { addedItemIds: ["sci_plans_1"] } : {})),
+    );
+    (api.getTemplateProduct as jest.Mock).mockImplementation(answer);
+    useAddProducts.getState().enterFlow();
+    await useAddProducts.getState().loadForVisit(liveGeneration());
+    useAddProducts.getState().toggle("specialized_prototyping", "ap_plans");
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "specialized_prototyping" });
+    const view = await render(<AddProductsPricesScreen />);
+    expect(await screen.findByText("Could not load your current prices.")).toBeTruthy();
+    expect(screen.queryByText("Try again")).toBeNull();
+    await view.unmount();
+  });
+
+  it("keeps Try again when the connection failed", async () => {
+    (api.getAddProducts as jest.Mock).mockResolvedValue(
+      catalogueWith((s) => (s.id === "ap_plans" ? { addedItemIds: ["sci_plans_1"] } : {})),
+    );
+    (api.getTemplateProduct as jest.Mock).mockRejectedValue(new TypeError("Network request failed"));
+    useAddProducts.getState().enterFlow();
+    await useAddProducts.getState().loadForVisit(liveGeneration());
+    useAddProducts.getState().toggle("specialized_prototyping", "ap_plans");
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "specialized_prototyping" });
+    const view = await render(<AddProductsPricesScreen />);
+    expect(await screen.findByText("Try again")).toBeTruthy();
+    await view.unmount();
+  });
+});
+
 describe("navigation", () => {
   it("keeps the files choice and ready time going back from Review to Files to Prices", async () => {
     const { plans } = await openPairVisit();

@@ -70,6 +70,8 @@ export type ServicePrefillState = {
   itemId: string;
   status: ServicePrefillStatus;
   error: string | null;
+  /** False when another read cannot help: the listing is gone or is not this service's table. */
+  retry: boolean;
 };
 
 /**
@@ -155,6 +157,7 @@ type InFlightPrefill = {
 
 let inFlight: InFlightLoad | null = null;
 let prefillSeqCounter = 0;
+const PREFILL_GONE = "Could not load your current prices.";
 const inFlightPrefills = new Map<string, InFlightPrefill>();
 
 function clearDraftFields(requestSeq: number) {
@@ -367,7 +370,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
     set((now) => ({
       prefills: {
         ...now.prefills,
-        [service.id]: { itemId, status: "loading", error: null },
+        [service.id]: { itemId, status: "loading", error: null, retry: true },
       },
     }));
 
@@ -385,12 +388,13 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
       const result = await loadExistingAddProductsTable(itemId);
       if (!isCurrent()) return "stale";
       if (result.status !== "ok") {
-        const message =
-          result.status === "failed" ? result.message : "Could not load your current prices. Try again.";
+        // A 404 means the listing is gone: reading again cannot bring it back.
+        const retry = result.status === "failed";
+        const message = retry ? result.message : PREFILL_GONE;
         set((now) => ({
           prefills: {
             ...now.prefills,
-            [service.id]: { itemId, status: "failed", error: message },
+            [service.id]: { itemId, status: "failed", error: message, retry },
           },
         }));
         return "failed";
@@ -400,11 +404,8 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
         set((now) => ({
           prefills: {
             ...now.prefills,
-            [service.id]: {
-              itemId,
-              status: "failed",
-              error: "Could not read your current prices. Try again.",
-            },
+            // Not this service's table: the same answer would come back every time.
+            [service.id]: { itemId, status: "failed", error: PREFILL_GONE, retry: false },
           },
         }));
         return "failed";
@@ -413,7 +414,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
         drafts: { ...now.drafts, [service.id]: hydrated },
         prefills: {
           ...now.prefills,
-          [service.id]: { itemId, status: "ready", error: null },
+          [service.id]: { itemId, status: "ready", error: null, retry: true },
         },
       }));
       return "ready";

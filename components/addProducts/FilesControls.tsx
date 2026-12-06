@@ -55,8 +55,8 @@ export function FormatChipCard({
               testID={`files-chip-${chip.code}`}
               className={
                 on
-                  ? "gg-touch flex-row items-center justify-center gap-1.5 rounded-pill bg-action-yellow px-4"
-                  : "gg-touch items-center justify-center rounded-pill border border-outline bg-surface px-4"
+                  ? "gg-touch flex-row items-center justify-center gap-1.5 rounded-pill bg-action-yellow px-3"
+                  : "gg-touch items-center justify-center rounded-pill border border-outline bg-surface px-3"
               }
               style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
             >
