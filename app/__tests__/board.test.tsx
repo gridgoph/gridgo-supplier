@@ -20,6 +20,7 @@ jest.mock("react-native-safe-area-context", () => {
 
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
+  getSettings: jest.fn(async () => ({})),
   getTaxonomy: jest.fn(async () => ({ categories: [], materials: [], finishes: [] })),
   listSupplierServices: jest.fn(async () => []),
   // The board reads the catalog projection, which is the one that carries the
