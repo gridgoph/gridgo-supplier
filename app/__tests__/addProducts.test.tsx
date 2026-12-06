@@ -4,7 +4,7 @@ import { Text, View } from "react-native";
 
 import AddProductsCategoryScreen from "@/app/shop/add-products/index";
 import AddProductsServicesScreen from "@/app/shop/add-products/[category]";
-import AddProductsPricesPlaceholder from "@/app/shop/add-products/prices";
+import AddProductsPricesScreen from "@/app/shop/add-products/prices";
 import { MoreOrdersCard } from "@/components/home/MoreOrdersCard";
 import { ProductRail } from "@/components/myshop/ProductRail";
 import { useAddProductsHref } from "@/hooks/useAddProductsHref";
@@ -398,12 +398,10 @@ describe("Visit isolation, acting context changes and Prices placeholder (B3)", 
     await fireEvent.press(screen.getByTestId("add-products-service-ap_brochures"));
     expect(screen.getByTestId("add-products-selected").props.children).toBe("Flyers, Brochures");
 
-    const pricesView = await render(<AddProductsPricesPlaceholder />);
-    expect(screen.getByText("Step 3 of 3 · Price")).toBeTruthy();
-    expect(screen.getByTestId("add-products-prices-placeholder")).toBeTruthy();
-    expect(screen.getByTestId("add-products-prices-picked").props.children).toBe("Flyers, Brochures");
-    await fireEvent.press(screen.getByText("Back to services"));
-    expect(router.back).toHaveBeenCalled();
+    const pricesView = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Step 3 of 3 · Price · Flyers")).toBeTruthy();
+    expect(screen.getByText("1 of 2")).toBeTruthy();
+    expect(screen.getByText("Next: Brochures prices")).toBeTruthy();
     await pricesView.unmount();
 
     await servicesFirstVisit.unmount();
@@ -579,27 +577,27 @@ describe("Visit isolation, acting context changes and Prices placeholder (B3)", 
 
     // Switch off
     (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { enabled: false } });
-    const offView = await render(<AddProductsPricesPlaceholder />);
+    const offView = await render(<AddProductsPricesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
-    expect(screen.queryByTestId("add-products-prices-placeholder")).toBeNull();
+    expect(screen.queryByTestId("add-products-price-next")).toBeNull();
     await offView.unmount();
 
     // Switch on, /me/add-products returns 404
     jest.clearAllMocks();
     (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { enabled: true } });
     (api.getAddProducts as jest.Mock).mockRejectedValueOnce(new api.ApiError(404, { error: "not_found" }));
-    const missingView = await render(<AddProductsPricesPlaceholder />);
+    const missingView = await render(<AddProductsPricesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
-    expect(screen.queryByTestId("add-products-prices-placeholder")).toBeNull();
+    expect(screen.queryByTestId("add-products-price-next")).toBeNull();
     await missingView.unmount();
 
     // Switch on, /me/add-products succeeds, but no active visit / ticks -> redirects to Category start
     jest.clearAllMocks();
     (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { enabled: true } });
     (api.getAddProducts as jest.Mock).mockResolvedValueOnce(SAMPLE_ADD_PRODUCTS_PAYLOAD);
-    const coldOkView = await render(<AddProductsPricesPlaceholder />);
+    const coldOkView = await render(<AddProductsPricesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add-products"));
-    expect(screen.queryByTestId("add-products-prices-placeholder")).toBeNull();
+    expect(screen.queryByTestId("add-products-price-next")).toBeNull();
     await coldOkView.unmount();
   });
 });

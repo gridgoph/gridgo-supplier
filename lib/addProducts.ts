@@ -4,12 +4,34 @@
  * Services → Prices → Files → Review. The only place `GET /me/add-products`
  * and the `GET /settings` `addProducts` switch are read.
  *
- * Every name, subtitle, symbol and count comes from GRIDGO, so a new service is
- * a catalogue edit, not a new screen. The read is defensive: a row that cannot
- * be named is dropped rather than drawn half-empty.
+ * Every name, subtitle, symbol, count, table, unit, minimum, ready chip and
+ * note comes from GRIDGO, so a new service is a catalogue edit, not a new
+ * screen. The read is defensive: a row that cannot be named is dropped rather
+ * than drawn half-empty.
  */
 
 export type AddProductsStatus = "open" | "soon";
+export type AddProductsGoLive = "auto" | "review";
+export type AddProductsUnitCode = "page" | "sheet" | "pc" | "pack" | "box" | "set" | "shirt" | "dozen";
+export type ReadyTimeCode = "same_day" | "next_day" | "2_3_days" | "4_7_days";
+
+const UNIT_CODES: ReadonlySet<string> = new Set<AddProductsUnitCode>([
+  "page",
+  "sheet",
+  "pc",
+  "pack",
+  "box",
+  "set",
+  "shirt",
+  "dozen",
+]);
+
+const READY_CODES: ReadonlySet<string> = new Set<ReadyTimeCode>([
+  "same_day",
+  "next_day",
+  "2_3_days",
+  "4_7_days",
+]);
 
 export type AddProductsCategory = {
   code: string;
@@ -19,6 +41,83 @@ export type AddProductsCategory = {
   symbol: string | null;
   status: AddProductsStatus;
   openCount: number;
+};
+
+export type AddProductsTab = {
+  key: string;
+  label: string;
+  hint: string | null;
+  status: AddProductsStatus;
+};
+
+export type AddProductsTableRow = {
+  key: string;
+  label: string;
+  hint: string | null;
+  renamable: boolean;
+};
+
+export type AddProductsTableColumn = {
+  key: string;
+  label: string;
+  hint: string | null;
+};
+
+export type AddProductsExtraAxis = {
+  key: string;
+  label: string;
+  values: { key: string; label: string; hint: string | null }[];
+};
+
+export type AddProductsPriceNote = {
+  title: string | null;
+  body: string;
+};
+
+export type AddProductsTable = {
+  title: string;
+  subtitle: string;
+  rowHeader: string;
+  rows: AddProductsTableRow[];
+  columns: AddProductsTableColumn[];
+  extraAxis: AddProductsExtraAxis | null;
+  notes: string[];
+  priceNote: AddProductsPriceNote | null;
+};
+
+export type AddProductsUnitChoice = {
+  code: AddProductsUnitCode;
+  packQty: number | null;
+  editable: boolean;
+};
+
+export type AddProductsUnits = {
+  fixed: AddProductsUnitCode | null;
+  choices: AddProductsUnitChoice[];
+  default: AddProductsUnitCode;
+  allowOther: boolean;
+};
+
+export type AddProductsMinimumOrder = {
+  default: number;
+  word: string;
+  hint: string | null;
+};
+
+export type AddProductsReadyChips = {
+  choices: ReadyTimeCode[];
+  default: ReadyTimeCode;
+};
+
+export type AddProductsExpressReadyMinutes = {
+  choices: number[];
+  sameDay: boolean;
+  default: number | "same_day";
+};
+
+export type AddProductsReadyTime = {
+  code: string;
+  label: string;
 };
 
 export type AddProductsService = {
@@ -33,22 +132,27 @@ export type AddProductsService = {
   status: AddProductsStatus;
   /** `documents` or `plans` for an Express service, else null. */
   express: string | null;
-  /** Service tabs (for example Stickers Per sheet / Per logo), read by the price step. */
-  tabs: unknown[] | null;
+  /** Service tabs (for example Stickers Per sheet / Per logo). */
+  tabs: AddProductsTab[] | null;
+  table: AddProductsTable | null;
+  units: AddProductsUnits | null;
+  minimumOrder: AddProductsMinimumOrder | null;
+  readyChips: AddProductsReadyChips | null;
+  expressReadyMinutes: AddProductsExpressReadyMinutes | null;
+  goLive: AddProductsGoLive;
   /** The shop's own listings already made from this service. */
   addedItemIds: string[];
-  /** The rest of the service (table, units, minimum, ready chips, options), read by the price step. */
+  /** Raw wire object retained for forward compatibility with later steps. */
   raw: Record<string, unknown>;
 };
 
 export type AddProductsCatalogue = {
   categories: AddProductsCategory[];
   services: AddProductsService[];
-  /** Shared ready-time chip definitions returned by `GET /me/add-products`, read by the price step. */
-  readyTimes: unknown[];
+  readyTimes: AddProductsReadyTime[];
 };
 
-/** The words drawn on the Category and Services steps (report 58944121). */
+/** The words drawn on the Add products steps (report 58944121). */
 export const ADD_PRODUCTS_COPY = {
   title: "Add products",
   stepCount: 3,
@@ -70,6 +174,19 @@ export const ADD_PRODUCTS_COPY = {
     next: "Next: Prices",
     nextLocal: "Sunod",
   },
+  prices: {
+    progressPrefix: "Step 3 of 3 · Price",
+    pricePer: "Price per",
+    otherUnit: "+ Other",
+    minimumOrder: "Minimum order",
+    readyIn: "Ready in",
+    clientsSee: "Clients see",
+    next: "Next",
+    nextReadyTime: "Next: ready time",
+    nextLocal: "Sunod",
+    youCallIt: "you call it:",
+    tapToName: "Tap to name",
+  },
 } as const;
 
 const text = (value: unknown): string | null =>
@@ -79,6 +196,15 @@ const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
 const status = (value: unknown): AddProductsStatus => (value === "open" ? "open" : "soon");
+
+const positiveInt = (value: unknown): number | null =>
+  typeof value === "number" && Number.isSafeInteger(value) && value > 0 ? value : null;
+
+const unitCode = (value: unknown): AddProductsUnitCode | null =>
+  typeof value === "string" && UNIT_CODES.has(value) ? (value as AddProductsUnitCode) : null;
+
+const readyCode = (value: unknown): ReadyTimeCode | null =>
+  typeof value === "string" && READY_CODES.has(value) ? (value as ReadyTimeCode) : null;
 
 /** On only when GRIDGO says exactly `true`; absent, malformed or unread is off. */
 export function addProductsSwitchedOn(settings: unknown): boolean {
@@ -105,6 +231,145 @@ function normalizeCategory(value: unknown): AddProductsCategory | null {
   };
 }
 
+function normalizeTabs(value: unknown): AddProductsTab[] | null {
+  if (!Array.isArray(value)) return null;
+  const out: AddProductsTab[] = [];
+  for (const item of value) {
+    const row = record(item);
+    const key = text(row?.key);
+    const label = text(row?.label);
+    if (!row || !key || !label) continue;
+    out.push({ key, label, hint: text(row.hint), status: status(row.status) });
+  }
+  return out.length ? out : null;
+}
+
+function normalizeTable(value: unknown): AddProductsTable | null {
+  const t = record(value);
+  if (!t) return null;
+  const title = text(t.title);
+  const subtitle = text(t.subtitle);
+  const rowHeader = text(t.rowHeader);
+  if (!title || !subtitle || !rowHeader || !Array.isArray(t.rows) || !Array.isArray(t.columns)) return null;
+
+  const rows: AddProductsTableRow[] = [];
+  for (const entry of t.rows) {
+    const r = record(entry);
+    const key = text(r?.key);
+    const label = text(r?.label);
+    if (!r || !key || !label) continue;
+    rows.push({ key, label, hint: text(r.hint), renamable: r.renamable === true });
+  }
+
+  const columns: AddProductsTableColumn[] = [];
+  for (const entry of t.columns) {
+    const c = record(entry);
+    const key = text(c?.key);
+    const label = text(c?.label);
+    if (!c || !key || !label) continue;
+    columns.push({ key, label, hint: text(c.hint) });
+  }
+
+  if (!rows.length || !columns.length) return null;
+
+  let extraAxis: AddProductsExtraAxis | null = null;
+  const ea = record(t.extraAxis);
+  if (ea) {
+    const eaKey = text(ea.key);
+    const eaLabel = text(ea.label);
+    if (eaKey && eaLabel && Array.isArray(ea.values)) {
+      const values = ea.values
+        .map((v) => {
+          const item = record(v);
+          const k = text(item?.key);
+          const l = text(item?.label);
+          return k && l ? { key: k, label: l, hint: text(item?.hint) } : null;
+        })
+        .filter((v): v is { key: string; label: string; hint: string | null } => v !== null);
+      if (values.length >= 2) extraAxis = { key: eaKey, label: eaLabel, values };
+    }
+  }
+
+  const notes = Array.isArray(t.notes)
+    ? t.notes.map(text).filter((n): n is string => n !== null)
+    : [];
+
+  const pn = record(t.priceNote);
+  const pnBody = text(pn?.body);
+  const priceNote: AddProductsPriceNote | null = pnBody
+    ? { title: text(pn?.title), body: pnBody }
+    : null;
+
+  return { title, subtitle, rowHeader, rows, columns, extraAxis, notes, priceNote };
+}
+
+function normalizeUnits(value: unknown): AddProductsUnits | null {
+  const u = record(value);
+  if (!u) return null;
+  const fixed = unitCode(u.fixed);
+  const defaultUnit = unitCode(u.default) ?? fixed;
+  if (!defaultUnit) return null;
+  const choices: AddProductsUnitChoice[] = Array.isArray(u.choices)
+    ? u.choices
+        .map((entry) => {
+          const c = record(entry);
+          const code = unitCode(c?.code);
+          if (!c || !code) return null;
+          return {
+            code,
+            packQty: positiveInt(c.packQty),
+            editable: c.editable === true,
+          };
+        })
+        .filter((c): c is AddProductsUnitChoice => c !== null)
+    : [];
+  return {
+    fixed,
+    choices: fixed ? [] : choices,
+    default: defaultUnit,
+    allowOther: fixed ? false : u.allowOther === true,
+  };
+}
+
+function normalizeMinimumOrder(value: unknown): AddProductsMinimumOrder | null {
+  const m = record(value);
+  const def = positiveInt(m?.default);
+  const word = text(m?.word);
+  if (!m || def === null || !word) return null;
+  return { default: def, word, hint: text(m.hint) };
+}
+
+function normalizeReadyChips(value: unknown): AddProductsReadyChips | null {
+  const r = record(value);
+  if (!r || !Array.isArray(r.choices)) return null;
+  const choices = r.choices.map(readyCode).filter((c): c is ReadyTimeCode => c !== null);
+  const def = readyCode(r.default) ?? choices[0] ?? null;
+  if (!choices.length || !def) return null;
+  return { choices, default: def };
+}
+
+function normalizeExpressReady(value: unknown): AddProductsExpressReadyMinutes | null {
+  const e = record(value);
+  if (!e || !Array.isArray(e.choices)) return null;
+  const choices = e.choices.map(positiveInt).filter((m): m is number => m !== null);
+  if (!choices.length) return null;
+  const sameDay = e.sameDay === true;
+  const def = e.default === "same_day" && sameDay ? "same_day" : positiveInt(e.default) ?? choices[0];
+  return { choices, sameDay, default: def };
+}
+
+function normalizeReadyTimes(value: unknown): AddProductsReadyTime[] {
+  if (!Array.isArray(value)) return [];
+  const out: AddProductsReadyTime[] = [];
+  for (const item of value) {
+    const r = record(item);
+    const code = text(r?.code);
+    const label = text(r?.label);
+    if (code && label) out.push({ code, label });
+  }
+  return out;
+}
+
 function normalizeService(value: unknown): AddProductsService | null {
   const row = record(value);
   const id = text(row?.id);
@@ -121,7 +386,13 @@ function normalizeService(value: unknown): AddProductsService | null {
     symbol: text(row.symbol),
     status: status(row.status),
     express: text(row.express),
-    tabs: Array.isArray(row.tabs) ? row.tabs : null,
+    tabs: normalizeTabs(row.tabs),
+    table: normalizeTable(row.table),
+    units: normalizeUnits(row.units),
+    minimumOrder: normalizeMinimumOrder(row.minimumOrder),
+    readyChips: normalizeReadyChips(row.readyChips),
+    expressReadyMinutes: normalizeExpressReady(row.expressReadyMinutes),
+    goLive: row.goLive === "auto" ? "auto" : "review",
     addedItemIds: Array.isArray(row.addedItemIds)
       ? row.addedItemIds.filter((itemId): itemId is string => typeof itemId === "string" && itemId !== "")
       : [],
@@ -140,7 +411,7 @@ export function normalizeAddProducts(body: unknown): AddProductsCatalogue {
     services: list(root?.services)
       .map(normalizeService)
       .filter((row): row is AddProductsService => row !== null),
-    readyTimes: list(root?.readyTimes),
+    readyTimes: normalizeReadyTimes(root?.readyTimes),
   };
 }
 
@@ -166,7 +437,7 @@ export function selectedLine(services: AddProductsService[], picked: string[]): 
 
 /**
  * The ticked, still-tickable services for one category in GRIDGO's order.
- * Shared with the price step (next PR) so every step reads the exact same selection.
+ * Shared across Services, Prices and Files so every step reads the same order.
  */
 export function selectedServicesFor(
   catalogue: AddProductsCatalogue | null,
@@ -177,4 +448,31 @@ export function selectedServicesFor(
   return servicesIn(catalogue, categoryCode).filter(
     (service) => picked.includes(service.id) && canTick(service),
   );
+}
+
+/**
+ * Resolve the ordered services for the Prices / Files sequence:
+ * - explicit `services` list (e.g. Documents + Plans across categories), else
+ * - ticked services in `categoryCode`, else
+ * - all ticked services in the visit, always in GRIDGO's `sortOrder`.
+ */
+export function resolvePriceSequence(
+  catalogue: AddProductsCatalogue | null,
+  params: { category?: string; services?: string },
+  allPicked: Record<string, string[]>,
+): AddProductsService[] {
+  if (!catalogue) return [];
+  if (params.services) {
+    const ids = params.services
+      .split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
+    if (!ids.length) return [];
+    return catalogue.services.filter((service) => ids.includes(service.id) && canTick(service));
+  }
+  if (params.category) {
+    return selectedServicesFor(catalogue, params.category, allPicked[params.category] ?? []);
+  }
+  const allIds = new Set(Object.values(allPicked).flat());
+  return catalogue.services.filter((service) => allIds.has(service.id) && canTick(service));
 }

@@ -1,7 +1,23 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { create } from "zustand";
 
-import type { AddProductsCatalogue } from "@/lib/addProducts";
+import type {
+  AddProductsCatalogue,
+  AddProductsService,
+  AddProductsUnitCode,
+  ReadyTimeCode,
+} from "@/lib/addProducts";
+import {
+  alignMinimumToStep,
+  defaultServiceDraft,
+  derivePricedOptions,
+  packStepForUnit,
+  parseWholePesoInput,
+  stepMinimum,
+  unitChangedMessage,
+  type ServicePriceDraft,
+  type ServiceUnitSelection,
+} from "@/lib/addProductsPricing";
 import { checkAddProductsSwitch, loadAddProducts } from "@/lib/addProductsApi";
 import { liveGeneration, subscribeLiveGeneration } from "@/lib/live";
 
@@ -12,12 +28,10 @@ export type AddProductsLoadOutcome = "ready" | "not_open_yet" | "failed" | "stal
  * Visit- and acting-context-scoped state for the new Add products flow
  * (gridgo-supplier#347).
  *
- * One rule owns every catalogue load: each request is bound to both the shop's
- * acting context (`liveGeneration()`) and a monotonic request sequence
- * (`requestSeq`), and a reply is applied only if both still match and the flow
- * is still mounted. Concurrent mounted steps (e.g. Category behind Services
- * when the acting context changes) share the single in-flight reload for that
- * acting generation, so an older reply can never overwrite a newer one.
+ * Holds both Step 2 ticks (`picked`) and Step 3 price-table drafts (`drafts`)
+ * for the duration of the active visit so paging between services, opening a
+ * sheet, or going back to Services never loses entered prices. Leaving the
+ * flow or switching acting context clears everything together.
  */
 type AddProductsState = {
   /** Number of mounted screens in the current Add products visit. */
@@ -31,10 +45,20 @@ type AddProductsState = {
   catalogue: AddProductsCatalogue | null;
   /** Ticked service IDs (`service.id`) per category code, in tick order. */
   picked: Record<string, string[]>;
+  /** Price-step drafts keyed by `service.id`, ready for Files/Review & save. */
+  drafts: Record<string, ServicePriceDraft>;
   enterFlow: () => void;
   leaveFlow: () => void;
   loadForVisit: (expectedGeneration: number, options?: { force?: boolean }) => Promise<AddProductsLoadOutcome>;
   toggle: (categoryCode: string, serviceId: string) => void;
+  setCellPrice: (service: AddProductsService, optionKey: string, rawInput: string) => void;
+  selectPresetUnit: (service: AddProductsService, code: AddProductsUnitCode) => void;
+  setPackSize: (service: AddProductsService, code: "pack" | "box", packQty: number) => void;
+  setCustomUnit: (service: AddProductsService, customName: string, packQty: number | null) => void;
+  stepMinimumOrder: (service: AddProductsService, deltaSteps: number) => void;
+  setReadyTime: (service: AddProductsService, readyTime: ReadyTimeCode) => void;
+  setRowName: (service: AddProductsService, rowKey: string, customName: string | null) => void;
+  setActiveExtraKey: (service: AddProductsService, extraKey: string) => void;
   reset: () => void;
 };
 
@@ -54,6 +78,44 @@ function clearDraftFields(requestSeq: number) {
     loadError: null,
     catalogue: null,
     picked: {},
+    drafts: {},
+  };
+}
+
+function sameUnit(a: ServiceUnitSelection, b: ServiceUnitSelection): boolean {
+  return a.code === b.code && a.packQty === b.packQty && a.customName === b.customName;
+}
+
+function updateDraft(
+  state: AddProductsState,
+  service: AddProductsService,
+  updater: (current: ServicePriceDraft) => ServicePriceDraft,
+): Partial<AddProductsState> {
+  if (state.activeScreens === 0 || state.generation !== liveGeneration()) return state;
+  const base = state.drafts[service.id] ?? defaultServiceDraft(service);
+  const next = updater(base);
+  return { drafts: { ...state.drafts, [service.id]: next } };
+}
+
+function applyUnitChange(
+  service: AddProductsService,
+  current: ServicePriceDraft,
+  nextUnit: ServiceUnitSelection,
+  packSizes: ServicePriceDraft["packSizes"],
+): ServicePriceDraft {
+  const changed = !sameUnit(current.unit, nextUnit);
+  const step = packStepForUnit(nextUnit);
+  const minimumOrderPieces =
+    service.minimumOrder && current.minimumOrderPieces !== null
+      ? alignMinimumToStep(current.minimumOrderPieces, step)
+      : current.minimumOrderPieces;
+  const hasPrices = current.prices.length > 0;
+  return {
+    ...current,
+    unit: nextUnit,
+    packSizes,
+    minimumOrderPieces,
+    unitChangedNotice: changed && hasPrices ? unitChangedMessage(nextUnit) : current.unitChangedNotice,
   };
 }
 
@@ -65,6 +127,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
   loadError: null,
   catalogue: null,
   picked: {},
+  drafts: {},
   enterFlow: () =>
     set((state) => {
       const stale = state.activeScreens === 0 || state.generation !== liveGeneration();
@@ -152,18 +215,96 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
         : [...current, serviceId];
       return { picked: { ...state.picked, [categoryCode]: next } };
     }),
+  setCellPrice: (service, optionKey, rawInput) =>
+    set((state) =>
+      updateDraft(state, service, (current) => {
+        const prev = current.cellInputs[optionKey] ?? "";
+        const sanitized = parseWholePesoInput(rawInput, prev);
+        if (sanitized === prev) return current;
+        const cellInputs = { ...current.cellInputs };
+        if (sanitized === "") delete cellInputs[optionKey];
+        else cellInputs[optionKey] = sanitized;
+        const prices = derivePricedOptions(service, cellInputs);
+        return {
+          ...current,
+          cellInputs,
+          prices,
+          unitChangedNotice: prices.length === 0 ? null : current.unitChangedNotice,
+        };
+      }),
+    ),
+  selectPresetUnit: (service, code) =>
+    set((state) =>
+      updateDraft(state, service, (current) => {
+        const choice = service.units?.choices.find((c) => c.code === code);
+        if (!choice) return current;
+        const packQty =
+          code === "pack" || code === "box"
+            ? (current.packSizes[code] ?? choice.packQty)
+            : choice.packQty;
+        const nextUnit: ServiceUnitSelection = { code, packQty, customName: null };
+        return applyUnitChange(service, current, nextUnit, current.packSizes);
+      }),
+    ),
+  setPackSize: (service, code, packQty) =>
+    set((state) =>
+      updateDraft(state, service, (current) => {
+        const packSizes = { ...current.packSizes, [code]: packQty };
+        const nextUnit: ServiceUnitSelection = { code, packQty, customName: null };
+        return applyUnitChange(service, current, nextUnit, packSizes);
+      }),
+    ),
+  setCustomUnit: (service, customName, packQty) =>
+    set((state) =>
+      updateDraft(state, service, (current) => {
+        const nextUnit: ServiceUnitSelection = {
+          code: "custom",
+          customName: customName.trim(),
+          packQty,
+        };
+        return applyUnitChange(service, current, nextUnit, current.packSizes);
+      }),
+    ),
+  stepMinimumOrder: (service, deltaSteps) =>
+    set((state) =>
+      updateDraft(state, service, (current) => {
+        if (!service.minimumOrder || current.minimumOrderPieces === null) return current;
+        const step = packStepForUnit(current.unit);
+        const next = stepMinimum(current.minimumOrderPieces, deltaSteps, step);
+        if (next === current.minimumOrderPieces) return current;
+        return { ...current, minimumOrderPieces: next };
+      }),
+    ),
+  setReadyTime: (service, readyTime) =>
+    set((state) =>
+      updateDraft(state, service, (current) => ({ ...current, readyTime })),
+    ),
+  setRowName: (service, rowKey, customName) =>
+    set((state) =>
+      updateDraft(state, service, (current) => {
+        const rowNames = { ...current.rowNames };
+        if (customName && customName.trim()) rowNames[rowKey] = customName.trim();
+        else delete rowNames[rowKey];
+        return { ...current, rowNames };
+      }),
+    ),
+  setActiveExtraKey: (service, extraKey) =>
+    set((state) =>
+      updateDraft(state, service, (current) => ({ ...current, activeExtraKey: extraKey })),
+    ),
   reset: () => {
     inFlight = null;
     set((state) => clearDraftFields(state.requestSeq));
   },
 }));
 
-// Drop any cached catalogue, ticks and in-flight load the moment the acting context changes.
+// Drop any cached catalogue, ticks, drafts and in-flight load the moment the acting context changes.
 subscribeLiveGeneration(() => {
   useAddProducts.getState().reset();
 });
 
 const NONE: string[] = [];
+const EMPTY_PICKED: Record<string, string[]> = {};
 
 /** The ticks for one category, stable when there are none. */
 export function usePicked(categoryCode: string): string[] {
@@ -171,6 +312,24 @@ export function usePicked(categoryCode: string): string[] {
   return useAddProducts((state) =>
     state.activeScreens > 0 && state.generation === liveGen ? (state.picked[categoryCode] ?? NONE) : NONE,
   );
+}
+
+/** All ticks in the current visit, stable when empty. */
+export function useAllPicked(): Record<string, string[]> {
+  const liveGen = useSyncExternalStore(subscribeLiveGeneration, liveGeneration, liveGeneration);
+  return useAddProducts((state) =>
+    state.activeScreens > 0 && state.generation === liveGen ? state.picked : EMPTY_PICKED,
+  );
+}
+
+/** Active price draft for one service, falling back to its clean server-derived defaults. */
+export function useServiceDraft(service: AddProductsService | null): ServicePriceDraft | null {
+  const liveGen = useSyncExternalStore(subscribeLiveGeneration, liveGeneration, liveGeneration);
+  const stored = useAddProducts((state) =>
+    service && state.activeScreens > 0 && state.generation === liveGen ? state.drafts[service.id] : undefined,
+  );
+  if (!service) return null;
+  return stored ?? defaultServiceDraft(service);
 }
 
 /**
