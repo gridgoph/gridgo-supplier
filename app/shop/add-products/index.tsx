@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -10,8 +10,9 @@ import { ErrorNotice } from "@/components/ErrorNotice";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import { ADD_PRODUCTS_COPY as COPY } from "@/lib/addProducts";
-import { loadAddProducts } from "@/lib/addProductsApi";
-import { useAddProducts } from "@/store/addProducts";
+import { checkAddProductsSwitch, loadAddProducts } from "@/lib/addProductsApi";
+import { liveGeneration } from "@/lib/live";
+import { useAddProducts, useAddProductsVisit } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
 
@@ -20,38 +21,27 @@ type Phase = { kind: "loading" } | { kind: "ready" } | { kind: "failed"; message
 /**
  * Add products, step 1: Category (gridgo-supplier#347).
  *
- * Opened only while GRIDGO's `addProducts.enabled` reads true. If the switch
- * reads anything else, or this GRIDGO has no `/me/add-products`, the shop is
- * handed to today's add flow instead, so nobody lands on a dead end. This
- * screen is the bottom of the flow's stack: leaving it ends the visit and
- * clears the ticks.
+ * Re-proves GRIDGO's `addProducts.enabled` switch on every visit. If the switch
+ * is off, absent, fails to read, or this GRIDGO has no `/me/add-products`, the
+ * shop is handed to today's add flow instead.
  */
 export default function AddProductsCategoryScreen() {
   const insets = useSafeAreaInsets();
-  const catalogue = useAddProducts((state) => state.catalogue);
+  const { liveGen, catalogue } = useAddProductsVisit();
   const [phase, setPhase] = useState<Phase>({ kind: "loading" });
   const [attempt, setAttempt] = useState(0);
-  // If the shop entered from an entry point that already confirmed the switch
-  // was on, a transient drop offline shows Retry rather than kicking them to
-  // the old flow; a cold/direct open where the read fails keeps the old flow.
-  const enteredWithSwitchOn = useRef(useAddProducts.getState().switchOn);
 
   useEffect(() => {
     let active = true;
     void (async () => {
-      const check = await useAddProducts.getState().refreshSwitch();
-      if (!active) return;
-      if (check.status === "off" || (check.status === "failed" && !enteredWithSwitchOn.current)) {
+      const on = await checkAddProductsSwitch();
+      if (!active || liveGeneration() !== liveGen) return;
+      if (!on) {
         router.replace(OLD_FLOW);
         return;
       }
-      if (check.status === "failed") {
-        setPhase({ kind: "failed", message: check.message });
-        return;
-      }
-      enteredWithSwitchOn.current = true;
       const result = await loadAddProducts();
-      if (!active) return;
+      if (!active || liveGeneration() !== liveGen) return;
       if (result.status === "not_open_yet") {
         router.replace(OLD_FLOW);
         return;
@@ -60,15 +50,13 @@ export default function AddProductsCategoryScreen() {
         setPhase({ kind: "failed", message: result.message });
         return;
       }
-      useAddProducts.getState().setCatalogue(result.value);
+      useAddProducts.getState().setCatalogue(result.value, liveGen);
       setPhase({ kind: "ready" });
     })();
     return () => {
       active = false;
     };
-  }, [attempt]);
-
-  useEffect(() => () => useAddProducts.getState().reset(), []);
+  }, [attempt, liveGen]);
 
   function retry() {
     setPhase({ kind: "loading" });
@@ -97,7 +85,7 @@ export default function AddProductsCategoryScreen() {
 
           {phase.kind === "failed" ? <ErrorNotice message={phase.message} onRetry={retry} /> : null}
 
-          {phase.kind === "ready" && categories.length === 0 ? (
+          {phase.kind === "ready" && catalogue && categories.length === 0 ? (
             <EmptyState
               title="Nothing to add here yet"
               body="GRIDGO has not opened any products in this list yet. You can still add a product the usual way."

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -11,55 +11,53 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import { ADD_PRODUCTS_COPY as COPY, canTick, selectedLine, servicesIn } from "@/lib/addProducts";
-import { loadAddProducts } from "@/lib/addProductsApi";
-import { useAddProducts, usePicked } from "@/store/addProducts";
+import { checkAddProductsSwitch, loadAddProducts } from "@/lib/addProductsApi";
+import { liveGeneration } from "@/lib/live";
+import { useAddProducts, useAddProductsVisit, usePicked } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
 
 /**
  * Add products, step 2: the services of one category (gridgo-supplier#347).
  *
- * Ticks live in `store/addProducts.ts`, not here, so going back to Category
- * and in again, or on to Prices and back, finds them as the shop left them.
+ * Ticks live in `store/addProducts.ts` for the duration of the active visit and
+ * acting context, so going back to Category and in again, or on to Prices and
+ * back, finds them as the shop left them; leaving the flow or changing account
+ * clears them and re-proves the switch on the next visit.
  */
 export default function AddProductsServicesScreen() {
   const insets = useSafeAreaInsets();
   const { category: param } = useLocalSearchParams<{ category?: string }>();
   const code = typeof param === "string" ? param : "";
-  const catalogue = useAddProducts((state) => state.catalogue);
+  const { liveGen, catalogue } = useAddProductsVisit();
   const toggle = useAddProducts((state) => state.toggle);
   const picked = usePicked(code);
   const [failure, setFailure] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const enteredWithSwitchOn = useRef(useAddProducts.getState().switchOn);
 
-  // Opened without the Category step behind it (a deep link or reload): check
-  // the switch and read the list here.
+  // Opened directly (deep link / reload) or after an acting-context change:
+  // re-prove the switch and read the catalogue fresh.
   useEffect(() => {
-    if (useAddProducts.getState().catalogue) return;
+    const current = useAddProducts.getState();
+    if (current.catalogue && current.generation === liveGen) return;
     let active = true;
     void (async () => {
-      const check = await useAddProducts.getState().refreshSwitch();
-      if (!active) return;
-      if (check.status === "off" || (check.status === "failed" && !enteredWithSwitchOn.current)) {
+      const on = await checkAddProductsSwitch();
+      if (!active || liveGeneration() !== liveGen) return;
+      if (!on) {
         router.replace(OLD_FLOW);
         return;
       }
-      if (check.status === "failed") {
-        setFailure(check.message);
-        return;
-      }
-      enteredWithSwitchOn.current = true;
       const result = await loadAddProducts();
-      if (!active) return;
-      if (result.status === "ok") useAddProducts.getState().setCatalogue(result.value);
+      if (!active || liveGeneration() !== liveGen) return;
+      if (result.status === "ok") useAddProducts.getState().setCatalogue(result.value, liveGen);
       else if (result.status === "not_open_yet") router.replace(OLD_FLOW);
       else setFailure(result.message);
     })();
     return () => {
       active = false;
     };
-  }, [attempt]);
+  }, [attempt, liveGen]);
 
   function retry() {
     setFailure(null);
@@ -69,7 +67,7 @@ export default function AddProductsServicesScreen() {
   const category = catalogue?.categories.find((row) => row.code === code) ?? null;
   const services = catalogue ? servicesIn(catalogue, code) : [];
   // A tick on a service that has since closed or been added does not count.
-  const live = picked.filter((id) => services.some((service) => service.templateId === id && canTick(service)));
+  const live = picked.filter((id) => services.some((service) => service.id === id && canTick(service)));
 
   return (
     <View className="gg-screen">
@@ -107,10 +105,10 @@ export default function AddProductsServicesScreen() {
             <View className="gap-2.5">
               {services.map((service) => (
                 <ServiceRow
-                  key={service.templateId}
+                  key={service.id}
                   service={service}
-                  ticked={live.includes(service.templateId)}
-                  onToggle={canTick(service) ? () => toggle(code, service.templateId) : undefined}
+                  ticked={live.includes(service.id)}
+                  onToggle={canTick(service) ? () => toggle(code, service.id) : undefined}
                 />
               ))}
             </View>

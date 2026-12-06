@@ -22,7 +22,7 @@ export function ServiceRow({ service, ticked, onToggle }: Props) {
   const colors = useThemeColors();
   const soon = service.status === "soon";
   const added = !soon && service.addedItemIds.length > 0;
-  const testID = `add-products-service-${service.templateId}`;
+  const testID = `add-products-service-${service.id}`;
 
   const body = (
     <>

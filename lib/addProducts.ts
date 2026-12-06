@@ -22,8 +22,9 @@ export type AddProductsCategory = {
 };
 
 export type AddProductsService = {
-  templateId: string;
-  templateVersion: number | null;
+  /** Service ID from `add_products_services` (e.g. `ap_flyers`). */
+  id: string;
+  version: number | null;
   categoryCode: string;
   subcategoryCode: string | null;
   name: string;
@@ -36,7 +37,7 @@ export type AddProductsService = {
   tabs: unknown[] | null;
   /** The shop's own listings already made from this service. */
   addedItemIds: string[];
-  /** The rest of the service (table, units, minimum, ready chips), read by the price step. */
+  /** The rest of the service (table, units, minimum, ready chips, options), read by the price step. */
   raw: Record<string, unknown>;
 };
 
@@ -106,13 +107,13 @@ function normalizeCategory(value: unknown): AddProductsCategory | null {
 
 function normalizeService(value: unknown): AddProductsService | null {
   const row = record(value);
-  const templateId = text(row?.templateId);
+  const id = text(row?.id);
   const categoryCode = text(row?.categoryCode);
   const name = text(row?.name);
-  if (!row || !templateId || !categoryCode || !name) return null;
+  if (!row || !id || !categoryCode || !name) return null;
   return {
-    templateId,
-    templateVersion: typeof row.templateVersion === "number" ? row.templateVersion : null,
+    id,
+    version: typeof row.version === "number" ? row.version : null,
     categoryCode,
     subcategoryCode: text(row.subcategoryCode),
     name,
@@ -122,7 +123,7 @@ function normalizeService(value: unknown): AddProductsService | null {
     express: text(row.express),
     tabs: Array.isArray(row.tabs) ? row.tabs : null,
     addedItemIds: Array.isArray(row.addedItemIds)
-      ? row.addedItemIds.filter((id): id is string => typeof id === "string" && id !== "")
+      ? row.addedItemIds.filter((itemId): itemId is string => typeof itemId === "string" && itemId !== "")
       : [],
     raw: row,
   };
@@ -159,7 +160,7 @@ export function openCountLabel(count: number): string {
 
 /** The "Selected" line: ticked names in GRIDGO's order. */
 export function selectedLine(services: AddProductsService[], picked: string[]): string {
-  const names = services.filter((service) => picked.includes(service.templateId)).map((service) => service.name);
+  const names = services.filter((service) => picked.includes(service.id)).map((service) => service.name);
   return names.length ? names.join(", ") : ADD_PRODUCTS_COPY.services.none;
 }
 
@@ -174,6 +175,6 @@ export function selectedServicesFor(
 ): AddProductsService[] {
   if (!catalogue || picked.length === 0) return [];
   return servicesIn(catalogue, categoryCode).filter(
-    (service) => picked.includes(service.templateId) && canTick(service),
+    (service) => picked.includes(service.id) && canTick(service),
   );
 }

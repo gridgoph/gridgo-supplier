@@ -1,24 +1,30 @@
-import { useCallback } from "react";
+import { useCallback, useState } from "react";
 import { useFocusEffect, type Href } from "expo-router";
 
-import { useAddProducts } from "@/store/addProducts";
+import { checkAddProductsSwitch } from "@/lib/addProductsApi";
 
 const OLD_FLOW = "/shop/add" as Href;
 const NEW_FLOW = "/shop/add-products" as Href;
 
 /**
  * Where an "Add a product" control opens: the new Add products flow only when
- * GRIDGO's switch reads exactly on, today's `app/shop/add.tsx` otherwise. Reads
- * the switch on every focus, so turning it off takes the new flow away at the
- * next visit. Until the read answers, the control opens today's flow.
+ * this focus's own `GET /settings` check reads `addProducts.enabled === true`,
+ * today's `app/shop/add.tsx` otherwise. Leaving focus clears the local flag so
+ * a pending or failed check on the next visit always defaults to today's flow.
  */
 export function useAddProductsHref(): Href {
-  const on = useAddProducts((state) => state.switchOn);
-  const refresh = useAddProducts((state) => state.refreshSwitch);
+  const [enabled, setEnabled] = useState(false);
   useFocusEffect(
     useCallback(() => {
-      void refresh();
-    }, [refresh]),
+      let active = true;
+      void checkAddProductsSwitch().then((on) => {
+        if (active) setEnabled(on);
+      });
+      return () => {
+        active = false;
+        setEnabled(false);
+      };
+    }, []),
   );
-  return on ? NEW_FLOW : OLD_FLOW;
+  return enabled ? NEW_FLOW : OLD_FLOW;
 }

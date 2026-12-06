@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { router, useLocalSearchParams } from "expo-router";
 import { Text, View } from "react-native";
 
@@ -10,14 +10,29 @@ import { ProductRail } from "@/components/myshop/ProductRail";
 import { useAddProductsHref } from "@/hooks/useAddProductsHref";
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 import * as api from "@/lib/api";
+import { setLiveOwner } from "@/lib/live";
 import { useAddProducts } from "@/store/addProducts";
+
+let mockFocusCallbacks: (() => (() => void) | void)[] = [];
+let mockFocusCleanups: (() => void)[] = [];
 
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), back: jest.fn() },
   useLocalSearchParams: jest.fn(() => ({})),
-  useFocusEffect: (callback: () => void) => {
+  useFocusEffect: (callback: () => (() => void) | void) => {
     const { useEffect } = jest.requireActual<typeof import("react")>("react");
-    useEffect(callback, [callback]);
+    useEffect(() => {
+      mockFocusCallbacks.push(callback);
+      const cleanup = callback();
+      if (typeof cleanup === "function") mockFocusCleanups.push(cleanup);
+      return () => {
+        mockFocusCallbacks = mockFocusCallbacks.filter((fn) => fn !== callback);
+        if (typeof cleanup === "function") {
+          mockFocusCleanups = mockFocusCleanups.filter((fn) => fn !== cleanup);
+          cleanup();
+        }
+      };
+    }, [callback]);
   },
 }));
 
@@ -36,15 +51,28 @@ function HrefProbe() {
   );
 }
 
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (error: unknown) => void;
+  const promise = new Promise<T>((res, rej) => {
+    resolve = res;
+    reject = rej;
+  });
+  return { promise, resolve, reject };
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
+  mockFocusCallbacks = [];
+  mockFocusCleanups = [];
   (useLocalSearchParams as jest.Mock).mockReturnValue({});
-  useAddProducts.setState({ switchOn: false, catalogue: null, picked: {} });
+  setLiveOwner("shop_1|open|||");
+  useAddProducts.setState({ activeScreens: 0, generation: null, catalogue: null, picked: {} });
   (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: false } });
   (api.getAddProducts as jest.Mock).mockResolvedValue(SAMPLE_ADD_PRODUCTS_PAYLOAD);
 });
 
-describe("Add products switch gating", () => {
+describe("Add products switch gating (B2)", () => {
   it.each([
     ["enabled is false", async () => ({ addProducts: { enabled: false, autoApprove: false } })],
     ["addProducts key is absent", async () => ({})],
@@ -92,6 +120,32 @@ describe("Add products switch gating", () => {
     await view.unmount();
   });
 
+  it("falls back to today's flow while a refocus settings check is pending and when it fails after a prior on state", async () => {
+    const view = await render(<HrefProbe />);
+    await waitFor(() => expect(screen.getByTestId("add-href").props.children).toBe("/shop/add-products"));
+
+    // Blur and refocus Home with a pending settings request: must NOT return stale /shop/add-products.
+    const nextCheck = deferred<api.Settings>();
+    (api.getSettings as jest.Mock).mockReturnValueOnce(nextCheck.promise);
+    await act(async () => {
+      for (const cleanup of mockFocusCleanups.splice(0)) cleanup();
+      for (const cb of [...mockFocusCallbacks]) {
+        const nextCleanup = cb();
+        if (typeof nextCleanup === "function") mockFocusCleanups.push(nextCleanup);
+      }
+    });
+    expect(screen.getByTestId("add-href").props.children).toBe("/shop/add");
+
+    // When that refocus check fails, it must stay on /shop/add.
+    await act(async () => {
+      nextCheck.reject(new TypeError("Network request failed"));
+      await Promise.resolve();
+    });
+    expect(screen.getByTestId("add-href").props.children).toBe("/shop/add");
+
+    await view.unmount();
+  });
+
   it("replaces Category with the old flow when the switch is off without calling /me/add-products", async () => {
     (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
     const view = await render(<AddProductsCategoryScreen />);
@@ -102,14 +156,19 @@ describe("Add products switch gating", () => {
     await view.unmount();
   });
 
-  it("replaces Category with the old flow when the settings read fails on a cold visit", async () => {
+  it("replaces Category with the old flow whenever the settings read fails, even after a prior enabled visit", async () => {
+    const first = await render(<AddProductsCategoryScreen />);
+    expect(await screen.findByText("Documents & Publications")).toBeTruthy();
+    await first.unmount();
+    jest.clearAllMocks();
+
     (api.getSettings as jest.Mock).mockRejectedValue(new TypeError("Network request failed"));
-    const view = await render(<AddProductsCategoryScreen />);
+    const second = await render(<AddProductsCategoryScreen />);
 
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
     expect(api.getAddProducts).not.toHaveBeenCalled();
 
-    await view.unmount();
+    await second.unmount();
   });
 
   it.each([404, 405])("replaces Category with the old flow when /me/add-products returns %i", async (status) => {
@@ -138,13 +197,11 @@ describe("Step 1: Category", () => {
     expect(screen.getByText("Recognition, Awards & Signage")).toBeTruthy();
     expect(screen.getByText("SOON")).toBeTruthy();
 
-    // SOON card is disabled and not tappable.
     const soonCard = screen.getByTestId("add-products-category-recognition_awards_signage");
     expect(soonCard.props.accessibilityState).toEqual({ disabled: true });
     await fireEvent.press(soonCard);
     expect(router.push).not.toHaveBeenCalled();
 
-    // Open card pushes its Services screen.
     await fireEvent.press(screen.getByTestId("add-products-category-marketing_collateral"));
     expect(router.push).toHaveBeenCalledWith({
       pathname: "/shop/add-products/[category]",
@@ -154,7 +211,7 @@ describe("Step 1: Category", () => {
     await view.unmount();
   });
 
-  it("renders custom server category names, subtitles and counts rather than hard-coded strings", async () => {
+  it("renders custom server category names, subtitles, counts and unknown prototype symbols safely (B4)", async () => {
     (api.getAddProducts as jest.Mock).mockResolvedValue({
       categories: [
         {
@@ -162,9 +219,18 @@ describe("Step 1: Category", () => {
           name: "Large Format",
           shortName: "Large Format",
           subtitle: "Tarps, standees, sintra",
-          symbol: "banner",
+          symbol: "constructor",
           status: "open",
           openCount: 3,
+        },
+        {
+          code: "future_cat",
+          name: "Future Print",
+          shortName: "Future Print",
+          subtitle: "Coming later",
+          symbol: "toString",
+          status: "soon",
+          openCount: 0,
         },
       ],
       services: [],
@@ -175,6 +241,7 @@ describe("Step 1: Category", () => {
     expect(await screen.findByText("Large Format")).toBeTruthy();
     expect(screen.getByText("Tarps, standees, sintra")).toBeTruthy();
     expect(screen.getByText("3 open")).toBeTruthy();
+    expect(screen.getByText("Future Print")).toBeTruthy();
     await view.unmount();
   });
 
@@ -190,32 +257,20 @@ describe("Step 1: Category", () => {
     await view.unmount();
   });
 
-  it("shows error notice and recovers on Try again", async () => {
+  it("shows error notice on 500 and offline catalogue failure after a successful settings check, and recovers on Try again", async () => {
     (api.getAddProducts as jest.Mock)
       .mockRejectedValueOnce(new api.ApiError(500, { error: "internal_server_error" }))
+      .mockRejectedValueOnce(new TypeError("Network request failed"))
       .mockResolvedValueOnce(SAMPLE_ADD_PRODUCTS_PAYLOAD);
 
     const view = await render(<AddProductsCategoryScreen />);
     expect(await screen.findByText("GRIDGO could not complete this. Wait a moment and try again.")).toBeTruthy();
 
     await fireEvent.press(screen.getByLabelText("Try again"));
-    expect(await screen.findByText("Marketing & Promotional")).toBeTruthy();
-
-    await view.unmount();
-  });
-
-  it("shows offline notice and retries when connection drops after the switch was already confirmed on", async () => {
-    useAddProducts.setState({ switchOn: true });
-    (api.getSettings as jest.Mock)
-      .mockRejectedValueOnce(new TypeError("Network request failed"))
-      .mockResolvedValueOnce({ addProducts: { enabled: true } });
-
-    const view = await render(<AddProductsCategoryScreen />);
     expect(await screen.findByText(/Cannot reach GRIDGO/)).toBeTruthy();
-    expect(router.replace).not.toHaveBeenCalled();
 
     await fireEvent.press(screen.getByLabelText("Try again"));
-    expect(await screen.findByText("Documents & Publications")).toBeTruthy();
+    expect(await screen.findByText("Marketing & Promotional")).toBeTruthy();
 
     await view.unmount();
   });
@@ -233,18 +288,15 @@ describe("Step 2: Services", () => {
     expect(screen.getByTestId("add-products-selected").props.children).toBe("None yet");
     expect(screen.queryByTestId("add-products-next")).toBeNull();
 
-    // SOON row cannot be ticked.
     const soonRow = screen.getByTestId("add-products-service-ap_posters_standees");
     expect(soonRow.props.accessibilityState).toEqual({ disabled: true });
     await fireEvent.press(soonRow);
     expect(screen.getByTestId("add-products-selected").props.children).toBe("None yet");
 
-    // Tick Brochures then Flyers: Selected lists them in server order.
     await fireEvent.press(screen.getByTestId("add-products-service-ap_brochures"));
     await fireEvent.press(screen.getByTestId("add-products-service-ap_flyers"));
     expect(screen.getByTestId("add-products-selected").props.children).toBe("Flyers, Brochures");
 
-    // Next button carries the Filipino sub-label.
     const next = screen.getByTestId("add-products-next");
     expect(screen.getByText("Next: Prices")).toBeTruthy();
     expect(screen.getByText("Sunod")).toBeTruthy();
@@ -254,7 +306,6 @@ describe("Step 2: Services", () => {
       params: { category: "marketing_collateral" },
     });
 
-    // Unticking both hides the yellow Next button again.
     await fireEvent.press(screen.getByTestId("add-products-service-ap_flyers"));
     await fireEvent.press(screen.getByTestId("add-products-service-ap_brochures"));
     expect(screen.getByTestId("add-products-selected").props.children).toBe("None yet");
@@ -276,12 +327,14 @@ describe("Step 2: Services", () => {
     await view.unmount();
   });
 
-  it("shows already-added services as Added and prevents re-ticking them", async () => {
+  it("shows already-added services as Added, prevents re-ticking, and renders unknown symbols safely (B1, B4)", async () => {
     (api.getAddProducts as jest.Mock).mockResolvedValue({
       ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
-      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
-        s.templateId === "ap_flyers" ? { ...s, addedItemIds: ["sci_existing_flyers"] } : s,
-      ),
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) => {
+        if (s.id === "ap_flyers") return { ...s, addedItemIds: ["sci_existing_flyers"], symbol: "constructor" };
+        if (s.id === "ap_brochures") return { ...s, symbol: "__proto__" };
+        return s;
+      }),
     });
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
 
@@ -290,6 +343,7 @@ describe("Step 2: Services", () => {
     const addedBadge = await screen.findByTestId("add-products-service-ap_flyers-added");
     expect(addedBadge).toBeTruthy();
     expect(screen.getByText("Added")).toBeTruthy();
+    expect(screen.getByText("Brochures")).toBeTruthy();
 
     const flyersRow = screen.getByTestId("add-products-service-ap_flyers");
     expect(flyersRow.props.accessibilityState).toEqual({ disabled: true });
@@ -299,18 +353,24 @@ describe("Step 2: Services", () => {
     await view.unmount();
   });
 
-  it("replaces Services with the old flow on deep link when the switch is off", async () => {
+  it("replaces Services with the old flow on deep link when the switch is off or settings fail", async () => {
     (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
 
-    const view = await render(<AddProductsServicesScreen />);
+    const offView = await render(<AddProductsServicesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
     expect(api.getAddProducts).not.toHaveBeenCalled();
+    await offView.unmount();
 
-    await view.unmount();
+    jest.clearAllMocks();
+    (api.getSettings as jest.Mock).mockRejectedValue(new TypeError("Network request failed"));
+    const failView = await render(<AddProductsServicesScreen />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
+    expect(api.getAddProducts).not.toHaveBeenCalled();
+    await failView.unmount();
   });
 
-  it("shows error notice and retries on Services when loading directly fails", async () => {
+  it("shows error notice and retries on Services when loading directly fails after settings succeed", async () => {
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
     (api.getAddProducts as jest.Mock)
       .mockRejectedValueOnce(new TypeError("Network request failed"))
@@ -326,9 +386,8 @@ describe("Step 2: Services", () => {
   });
 });
 
-describe("Back behaviour and Prices placeholder", () => {
+describe("Visit isolation, acting context changes and Prices placeholder (B3)", () => {
   it("keeps ticks when backing out to Category and returning, and from Prices placeholder back to Services", async () => {
-    // Mount Category as the base of the stack (stays mounted while pushing Services and Prices).
     const categoryView = await render(<AddProductsCategoryScreen />);
     expect(await screen.findByText("Marketing & Promotional")).toBeTruthy();
 
@@ -338,7 +397,6 @@ describe("Back behaviour and Prices placeholder", () => {
     await fireEvent.press(screen.getByTestId("add-products-service-ap_brochures"));
     expect(screen.getByTestId("add-products-selected").props.children).toBe("Flyers, Brochures");
 
-    // Step 3 placeholder reads the same store and backs out without losing ticks.
     const pricesView = await render(<AddProductsPricesPlaceholder />);
     expect(screen.getByText("Step 3 of 3 · Price")).toBeTruthy();
     expect(screen.getByTestId("add-products-prices-placeholder")).toBeTruthy();
@@ -347,7 +405,6 @@ describe("Back behaviour and Prices placeholder", () => {
     expect(router.back).toHaveBeenCalled();
     await pricesView.unmount();
 
-    // Back out of Services to Category (Services unmounts, Category stays mounted), then re-enter Services.
     await servicesFirstVisit.unmount();
     const servicesSecondVisit = await render(<AddProductsServicesScreen />);
     expect(screen.getByTestId("add-products-selected").props.children).toBe("Flyers, Brochures");
@@ -356,18 +413,92 @@ describe("Back behaviour and Prices placeholder", () => {
 
     await servicesSecondVisit.unmount();
 
-    // Leaving Category (end of the flow) clears ticks.
     await categoryView.unmount();
     expect(useAddProducts.getState().picked).toEqual({});
+    expect(useAddProducts.getState().catalogue).toBeNull();
   });
 
-  it("replaces Prices placeholder with the old flow if opened directly while switch is off", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+  it("clears draft after a direct Services visit so the next direct visit re-checks settings and never leaks ticks or Added state", async () => {
+    (api.getAddProducts as jest.Mock).mockResolvedValueOnce({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_brochures" ? { ...s, addedItemIds: ["shop_a_brochures"] } : s,
+      ),
+    });
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
 
-    const view = await render(<AddProductsPricesPlaceholder />);
+    // Direct visit 1 (no Category mounted): ticks Flyers and sees shop A's Added badge on Brochures.
+    const visit1 = await render(<AddProductsServicesScreen />);
+    expect(await screen.findByTestId("add-products-service-ap_brochures-added")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_flyers"));
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("Flyers");
+    await visit1.unmount();
+
+    // Direct visit 2 on another acting context with switch off: must NOT reuse cache/ticks and must redirect.
+    jest.clearAllMocks();
+    setLiveOwner("shop_2|open|||");
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    const visit2 = await render(<AddProductsServicesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
+    expect(api.getSettings).toHaveBeenCalledTimes(1);
+    expect(api.getAddProducts).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("add-products-service-ap_brochures-added")).toBeNull();
+    await visit2.unmount();
+  });
+
+  it("drops cached catalogue and ticks immediately when the acting context changes mid-visit", async () => {
+    (api.getAddProducts as jest.Mock)
+      .mockResolvedValueOnce({
+        ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+        services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+          s.id === "ap_brochures" ? { ...s, addedItemIds: ["shop_a_brochures"] } : s,
+        ),
+      })
+      .mockResolvedValueOnce(SAMPLE_ADD_PRODUCTS_PAYLOAD);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
+
+    const view = await render(<AddProductsServicesScreen />);
+    expect(await screen.findByTestId("add-products-service-ap_brochures-added")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_flyers"));
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("Flyers");
+
+    // Switching acting context clears Shop A's ticks and Added state and reloads for Shop B.
+    await act(async () => {
+      setLiveOwner("shop_2|open|||");
+    });
+
+    await waitFor(() => expect(screen.queryByTestId("add-products-service-ap_brochures-added")).toBeNull());
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("None yet");
 
     await view.unmount();
+  });
+
+  it("replaces a cold Prices deep link with /shop/add when settings are off, settings fail, or /me/add-products returns 404", async () => {
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
+
+    // Switch off
+    (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { enabled: false } });
+    const offView = await render(<AddProductsPricesPlaceholder />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
+    expect(screen.queryByTestId("add-products-prices-placeholder")).toBeNull();
+    await offView.unmount();
+
+    // Switch on, /me/add-products returns 404
+    jest.clearAllMocks();
+    (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { enabled: true } });
+    (api.getAddProducts as jest.Mock).mockRejectedValueOnce(new api.ApiError(404, { error: "not_found" }));
+    const missingView = await render(<AddProductsPricesPlaceholder />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
+    expect(screen.queryByTestId("add-products-prices-placeholder")).toBeNull();
+    await missingView.unmount();
+
+    // Switch on, /me/add-products succeeds, but no active visit / ticks -> redirects to Category start
+    jest.clearAllMocks();
+    (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { enabled: true } });
+    (api.getAddProducts as jest.Mock).mockResolvedValueOnce(SAMPLE_ADD_PRODUCTS_PAYLOAD);
+    const coldOkView = await render(<AddProductsPricesPlaceholder />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add-products"));
+    expect(screen.queryByTestId("add-products-prices-placeholder")).toBeNull();
+    await coldOkView.unmount();
   });
 });
