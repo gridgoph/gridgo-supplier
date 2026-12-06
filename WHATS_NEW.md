@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.623 (Fix)
+
+- "It's ready" on Express now says when it waits on the payment check, with Check again where needed.
+
 ## 1.0.605 (Fix)
 
 - The Start production button stays on screen on small phones, and jobs say when payment is still being checked.
