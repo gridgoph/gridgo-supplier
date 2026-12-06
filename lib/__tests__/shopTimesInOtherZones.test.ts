@@ -15,7 +15,7 @@ describe.each(["UTC", "America/Los_Angeles"])("shop times on a phone set to %s",
     try {
       execFileSync(
         process.execPath,
-        [jest, "--no-watchman", "--runInBand", "--ci", "--testMatch", "**/zoneChecks/*.zonecheck.ts"],
+        [jest, "--no-watchman", "--runInBand", "--ci", "--testMatch", "**/zoneChecks/*.zonecheck.ts?(x)"],
         { cwd: root, env: { ...process.env, TZ: zone }, stdio: "pipe", encoding: "utf8" },
       );
     } catch (e) {

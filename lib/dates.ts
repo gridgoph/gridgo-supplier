@@ -59,6 +59,18 @@ export function formatDueTime(iso: string | null | undefined, now: Date = new Da
   const day = shopDayKey(at);
   if (day === shopDayKey(now)) return time;
   if (day === shopDayKey(new Date(now.getTime() + 86_400_000))) return `${time} tomorrow`;
+  return formatDueFull(iso);
+}
+
+/**
+ * A promised time with its date, in Manila time: "Mon, Dec 7, 12:10 AM". The
+ * job docket's "Ready by" uses it so it names the same time as the tracker's
+ * estimate beside it, whatever zone the phone is set to.
+ */
+export function formatDueFull(iso: string | null | undefined): string {
+  if (!iso) return "Not set";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "Not set";
   return at.toLocaleString("en-PH", {
     weekday: "short",
     month: "short",
