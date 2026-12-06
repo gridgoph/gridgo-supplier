@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.605 (Fix)
+
+- The Start production button stays on screen on small phones, and jobs say when payment is still being checked.
+
 ## 1.0.595 (New feature)
 
 - Express jobs: review a client's new file before printing, and tap Start printing to open the file.
