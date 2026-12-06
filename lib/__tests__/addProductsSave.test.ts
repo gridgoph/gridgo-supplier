@@ -1,0 +1,329 @@
+import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
+import { lineChoiceFor, normalizeAddProducts, type AddProductsService } from "@/lib/addProducts";
+import { defaultServiceDraft, hydrateServiceDraft, type ServicePriceDraft } from "@/lib/addProductsPricing";
+import {
+  DEFAULT_FILES_CHOICE,
+  buildSaveBody,
+  chosenExpressReady,
+  expressReadyChoices,
+  expressReadyLabel,
+  filesClientsSee,
+  readSaveResult,
+  refusalDismissCount,
+  refusedOptionKey,
+  staleChanges,
+  summaryRow,
+  toggleFormat,
+  type SaveBody,
+} from "@/lib/addProductsSave";
+import { ApiError, SERVICE_LINE_MISSING_MESSAGE, addProductsRefusal } from "@/lib/apiErrors";
+
+const catalogue = normalizeAddProducts(SAMPLE_ADD_PRODUCTS_PAYLOAD);
+const svc = (id: string): AddProductsService => catalogue.services.find((s) => s.id === id)!;
+const LINES = [
+  { id: "svc_document_publication", categoryCode: "document_publication", state: "live", version: 3 },
+  { id: "svc_specialized_prototyping", categoryCode: "specialized_prototyping", state: "live", version: 1 },
+  { id: "svc_marketing_collateral", categoryCode: "marketing_collateral", state: "live", version: 7 },
+];
+
+function draftWith(service: AddProductsService, cells: Record<string, string>, extra: Partial<ServicePriceDraft> = {}) {
+  const base = defaultServiceDraft(service);
+  const prices = Object.entries(cells).map(([optionKey, pesos]) => ({ optionKey, priceMinor: Number(pesos) * 100 }));
+  return { ...base, cellInputs: cells, prices, ...extra };
+}
+
+describe("Files you accept", () => {
+  it("starts with the reference's ticks and says them the way the reference does", () => {
+    expect(DEFAULT_FILES_CHOICE).toEqual({
+      mode: "same_for_all",
+      formatCodes: ["pdf", "docx", "jpeg", "png", "canva_link", "google_drive"],
+    });
+    expect(filesClientsSee(DEFAULT_FILES_CHOICE.formatCodes)).toBe("PDF, Word, JPG, PNG · Canva, Drive");
+  });
+
+  it("keeps the drawn order whatever order chips are ticked in", () => {
+    let codes = toggleFormat([], "we_transfer");
+    codes = toggleFormat(codes, "psd");
+    codes = toggleFormat(codes, "pdf");
+    expect(codes).toEqual(["pdf", "psd", "we_transfer"]);
+    expect(filesClientsSee(codes)).toBe("PDF, PSD · WeTransfer");
+    expect(toggleFormat(codes, "psd")).toEqual(["pdf", "we_transfer"]);
+    expect(filesClientsSee([])).toBe("None yet");
+  });
+});
+
+describe("Review: Express ready times and the summary", () => {
+  it("offers GRIDGO's minutes, and Same day only where GRIDGO offers it", () => {
+    expect(expressReadyChoices(svc("ap_document_printing"))).toEqual([15, 30, 60, 120]);
+    expect(expressReadyChoices(svc("ap_plans"))).toEqual([30, 60, 120, "same_day"]);
+    expect(expressReadyChoices(svc("ap_flyers"))).toEqual([]);
+    expect([15, 30, 60, 120, "same_day" as const].map(expressReadyLabel)).toEqual([
+      "15 min",
+      "30 min",
+      "1 hour",
+      "2 hours",
+      "Same day",
+    ]);
+  });
+
+  it("counts and prices from exactly the boxes that will be sent", () => {
+    const docs = svc("ap_document_printing");
+    const draft = draftWith(docs, { "bw.a4": "3", "bw.short": "4", "full.a4": "15" });
+    expect(summaryRow(docs, draft, catalogue.readyTimes).details).toBe("3 prices · from ₱3 · 15 min");
+    const plans = svc("ap_plans");
+    const plansDraft = draftWith(plans, { "whiteprint_bw.a0": "20" }, { expressReadyTime: "same_day" });
+    expect(summaryRow(plans, plansDraft, catalogue.readyTimes).details).toBe("1 price · from ₱20 · Same day");
+    const flyers = svc("ap_flyers");
+    expect(summaryRow(flyers, draftWith(flyers, { "a5.one_side": "450" }), catalogue.readyTimes).details).toBe(
+      "1 price · from ₱450 · 2–3 days",
+    );
+    expect(summaryRow(flyers, defaultServiceDraft(flyers), catalogue.readyTimes).details).toBe("0 prices · 2–3 days");
+  });
+
+  it("falls back to GRIDGO's default when a chosen time is no longer offered", () => {
+    const docs = svc("ap_document_printing");
+    expect(chosenExpressReady(docs, draftWith(docs, {}, { expressReadyTime: "same_day" }))).toBe(15);
+  });
+});
+
+describe("the save body", () => {
+  it("builds one body from the route only, never from every draft", () => {
+    const docs = svc("ap_document_printing");
+    const plans = svc("ap_plans");
+    const drafts = {
+      ap_document_printing: draftWith(docs, { "bw.a4": "3" }, { expressReadyTime: 30 }),
+      // A Plans draft left behind after unticking the pair.
+      ap_plans: draftWith(plans, { "whiteprint_bw.a0": "20" }),
+    };
+    const built = buildSaveBody({ sequence: [docs], drafts, files: DEFAULT_FILES_CHOICE, lines: LINES });
+    expect(built.ok).toBe(true);
+    if (!built.ok) return;
+    expect(built.body.services.map((s) => s.addProductsServiceId)).toEqual(["ap_document_printing"]);
+    expect(built.body.services[0]).toEqual({
+      addProductsServiceId: "ap_document_printing",
+      prices: [{ optionKey: "bw.a4", priceMinor: 300 }],
+      unit: { code: "page" },
+      readyTime: 30,
+      files: { mode: "same_for_all" },
+    });
+  });
+
+  it("sends Same for all my services through acceptedFormats with every line at its version", () => {
+    const flyers = svc("ap_flyers");
+    const built = buildSaveBody({
+      sequence: [flyers],
+      drafts: { ap_flyers: draftWith(flyers, { "a5.two_sides": "650" }) },
+      files: DEFAULT_FILES_CHOICE,
+      lines: LINES,
+    });
+    if (!built.ok) throw new Error("refused");
+    expect(built.body.acceptedFormats).toEqual({
+      formatCodes: ["pdf", "docx", "jpeg", "png", "canva_link", "google_drive"],
+      expectedVersions: { svc_document_publication: 3, svc_specialized_prototyping: 1, svc_marketing_collateral: 7 },
+    });
+    expect(built.body.services[0]).toEqual({
+      addProductsServiceId: "ap_flyers",
+      prices: [{ optionKey: "a5.two_sides", priceMinor: 65000 }],
+      unit: { code: "pack", packQty: 100 },
+      minimumOrder: { pieces: 100 },
+      readyTime: "2_3_days",
+      files: { mode: "same_for_all" },
+    });
+  });
+
+  it("keeps Just this service on the listings it saves, with no shop-wide set", () => {
+    const flyers = svc("ap_flyers");
+    const built = buildSaveBody({
+      sequence: [flyers],
+      drafts: { ap_flyers: draftWith(flyers, { "a5.two_sides": "650" }) },
+      files: { mode: "just_this", formatCodes: ["pdf", "we_transfer"] },
+      lines: LINES,
+    });
+    if (!built.ok) throw new Error("refused");
+    expect(built.body.acceptedFormats).toBeUndefined();
+    expect(built.body.services[0].files).toEqual({ mode: "just_this", formatCodes: ["pdf", "we_transfer"] });
+  });
+
+  it("maps an Other unit to GRIDGO's other code and names every renamable row", () => {
+    const flyers = svc("ap_flyers");
+    const custom = draftWith(flyers, { "a4.one_side": "900" }, {
+      unit: { code: "custom", customName: "Ream", packQty: 500 },
+      minimumOrderPieces: 500,
+    });
+    const plans = svc("ap_plans");
+    const named = draftWith(plans, { "blue_paper.a1_24x36": "60" }, { rowNames: { blue_paper: "Blueprint" } });
+    const built = buildSaveBody({
+      sequence: [flyers, plans],
+      drafts: { ap_flyers: custom, ap_plans: named },
+      files: DEFAULT_FILES_CHOICE,
+      lines: LINES,
+    });
+    if (!built.ok) throw new Error("refused");
+    expect(built.body.services[0].unit).toEqual({ code: "other", customName: "Ream", packQty: 500 });
+    expect(built.body.services[0].minimumOrder).toEqual({ pieces: 500 });
+    const rowNames = built.body.services[1].rowNames as Record<string, string | null>;
+    expect(rowNames.blue_paper).toBe("Blueprint");
+    expect(Object.values(rowNames).filter((v) => v === null).length).toBeGreaterThan(0);
+    expect(built.body.services[1].minimumOrder).toBeUndefined();
+    expect(built.body.services[1].readyTime).toBe(60);
+  });
+
+  it("updates an existing table with its version, never a second listing", () => {
+    const plans = svc("ap_plans");
+    const draft = draftWith(plans, { "whiteprint_bw.a0": "20" }, { existingItemId: "sci_plans_1", existingItemVersion: 4 });
+    const built = buildSaveBody({ sequence: [plans], drafts: { ap_plans: draft }, files: DEFAULT_FILES_CHOICE, lines: LINES });
+    if (!built.ok) throw new Error("refused");
+    expect(built.body.services[0].expectedVersion).toBe(4);
+  });
+
+  it("refuses before sending a box that is not a whole-peso price, naming that box", () => {
+    const docs = svc("ap_document_printing");
+    const draft = draftWith(docs, { "bw.a4": "3" });
+    draft.cellInputs = { ...draft.cellInputs, "full.a3": "12.50" };
+    const built = buildSaveBody({ sequence: [docs], drafts: { ap_document_printing: draft }, files: DEFAULT_FILES_CHOICE, lines: LINES });
+    expect(built).toEqual({
+      ok: false,
+      refusal: { serviceId: "ap_document_printing", step: "prices", optionKey: "full.a3", message: "Whole pesos only, no centavos" },
+    });
+  });
+
+  it("saves under the live line of two (CEO Q4) and stops where that cannot be decided", () => {
+    const flyers = {
+      ...svc("ap_flyers"),
+      serviceLine: { status: "choose" as const, supplierServiceIds: ["svc_a", "svc_b"] },
+    };
+    const lines = [
+      { id: "svc_a", categoryCode: "marketing_collateral", state: "draft", version: 1 },
+      { id: "svc_b", categoryCode: "marketing_collateral", state: "live", version: 2 },
+    ];
+    expect(lineChoiceFor(flyers, lines)).toEqual({ ok: true, supplierServiceId: "svc_b" });
+    const drafts = { ap_flyers: draftWith(flyers, { "a5.one_side": "450" }) };
+    const built = buildSaveBody({ sequence: [flyers], drafts, files: DEFAULT_FILES_CHOICE, lines });
+    if (!built.ok) throw new Error("refused");
+    expect(built.body.services[0].supplierServiceId).toBe("svc_b");
+
+    const bothLive = lines.map((l) => ({ ...l, state: "live" }));
+    const refused = buildSaveBody({ sequence: [flyers], drafts, files: DEFAULT_FILES_CHOICE, lines: bothLive });
+    expect(refused.ok).toBe(false);
+    if (refused.ok) return;
+    expect(refused.refusal.step).toBe("services");
+    expect(refused.refusal.message).toMatch(/Contact Operations/);
+
+    const missing = { ...flyers, serviceLine: { status: "missing" as const, supplierServiceIds: [] } };
+    const none = buildSaveBody({ sequence: [missing], drafts, files: DEFAULT_FILES_CHOICE, lines });
+    expect(none.ok ? null : none.refusal.message).toBe(SERVICE_LINE_MISSING_MESSAGE);
+  });
+
+  it("reads a refused box back from the body that was sent", () => {
+    const body: SaveBody = {
+      services: [
+        { addProductsServiceId: "ap_document_printing", prices: [{ optionKey: "bw.a4", priceMinor: 300 }] },
+        { addProductsServiceId: "ap_plans", prices: [{ optionKey: "a", priceMinor: 1 }, { optionKey: "blue_paper.a1_24x36", priceMinor: 6000 }] },
+      ],
+    };
+    expect(refusedOptionKey(body, 1, "prices[1].priceMinor")).toBe("blue_paper.a1_24x36");
+    expect(refusedOptionKey(body, 1, "readyTime")).toBeNull();
+  });
+});
+
+describe("a refused save", () => {
+  it("names the service, step, field and GRIDGO's own reason", () => {
+    const error = new ApiError(400, {
+      error: "template_price_whole_pesos",
+      message: "Use whole pesos.",
+      field: "services[1].prices[0].priceMinor",
+      serviceIndex: 1,
+      addProductsServiceId: "ap_plans",
+      step: "prices",
+    });
+    expect(addProductsRefusal(error)).toEqual({
+      kind: "refused",
+      serviceIndex: 1,
+      step: "prices",
+      field: "prices[0].priceMinor",
+      message: "Use whole pesos.",
+    });
+  });
+
+  it("keeps the app's words for a missing line and never shows a code", () => {
+    const missing = new ApiError(400, {
+      error: "template_service_required",
+      message: "Choose your service line for this category.",
+      serviceIndex: 0,
+      step: "services",
+    });
+    expect(addProductsRefusal(missing)?.message).toBe(SERVICE_LINE_MISSING_MESSAGE);
+    const coded = new ApiError(400, { error: "expected_version_required", message: "Send expectedVersion so GRIDGO can reject a stale edit." });
+    expect(addProductsRefusal(coded)?.kind).toBe("stale");
+    expect(addProductsRefusal(coded)?.message).not.toMatch(/expectedVersion/);
+    expect(addProductsRefusal(new ApiError(409, { error: "supplier_services_stale", message: "Your services changed.", step: "files" }))?.kind).toBe(
+      "lines_stale",
+    );
+    expect(addProductsRefusal(new ApiError(503, {}))).toBeNull();
+    expect(addProductsRefusal(new TypeError("Network request failed"))).toBeNull();
+  });
+
+  it("sends the shop back exactly as far as the step GRIDGO names", () => {
+    const base = { routeLength: 2, express: false };
+    expect(refusalDismissCount({ ...base, step: "files", serviceIndex: null })).toBe(1);
+    expect(refusalDismissCount({ ...base, step: "prices", serviceIndex: 1 })).toBe(2);
+    expect(refusalDismissCount({ ...base, step: "prices", serviceIndex: 0 })).toBe(3);
+    expect(refusalDismissCount({ ...base, step: "services", serviceIndex: 0 })).toBe(4);
+    expect(refusalDismissCount({ ...base, step: "ready_time", serviceIndex: 0, express: true })).toBe(0);
+    expect(refusalDismissCount({ ...base, step: "ready_time", serviceIndex: 1 })).toBe(2);
+  });
+});
+
+describe("the result and a listing that moved on", () => {
+  it("reports each listing exactly as GRIDGO did, with its reasons", () => {
+    const items = readSaveResult(
+      {
+        items: [
+          { addProductsServiceId: "ap_document_printing", status: "live", holds: [] },
+          {
+            addProductsServiceId: "ap_plans",
+            status: "in_review",
+            holds: [],
+            review: { code: "price_check", message: "Your prices go live after GRIDGO's price check." },
+          },
+          {
+            addProductsServiceId: "ap_flyers",
+            status: "held",
+            holds: [{ code: "payout_qr", message: "Add your payout QR. It goes on sale then." }],
+          },
+        ],
+      },
+      [svc("ap_document_printing"), svc("ap_plans"), svc("ap_flyers")],
+    );
+    expect(items).toEqual([
+      { serviceId: "ap_document_printing", name: "Documents", status: "live", reasons: [] },
+      { serviceId: "ap_plans", name: "Plans", status: "in_review", reasons: ["Your prices go live after GRIDGO's price check."] },
+      { serviceId: "ap_flyers", name: "Flyers", status: "held", reasons: ["Add your payout QR. It goes on sale then."] },
+    ]);
+  });
+
+  it("says box by box what GRIDGO now holds", () => {
+    const plans = svc("ap_plans");
+    const lines = staleChanges(
+      plans,
+      [{ optionKey: "blue_paper.a1_24x36", priceMinor: 6000 }, { optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
+      [{ optionKey: "blue_paper.a1_24x36", priceMinor: 7000 }, { optionKey: "blue_ink.a2_20x30", priceMinor: 3000 }],
+    );
+    expect(lines).toHaveLength(3);
+    expect(lines[0]).toMatch(/: ₱60 → ₱70$/);
+    expect(lines.some((line) => line.endsWith("now empty"))).toBe(true);
+    expect(lines.some((line) => line.endsWith("now ₱30"))).toBe(true);
+  });
+
+  it("keeps a saved Plans ready time (minutes or Same day) and what was saved", () => {
+    const plans = svc("ap_plans");
+    const payload = (readyTime: unknown) => ({
+      item: { id: "sci_plans_1", version: 2, template: { addProductsServiceId: "ap_plans", readyTime } },
+      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
+    });
+    expect(hydrateServiceDraft(plans, payload("same_day"))?.expressReadyTime).toBe("same_day");
+    expect(hydrateServiceDraft(plans, payload(120))?.expressReadyTime).toBe(120);
+    expect(hydrateServiceDraft(plans, payload(45))?.expressReadyTime).toBe(60);
+    expect(hydrateServiceDraft(plans, payload(30))?.savedPrices).toEqual([{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }]);
+  });
+});

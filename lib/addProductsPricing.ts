@@ -59,6 +59,10 @@ export type ServicePriceDraft = {
   chosenMinimumPieces: number | null;
   /** Ready-time chip code for regular services, null for Express services. */
   readyTime: ReadyTimeCode | null;
+  /** Express ready time (minutes, or Plans `"same_day"`), chosen on Review; null for regular services. */
+  expressReadyTime: number | "same_day" | null;
+  /** Prices GRIDGO held for `existingItemId` when this visit read it, to say what changed if it moves on. */
+  savedPrices: PricedOption[];
   /** Shop's custom labels for `renamable: true` rows (e.g. `{ blue_paper: "Blueprint" }`). */
   rowNames: Record<string, string>;
   /** Active extra-axis key (e.g. `"a4"` / `"a3"` on Stickers), null when there is no extraAxis. */
@@ -359,6 +363,8 @@ export function defaultServiceDraft(service: AddProductsService): ServicePriceDr
     minimumOrderPieces,
     chosenMinimumPieces,
     readyTime: service.readyChips?.default ?? null,
+    expressReadyTime: service.express ? (service.expressReadyMinutes?.default ?? null) : null,
+    savedPrices: [],
     rowNames: {},
     activeExtraKey: service.table?.extraAxis?.values[0]?.key ?? null,
     unitChangedNotice: null,
@@ -467,6 +473,15 @@ export function hydrateServiceDraft(
     if (service.readyChips.choices.includes(candidate)) readyTime = candidate;
   }
 
+  // Express ready time as saved (minutes, or Plans "same_day"), so Review starts from it.
+  let expressReadyTime = base.expressReadyTime;
+  const express = service.expressReadyMinutes;
+  if (service.express && express) {
+    const saved = template?.readyTime;
+    if (typeof saved === "number" && express.choices.includes(saved)) expressReadyTime = saved;
+    else if (express.sameDay && (saved === "same_day" || item.readyByClose === true)) expressReadyTime = "same_day";
+  }
+
   // Renamable row names from `template.rowNames`, falling back to `item.table.rows[].shopName`.
   const renamableKeys = new Set(table.rows.filter((r) => r.renamable).map((r) => r.key));
   const rowNames: Record<string, string> = {};
@@ -520,6 +535,8 @@ export function hydrateServiceDraft(
     minimumOrderPieces,
     chosenMinimumPieces,
     readyTime,
+    expressReadyTime,
+    savedPrices: prices,
     rowNames,
     unitChangedNotice: null,
   };

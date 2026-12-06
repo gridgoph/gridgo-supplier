@@ -1,6 +1,13 @@
 import * as api from "@/lib/api";
-import { addProductsSwitchedOn, normalizeAddProducts, type AddProductsCatalogue } from "@/lib/addProducts";
-import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
+import {
+  addProductsAutoApprove,
+  addProductsSwitchedOn,
+  normalizeAddProducts,
+  normalizeShopLines,
+  type AddProductsCatalogue,
+  type ShopServiceLine,
+} from "@/lib/addProducts";
+import { addProductsRefusal, humanizeApiError, offlineMessage, type AddProductsRefusal } from "@/lib/apiErrors";
 import type { BoardOutcome } from "@/lib/listingsApi";
 
 /**
@@ -9,10 +16,16 @@ import type { BoardOutcome } from "@/lib/listingsApi";
  * so the shop stays on today's `app/shop/add.tsx` flow.
  */
 export async function checkAddProductsSwitch(): Promise<boolean> {
+  return (await readAddProductsSwitch()).enabled;
+}
+
+/** The same read, with `autoApprove` for Review's "as soon as you save" line. */
+export async function readAddProductsSwitch(): Promise<{ enabled: boolean; autoApprove: boolean }> {
   try {
-    return addProductsSwitchedOn(await api.getSettings());
+    const settings = await api.getSettings();
+    return { enabled: addProductsSwitchedOn(settings), autoApprove: addProductsAutoApprove(settings) };
   } catch {
-    return false;
+    return { enabled: false, autoApprove: false };
   }
 }
 
@@ -42,5 +55,34 @@ export async function loadExistingAddProductsTable(itemId: string): Promise<Boar
     return { status: "ok", value: await api.getTemplateProduct(itemId) };
   } catch (error) {
     return { status: "failed", message: humanizeApiError(error, offlineMessage("load your current prices")) };
+  }
+}
+
+/**
+ * The shop's service lines with their versions (`GET /me/supplier-services`):
+ * "Same for all my services" names every one, and a category with two lines
+ * saves under the live one (CEO Q4).
+ */
+export async function loadShopLines(): Promise<BoardOutcome<ShopServiceLine[]>> {
+  try {
+    return { status: "ok", value: normalizeShopLines(await api.listMyCatalogServices()) };
+  } catch (error) {
+    return { status: "failed", message: humanizeApiError(error, offlineMessage("load your services")) };
+  }
+}
+
+export type SaveVisitOutcome =
+  | { status: "ok"; value: unknown }
+  | { status: "refused"; refusal: AddProductsRefusal }
+  | { status: "failed"; message: string };
+
+/** `POST /me/add-products/save`, once. A dead connection keeps every entry for the next try. */
+export async function sendAddProductsSave(body: Record<string, unknown>): Promise<SaveVisitOutcome> {
+  try {
+    return { status: "ok", value: await api.saveAddProducts(body) };
+  } catch (error) {
+    const refusal = addProductsRefusal(error);
+    if (refusal) return { status: "refused", refusal };
+    return { status: "failed", message: humanizeApiError(error, offlineMessage("save your products")) };
   }
 }

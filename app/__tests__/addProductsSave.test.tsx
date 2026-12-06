@@ -1,0 +1,427 @@
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { router, useLocalSearchParams, useNavigation } from "expo-router";
+
+import AddProductsCategoryScreen from "@/app/shop/add-products/index";
+import AddProductsServicesScreen from "@/app/shop/add-products/[category]";
+import AddProductsPricesScreen from "@/app/shop/add-products/prices";
+import AddProductsFilesScreen from "@/app/shop/add-products/files";
+import AddProductsReviewScreen from "@/app/shop/add-products/review";
+import AddProductsResultScreen from "@/app/shop/add-products/result";
+import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
+import * as api from "@/lib/api";
+import { ApiError } from "@/lib/apiErrors";
+import { liveGeneration, setLiveOwner } from "@/lib/live";
+import { useAddProducts, useAddProductsResult } from "@/store/addProducts";
+import { askConfirm } from "@/store/sheets";
+
+jest.mock("expo-router", () => ({
+  router: {
+    push: jest.fn(),
+    replace: jest.fn(),
+    navigate: jest.fn(),
+    back: jest.fn(),
+    dismiss: jest.fn(),
+    dismissTo: jest.fn(),
+  },
+  useLocalSearchParams: jest.fn(() => ({})),
+  useFocusEffect: jest.fn(),
+  useNavigation: jest.fn(),
+}));
+
+jest.mock("@/store/sheets", () => ({ askConfirm: jest.fn() }));
+
+jest.mock("@/lib/api", () => ({
+  ...jest.requireActual("@/lib/api"),
+  getSettings: jest.fn(),
+  getAddProducts: jest.fn(),
+  getTemplateProduct: jest.fn(),
+  listMyCatalogServices: jest.fn(),
+  saveAddProducts: jest.fn(),
+}));
+
+const LINES = {
+  services: [
+    { id: "svc_document_publication", categoryCode: "document_publication", state: "live", version: 3 },
+    { id: "svc_specialized_prototyping", categoryCode: "specialized_prototyping", state: "live", version: 1 },
+    { id: "svc_marketing_collateral", categoryCode: "marketing_collateral", state: "live", version: 2 },
+  ],
+};
+
+const PAIR = "ap_document_printing,ap_plans";
+const navigation = { addListener: jest.fn(() => () => undefined), dispatch: jest.fn() };
+
+function catalogueWith(change: (service: (typeof SAMPLE_ADD_PRODUCTS_PAYLOAD.services)[number]) => object) {
+  return { ...SAMPLE_ADD_PRODUCTS_PAYLOAD, services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) => ({ ...s, ...change(s) })) };
+}
+
+/** Open a visit that ticked Document printing (with Plans) and typed a few prices. */
+async function openPairVisit() {
+  useAddProducts.getState().enterFlow();
+  await useAddProducts.getState().loadForVisit(liveGeneration());
+  await waitFor(() => expect(useAddProducts.getState().lines).not.toBeNull());
+  const catalogue = useAddProducts.getState().catalogue!;
+  const docs = catalogue.services.find((s) => s.id === "ap_document_printing")!;
+  const plans = catalogue.services.find((s) => s.id === "ap_plans")!;
+  useAddProducts.getState().toggle("document_publication", "ap_document_printing");
+  useAddProducts.getState().setCellPrice(docs, "bw.a4", "3");
+  useAddProducts.getState().setCellPrice(docs, "full.a4", "15");
+  useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "20");
+  return { docs, plans };
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  (useNavigation as jest.Mock).mockReturnValue(navigation);
+  (useLocalSearchParams as jest.Mock).mockReturnValue({});
+  setLiveOwner("shop_1|open|||");
+  useAddProducts.getState().reset();
+  useAddProducts.setState({ activeScreens: 0 });
+  useAddProductsResult.setState({ generation: null, items: [] });
+  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: true } });
+  (api.getAddProducts as jest.Mock).mockResolvedValue(SAMPLE_ADD_PRODUCTS_PAYLOAD);
+  (api.listMyCatalogServices as jest.Mock).mockResolvedValue(LINES);
+});
+
+afterEach(() => {
+  while (useAddProducts.getState().activeScreens > 0) useAddProducts.getState().leaveFlow();
+});
+
+describe("Files you accept", () => {
+  it("draws the reference's ticks and Clients see, and each choice changes what is kept", async () => {
+    await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsFilesScreen />);
+    expect(screen.getByText("Step 3 of 3 · Files")).toBeTruthy();
+    expect(screen.getByText("Files you accept")).toBeTruthy();
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("PDF, Word, JPG, PNG · Canva, Drive");
+    expect(screen.getByTestId("files-chip-pdf").props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId("files-chip-webp").props.accessibilityState).toMatchObject({ checked: false });
+
+    await fireEvent.press(screen.getByTestId("files-chip-we_transfer"));
+    await fireEvent.press(screen.getByTestId("files-chip-docx"));
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("PDF, JPG, PNG · Canva, Drive, WeTransfer");
+    await fireEvent.press(screen.getByText("Just this service"));
+    expect(useAddProducts.getState().files).toEqual({
+      mode: "just_this",
+      formatCodes: ["pdf", "jpeg", "png", "canva_link", "google_drive", "we_transfer"],
+    });
+    expect(api.saveAddProducts).not.toHaveBeenCalled();
+
+    await fireEvent.press(screen.getByTestId("files-save"));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add-products/review", params: { services: PAIR } });
+    await view.unmount();
+  });
+
+  it("draws no Save while nothing is ticked", async () => {
+    await openPairVisit();
+    const view = await render(<AddProductsFilesScreen />);
+    for (const code of ["pdf", "docx", "jpeg", "png", "canva_link", "google_drive"]) {
+      await fireEvent.press(screen.getByTestId(`files-chip-${code}`));
+    }
+    expect(screen.queryByTestId("files-save")).toBeNull();
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("None yet");
+    await view.unmount();
+  });
+});
+
+describe("Review and go live", () => {
+  it("shows Express ready times, the summary from what will be sent, and the auto-live line", async () => {
+    await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsReviewScreen />);
+    expect(screen.getByText("Review")).toBeTruthy();
+    expect(screen.getByText("How fast is it ready?")).toBeTruthy();
+    expect(screen.getByTestId("review-ready-ap_document_printing-15").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId("review-ready-ap_plans-60").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId("review-ready-ap_plans-same_day")).toBeTruthy();
+    expect(screen.queryByTestId("review-ready-ap_document_printing-same_day")).toBeNull();
+    expect(screen.getByText("GOES LIVE ON THE EXPRESS MAP")).toBeTruthy();
+    expect(screen.getByTestId("review-summary-ap_document_printing").props.children).toBe("2 prices · from ₱3 · 15 min");
+
+    await fireEvent.press(screen.getByTestId("review-ready-ap_plans-same_day"));
+    expect(screen.getByTestId("review-summary-ap_plans").props.children).toBe("1 price · from ₱20 · Same day");
+    expect(screen.getByTestId("review-express-check").props.children).toBe(
+      "Students can order as soon as you save. Change prices or times anytime from Home.",
+    );
+    expect(api.saveAddProducts).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it("does not promise going live at save while auto-approve is off, and lists regular services apart", async () => {
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: false } });
+    useAddProducts.getState().enterFlow();
+    await useAddProducts.getState().loadForVisit(liveGeneration());
+    const flyers = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_flyers")!;
+    useAddProducts.getState().toggle("marketing_collateral", "ap_flyers");
+    useAddProducts.getState().setCellPrice(flyers, "a5.one_side", "450");
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
+    const view = await render(<AddProductsReviewScreen />);
+    expect(screen.queryByText("How fast is it ready?")).toBeNull();
+    expect(screen.getByText("GOES LIVE ON GRIDGO")).toBeTruthy();
+    expect(screen.getByTestId("review-summary-ap_flyers").props.children).toBe("1 price · from ₱450 · 2–3 days");
+    expect(screen.queryByTestId("review-express-check")).toBeNull();
+    await view.unmount();
+  });
+
+  it("saves once, from the route only, and leaves the finished flow for the result", async () => {
+    const { plans } = await openPairVisit();
+    // Untick the pair: the Plans draft stays in the store but must not be saved.
+    useAddProducts.getState().togglePairWithPlans();
+    useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "25");
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
+    let answer: (value: unknown) => void = () => undefined;
+    (api.saveAddProducts as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const view = await render(<AddProductsReviewScreen />);
+
+    await fireEvent.press(screen.getByTestId("review-save"));
+    await fireEvent.press(screen.getByTestId("review-save"));
+    expect(api.saveAddProducts).toHaveBeenCalledTimes(1);
+    expect(screen.getByTestId("review-save").props.accessibilityState).toMatchObject({ disabled: true });
+    const body = (api.saveAddProducts as jest.Mock).mock.calls[0][0];
+    expect(body.services.map((s: { addProductsServiceId: string }) => s.addProductsServiceId)).toEqual(["ap_document_printing"]);
+    expect(body.acceptedFormats.expectedVersions).toEqual({
+      svc_document_publication: 3,
+      svc_specialized_prototyping: 1,
+      svc_marketing_collateral: 2,
+    });
+
+    await act(async () => {
+      answer({ items: [{ addProductsServiceId: "ap_document_printing", status: "live", holds: [] }], acceptedFormats: null });
+    });
+    expect(router.dismissTo).toHaveBeenCalledWith("/shop/add-products");
+    expect(router.replace).toHaveBeenCalledWith("/shop/add-products/result");
+    expect(useAddProducts.getState().completed).toBe(true);
+    expect(useAddProductsResult.getState().items).toEqual([
+      { serviceId: "ap_document_printing", name: "Documents", status: "live", reasons: [] },
+    ]);
+    await view.unmount();
+  });
+
+  it("keeps every entry when the connection drops, and the next tap tries again", async () => {
+    await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
+    const view = await render(<AddProductsReviewScreen />);
+    await fireEvent.press(screen.getByTestId("review-save"));
+    expect(await screen.findByText(/save your products/)).toBeTruthy();
+    expect(useAddProducts.getState().drafts.ap_document_printing.prices).toHaveLength(2);
+    expect(useAddProducts.getState().completed).toBe(false);
+    expect(router.dismissTo).not.toHaveBeenCalled();
+
+    (api.saveAddProducts as jest.Mock).mockResolvedValueOnce({ items: [] });
+    await fireEvent.press(screen.getByTestId("review-save"));
+    expect(api.saveAddProducts).toHaveBeenCalledTimes(2);
+    await view.unmount();
+  });
+
+  it("takes a refused box back to its own Prices page with GRIDGO's reason", async () => {
+    await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
+      new ApiError(400, {
+        error: "template_price_required",
+        message: "Enter a price greater than zero, or leave the box empty.",
+        field: "services[1].prices[0].priceMinor",
+        serviceIndex: 1,
+        addProductsServiceId: "ap_plans",
+        step: "prices",
+      }),
+    );
+    const review = await render(<AddProductsReviewScreen />);
+    await fireEvent.press(screen.getByTestId("review-save"));
+    // Review, Files and nothing else: Plans is the last Prices page.
+    await waitFor(() => expect(router.dismiss).toHaveBeenCalledWith(2));
+    expect(useAddProducts.getState().refusal).toEqual({
+      serviceId: "ap_plans",
+      step: "prices",
+      optionKey: "whiteprint_bw.a0",
+      message: "Enter a price greater than zero, or leave the box empty.",
+    });
+    await review.unmount();
+
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR, index: "1" });
+    const prices = await render(<AddProductsPricesScreen />);
+    expect(screen.getByText("Enter a price greater than zero, or leave the box empty.")).toBeTruthy();
+    await fireEvent.changeText(screen.getByTestId("price-box-whiteprint_bw.a0"), "30");
+    expect(useAddProducts.getState().refusal).toBeNull();
+    await prices.unmount();
+  });
+
+  it("takes a files refusal back to Files", async () => {
+    await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
+      new ApiError(400, {
+        error: "invalid_file_format",
+        message: "Choose an active governed file format.",
+        field: "acceptedFormats.formatCodes[0]",
+        step: "files",
+      }),
+    );
+    const review = await render(<AddProductsReviewScreen />);
+    await fireEvent.press(screen.getByTestId("review-save"));
+    await waitFor(() => expect(router.dismiss).toHaveBeenCalledWith(1));
+    await review.unmount();
+    const files = await render(<AddProductsFilesScreen />);
+    expect(screen.getByText("Choose an active governed file format.")).toBeTruthy();
+    await files.unmount();
+  });
+
+  it("re-reads a listing that moved on, shows what changed, keeps the entries and saves with the new version", async () => {
+    (api.getAddProducts as jest.Mock).mockResolvedValue(
+      catalogueWith((s) => (s.id === "ap_plans" ? { addedItemIds: ["sci_plans_1"] } : {})),
+    );
+    (api.getTemplateProduct as jest.Mock).mockResolvedValueOnce({
+      item: { id: "sci_plans_1", version: 3, template: { addProductsServiceId: "ap_plans", readyTime: "same_day" } },
+      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
+    });
+    useAddProducts.getState().enterFlow();
+    await useAddProducts.getState().loadForVisit(liveGeneration());
+    await waitFor(() => expect(useAddProducts.getState().lines).not.toBeNull());
+    const plans = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_plans")!;
+    await useAddProducts.getState().prefillExistingService(liveGeneration(), plans);
+    expect(useAddProducts.getState().drafts.ap_plans.expressReadyTime).toBe("same_day");
+    useAddProducts.getState().toggle("specialized_prototyping", "ap_plans");
+    useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "22");
+
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "specialized_prototyping" });
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
+      new ApiError(409, { error: "catalog_item_stale", message: "This record changed.", serviceIndex: 0, step: "prices", currentVersion: 4 }),
+    );
+    (api.getTemplateProduct as jest.Mock).mockResolvedValueOnce({
+      item: { id: "sci_plans_1", version: 4, template: { addProductsServiceId: "ap_plans", readyTime: 60 } },
+      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2500 }],
+    });
+    const view = await render(<AddProductsReviewScreen />);
+    expect(screen.getByTestId("review-ready-ap_plans-same_day").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId("review-save")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("review-save"));
+    expect(await screen.findByText("Plans changed since you opened it. Check what changed, then save again.")).toBeTruthy();
+    expect(screen.getByText("Whiteprint / A0: ₱20 → ₱25")).toBeTruthy();
+    expect(useAddProducts.getState().drafts.ap_plans.cellInputs["whiteprint_bw.a0"]).toBe("22");
+    expect(router.dismiss).not.toHaveBeenCalled();
+
+    (api.saveAddProducts as jest.Mock).mockResolvedValueOnce({ items: [] });
+    await fireEvent.press(screen.getByTestId("review-save"));
+    const second = (api.saveAddProducts as jest.Mock).mock.calls[1][0];
+    expect(second.services[0]).toMatchObject({ expectedVersion: 4, readyTime: "same_day", prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2200 }] });
+    await view.unmount();
+  });
+});
+
+describe("the result", () => {
+  it("shows live, in review and on hold with GRIDGO's reasons, and goes Home", async () => {
+    useAddProductsResult.setState({
+      generation: liveGeneration(),
+      items: [
+        { serviceId: "ap_document_printing", name: "Documents", status: "live", reasons: [] },
+        { serviceId: "ap_plans", name: "Plans", status: "in_review", reasons: ["Your prices go live after GRIDGO's price check."] },
+        { serviceId: "ap_flyers", name: "Flyers", status: "held", reasons: ["Add your payout QR. It goes on sale then."] },
+      ],
+    });
+    const view = await render(<AddProductsResultScreen />);
+    expect(screen.getByText("Live")).toBeTruthy();
+    expect(screen.getByText("Pending review")).toBeTruthy();
+    expect(screen.getByText("On hold")).toBeTruthy();
+    expect(screen.getByText("Add your payout QR. It goes on sale then.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("result-home"));
+    expect(router.dismissTo).toHaveBeenCalledWith("/(tabs)/home");
+    await view.unmount();
+  });
+
+  it("goes Home when opened with nothing saved behind it", async () => {
+    const view = await render(<AddProductsResultScreen />);
+    expect(router.replace).toHaveBeenCalledWith("/(tabs)/home");
+    await view.unmount();
+  });
+});
+
+describe("pair and Plans from Specialized", () => {
+  it("offers Plans with Document printing only where GRIDGO says the shop can save it", async () => {
+    (api.getAddProducts as jest.Mock).mockResolvedValue(
+      catalogueWith((s) => (s.id === "ap_plans" ? { serviceLine: { status: "missing", supplierServiceIds: [] } } : {})),
+    );
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
+    const view = await render(<AddProductsServicesScreen />);
+    await fireEvent.press(await screen.findByTestId("add-products-service-ap_document_printing"));
+    const pair = screen.getByTestId("add-products-pair-ap_plans");
+    expect(pair.props.accessibilityState).toMatchObject({ checked: false, disabled: true });
+    expect(screen.getByText(/Add this kind of work to Services you offer first/)).toBeTruthy();
+    expect(screen.getByTestId("add-products-selected").props.children).toBe("Document printing");
+    await view.unmount();
+  });
+
+  it("keeps an added Plans table editable from Specialized", async () => {
+    (api.getAddProducts as jest.Mock).mockResolvedValue(
+      catalogueWith((s) => (s.id === "ap_plans" ? { addedItemIds: ["sci_plans_1"] } : {})),
+    );
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "specialized_prototyping" });
+    const view = await render(<AddProductsServicesScreen />);
+    const row = await screen.findByTestId("add-products-service-ap_plans");
+    expect(screen.queryByTestId("add-products-service-ap_plans-added")).toBeNull();
+    expect(screen.getByText("Already added — loads your current prices")).toBeTruthy();
+    await fireEvent.press(row);
+    await fireEvent.press(screen.getByTestId("add-products-next"));
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: "/shop/add-products/prices",
+      params: { category: "specialized_prototyping" },
+    });
+    await view.unmount();
+  });
+});
+
+describe("navigation", () => {
+  it("keeps the files choice and ready time going back from Review to Files to Prices", async () => {
+    const { plans } = await openPairVisit();
+    useAddProducts.getState().toggleFileFormat("webp");
+    useAddProducts.getState().setExpressReadyTime(plans, 120);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR, index: "0" });
+    const prices = await render(<AddProductsPricesScreen />);
+    const files = await render(<AddProductsFilesScreen />);
+    const review = await render(<AddProductsReviewScreen />);
+    await review.unmount();
+    await files.unmount();
+    expect(prices.getByTestId("price-box-bw.a4").props.value).toBe("3");
+    expect(useAddProducts.getState().files.formatCodes).toContain("webp");
+    expect(useAddProducts.getState().drafts.ap_plans.expressReadyTime).toBe(120);
+    await prices.unmount();
+  });
+
+  it("asks once before leaving the flow with entries, and not at all without", async () => {
+    (askConfirm as jest.Mock).mockResolvedValue(true);
+    const view = await render(<AddProductsCategoryScreen />);
+    const listener = (navigation.addListener as jest.Mock).mock.calls.find(([name]) => name === "beforeRemove")![1];
+    const quiet = { preventDefault: jest.fn(), data: { action: { type: "POP" } } };
+    listener(quiet);
+    expect(quiet.preventDefault).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(useAddProducts.getState().catalogue).not.toBeNull());
+    useAddProducts.getState().toggle("marketing_collateral", "ap_flyers");
+    const leaving = { preventDefault: jest.fn(), data: { action: { type: "POP" } } };
+    await act(async () => listener(leaving));
+    expect(leaving.preventDefault).toHaveBeenCalled();
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(navigation.dispatch).toHaveBeenCalledWith({ type: "POP" }));
+    // The dispatched pop passes through without a second question.
+    const again = { preventDefault: jest.fn(), data: { action: { type: "POP" } } };
+    listener(again);
+    expect(again.preventDefault).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+});
+
+describe("the switch", () => {
+  it("hands Files and Review to today's flow when the switch is off, saving nothing", async () => {
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    const files = await render(<AddProductsFilesScreen />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
+    await files.unmount();
+    (router.replace as jest.Mock).mockClear();
+    const review = await render(<AddProductsReviewScreen />);
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
+    await review.unmount();
+    expect(api.getAddProducts).not.toHaveBeenCalled();
+    expect(api.listMyCatalogServices).not.toHaveBeenCalled();
+    expect(api.saveAddProducts).not.toHaveBeenCalled();
+  });
+});

@@ -229,9 +229,11 @@ describe("selection helpers", () => {
     );
     expect(seq.map((s) => s.id)).toEqual(["ap_document_printing", "ap_plans", "ap_id_photos"]);
 
-    // Without Document printing in the list, an already-added Plans service is not unlocked.
+    // An already-added Plans table also opens alone (from Specialized): it edits, never duplicates.
     const plansOnlyExisting = resolvePriceSequence(withExistingPlans, { services: "ap_plans" }, {});
-    expect(plansOnlyExisting).toEqual([]);
+    expect(plansOnlyExisting.map((s) => s.id)).toEqual(["ap_plans"]);
+    // Any other added service stays closed here.
+    expect(resolvePriceSequence(withExistingPlans, { services: "ap_flyers" }, {})).toEqual([]);
   });
 });
 

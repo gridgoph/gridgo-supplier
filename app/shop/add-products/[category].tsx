@@ -13,6 +13,7 @@ import { spacing } from "@/constants/theme";
 import {
   ADD_PRODUCTS_COPY as COPY,
   canTick,
+  expressPairAvailable,
   expressPairCompanion,
   pricesParamsForSelection,
   selectedNamesLine,
@@ -20,7 +21,8 @@ import {
   servicesIn,
 } from "@/lib/addProducts";
 import { liveGeneration } from "@/lib/live";
-import { useAddProducts, useAddProductsVisit, usePairWithPlans, usePicked } from "@/store/addProducts";
+import { SERVICE_LINE_MISSING_MESSAGE } from "@/lib/apiErrors";
+import { useAddProducts, useAddProductsVisit, usePairWithPlans, usePicked, useVisitField } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
 
@@ -41,6 +43,8 @@ export default function AddProductsServicesScreen() {
   const togglePairWithPlans = useAddProducts((state) => state.togglePairWithPlans);
   const picked = usePicked(code);
   const pairWithPlans = usePairWithPlans();
+  const lines = useVisitField((s) => s.lines, null);
+  const refusal = useVisitField((s) => (s.refusal?.step === "services" ? s.refusal : null), null);
   const [attempt, setAttempt] = useState(0);
 
   // Uses the visit's existing catalogue when already loaded for this acting
@@ -63,7 +67,7 @@ export default function AddProductsServicesScreen() {
   const services = catalogue ? servicesIn(catalogue, code) : [];
   // A tick on a service that has since closed or been added does not count.
   const live = picked.filter((id) => services.some((service) => service.id === id && canTick(service)));
-  const selected = selectedServicesFor(catalogue, code, live, { pairWithPlans });
+  const selected = selectedServicesFor(catalogue, code, live, { pairWithPlans, lines });
 
   return (
     <View className="gg-screen">
@@ -90,6 +94,8 @@ export default function AddProductsServicesScreen() {
             <ErrorNotice message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
           ) : null}
 
+          {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
+
           {catalogue && services.length === 0 ? (
             <EmptyState
               title="No services here yet"
@@ -104,6 +110,16 @@ export default function AddProductsServicesScreen() {
               {services.map((service) => {
                 const ticked = live.includes(service.id);
                 const companion = ticked ? expressPairCompanion(catalogue, service) : null;
+                const pair = companion ? expressPairAvailable(companion, lines) : null;
+                // Offered only where GRIDGO says the shop can save Plans; otherwise unticked, saying why.
+                const pairReason =
+                  pair && !pair.ok
+                    ? pair.reason === "missing"
+                      ? SERVICE_LINE_MISSING_MESSAGE
+                      : pair.reason === "contact_operations"
+                        ? COPY.services.lineChooseHint
+                        : null
+                    : null;
                 return (
                   <View key={service.id} className="gap-2">
                     <ServiceRow
@@ -114,8 +130,9 @@ export default function AddProductsServicesScreen() {
                     {companion ? (
                       <ExpressPairChoice
                         companion={companion}
-                        checked={pairWithPlans}
-                        onToggle={togglePairWithPlans}
+                        checked={Boolean(pair?.ok) && pairWithPlans}
+                        onToggle={pair?.ok ? togglePairWithPlans : undefined}
+                        unavailableReason={pairReason}
                       />
                     ) : null}
                   </View>

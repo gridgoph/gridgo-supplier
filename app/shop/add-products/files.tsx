@@ -1,105 +1,116 @@
-import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddProductsProgress } from "@/components/addProducts/AddProductsProgress";
+import { FormatChipCard } from "@/components/addProducts/FilesControls";
+import { SegmentedControl } from "@/components/controls/SegmentedControl";
 import { ErrorNotice } from "@/components/ErrorNotice";
-import { SecondaryButton } from "@/components/SecondaryButton";
+import { PrimaryButton } from "@/components/PrimaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
-import { resolvePriceSequence } from "@/lib/addProducts";
-import { defaultServiceDraft, unitPhrase } from "@/lib/addProductsPricing";
-import { liveGeneration } from "@/lib/live";
-import { useAddProducts, useAddProductsVisit, useAllPicked } from "@/store/addProducts";
+import { useAddProductsStep } from "@/hooks/useAddProductsStep";
+import { ADD_PRODUCTS_COPY } from "@/lib/addProducts";
+import { DEFAULT_FILES_CHOICE, FILE_CHIPS, LINK_CHIPS, filesClientsSee, type FilesMode } from "@/lib/addProductsSave";
+import { useAddProducts, useVisitField } from "@/store/addProducts";
 
-const OLD_FLOW = "/shop/add" as Href;
-const CATEGORY_START = "/shop/add-products" as Href;
+const COPY = ADD_PRODUCTS_COPY.files;
+
+const MODES = [
+  { value: "same_for_all", label: COPY.sameForAll },
+  { value: "just_this", label: COPY.justThis },
+] as const;
 
 /**
- * Add products placeholder for the next release (PR A3): Files you accept and
- * Review and go live. Keeps every price entry in `store/addProducts.ts` and
- * saves nothing to the server yet.
+ * Add products: "Files you accept" (gridgo-supplier#347, PR A3; reference
+ * image 5). Nothing is sent from here: the choice is kept for the visit and
+ * goes out with "Save and go live" in the one save. "Same for all my services"
+ * becomes the shop-wide set on every service line; "Just this service" stays
+ * on the listings saved in this visit.
  */
-export default function AddProductsFilesPlaceholder() {
+export default function AddProductsFilesScreen() {
+  const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ category?: string; services?: string }>();
-  const categoryParam = typeof params.category === "string" ? params.category : undefined;
-  const servicesParam = typeof params.services === "string" ? params.services : undefined;
+  const { ready, loadStatus, loadError, retry } = useAddProductsStep();
+  const files = useVisitField((s) => s.files, DEFAULT_FILES_CHOICE);
+  const refusal = useVisitField((s) => (s.refusal?.step === "files" ? s.refusal : null), null);
+  const setFilesMode = useAddProducts((s) => s.setFilesMode);
+  const toggleFileFormat = useAddProducts((s) => s.toggleFileFormat);
 
-  const [verifiedVisitGen] = useState<number | null>(() => {
-    const current = useAddProducts.getState();
-    const gen = liveGeneration();
-    return current.activeScreens > 0 && current.catalogue && current.generation === gen ? gen : null;
-  });
-  const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
-  const allPicked = useAllPicked();
-  const drafts = useAddProducts((s) => s.drafts);
-  const [attempt, setAttempt] = useState(0);
-  const ready = verifiedVisitGen !== null && verifiedVisitGen === liveGen && catalogue !== null;
-
-  useEffect(() => {
-    if (verifiedVisitGen !== null && verifiedVisitGen === liveGen) return;
-    let active = true;
-    void useAddProducts
-      .getState()
-      .loadForVisit(liveGen)
-      .then((outcome) => {
-        if (!active || liveGeneration() !== liveGen) return;
-        if (outcome === "not_open_yet") router.replace(OLD_FLOW);
-        else if (outcome === "ready") router.replace(CATEGORY_START);
-      });
-    return () => {
-      active = false;
-    };
-  }, [attempt, liveGen, verifiedVisitGen]);
-
-  const sequence = ready
-    ? resolvePriceSequence(catalogue, { category: categoryParam, services: servicesParam }, allPicked)
-    : [];
+  function goToReview() {
+    const scope: Record<string, string> = {};
+    if (typeof params.services === "string") scope.services = params.services;
+    else if (typeof params.category === "string") scope.category = params.category;
+    router.push({ pathname: "/shop/add-products/review", params: scope } as unknown as Href);
+  }
 
   return (
     <View className="gg-screen">
-      <ScrollView contentContainerStyle={{ paddingBottom: spacing.xl }}>
+      <ScrollView contentContainerStyle={{ paddingBottom: spacing.lg }}>
         <View className="gg-page gap-4 pt-4">
-          <AddProductsProgress step={3} label="Step 3 of 3 · Files" />
+          <AddProductsProgress step={3} label={COPY.progress} />
+          <View className="gap-1.5">
+            <Text className="text-h1 text-text-primary">{COPY.title}</Text>
+            <Text className="text-body text-text-secondary">{COPY.lede}</Text>
+          </View>
+
           {!ready && loadStatus !== "failed" ? (
             <View className="gap-3" testID="add-products-loading">
-              <SkeletonBlock className="h-36 w-full rounded-card" />
+              <SkeletonBlock className="h-56 w-full rounded-card" />
             </View>
           ) : null}
-          {!ready && loadStatus === "failed" && loadError ? (
-            <ErrorNotice message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
-          ) : null}
+          {!ready && loadStatus === "failed" && loadError ? <ErrorNotice message={loadError} onRetry={retry} /> : null}
+
           {ready ? (
-            <View className="gg-card gap-3" testID="add-products-files-placeholder">
-              <Text className="text-overline text-text-muted">COMING NEXT</Text>
-              <Text className="text-h3 text-text-primary">Files you accept and Review</Text>
-              <Text className="text-body text-text-secondary">
-                Choosing accepted files, Express ready times and saving to GRIDGO come in the next update. Nothing has been
-                saved yet. Your entered prices are kept if you go back.
-              </Text>
-              {sequence.length ? (
-                <View className="gap-2 border-t border-outline-subtle pt-3">
-                  {sequence.map((service) => {
-                    const draft = drafts[service.id] ?? defaultServiceDraft(service);
-                    const count = draft.prices.length;
-                    const priceSummary =
-                      count === 0 ? "No prices entered" : count === 1 ? "1 price" : `${count} prices`;
-                    return (
-                      <View key={service.id} className="flex-row items-center justify-between gap-2">
-                        <Text className="text-body font-bold text-text-primary">{service.name}</Text>
-                        <Text className="text-caption text-text-secondary">
-                          {`${priceSummary} · ${unitPhrase(draft.unit)}`}
-                        </Text>
-                      </View>
-                    );
-                  })}
-                </View>
-              ) : null}
-              <SecondaryButton label="Back to prices" onPress={() => router.back()} />
-            </View>
+            <>
+              {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
+              <SegmentedControl<FilesMode>
+                options={MODES}
+                value={files.mode}
+                onChange={setFilesMode}
+                accessibilityLabel={COPY.title}
+              />
+              <FormatChipCard
+                icon="upload"
+                title={COPY.uploadTitle}
+                hint={COPY.uploadHint}
+                chips={FILE_CHIPS}
+                ticked={files.formatCodes}
+                onToggle={toggleFileFormat}
+                testID="files-upload-card"
+              />
+              <FormatChipCard
+                icon="link"
+                title={COPY.linksTitle}
+                hint={COPY.linksHint}
+                chips={LINK_CHIPS}
+                ticked={files.formatCodes}
+                onToggle={toggleFileFormat}
+                testID="files-links-card"
+              />
+              <Text className="text-body text-text-muted">{COPY.helper}</Text>
+            </>
           ) : null}
         </View>
       </ScrollView>
+
+      {ready ? (
+        <View
+          className="gap-2.5 border-t border-outline-subtle bg-surface px-4 pt-3"
+          style={{ paddingBottom: insets.bottom + spacing.md }}
+        >
+          <View className="flex-row items-baseline justify-between gap-3">
+            <Text className="shrink-0 text-body text-text-muted">{COPY.clientsSee}</Text>
+            <Text className="min-w-0 flex-1 text-right text-body text-text-primary" testID="files-clients-see">
+              {filesClientsSee(files.formatCodes)}
+            </Text>
+          </View>
+          {/* GRIDGO takes at least one file type or link; with none ticked there is nothing to save. */}
+          {files.formatCodes.length ? (
+            <PrimaryButton label={COPY.save} hint={COPY.saveLocal} testID="files-save" onPress={goToReview} />
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 }

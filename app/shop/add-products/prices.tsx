@@ -35,6 +35,7 @@ import {
   useAllPicked,
   useServiceDraft,
   useServicePrefill,
+  useVisitField,
 } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
@@ -108,6 +109,20 @@ export default function AddProductsPricesScreen() {
   const stepMinimumOrder = useAddProducts((s) => s.stepMinimumOrder);
   const setReadyTime = useAddProducts((s) => s.setReadyTime);
   const setActiveExtraKey = useAddProducts((s) => s.setActiveExtraKey);
+  // A save GRIDGO refused on this service's table (Review sent the shop back here).
+  const serviceId = service?.id ?? null;
+  const refusal = useVisitField(
+    (s) =>
+      s.refusal && s.refusal.serviceId === serviceId && (s.refusal.step === "prices" || s.refusal.step === "ready_time")
+        ? s.refusal
+        : null,
+    null,
+  );
+  const refusedExtra = refusal?.optionKey?.split(".")[2] ?? null;
+
+  useEffect(() => {
+    if (service && refusedExtra) setActiveExtraKey(service, refusedExtra);
+  }, [refusedExtra, service, setActiveExtraKey]);
 
   if (!readyForPrices) {
     return (
@@ -231,6 +246,8 @@ export default function AddProductsPricesScreen() {
           <Text className="text-body text-text-secondary">{subtitle}</Text>
         </View>
 
+        {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
+
         {showUnitBar ? (
           <PriceUnitBar
             units={units}
@@ -250,6 +267,7 @@ export default function AddProductsPricesScreen() {
           onChangeCell={(key, raw) => setCellPrice(activeService, key, raw)}
           onSelectExtra={(extraKey) => setActiveExtraKey(activeService, extraKey)}
           onRenameRow={openRenameRowSheet}
+          refusedKey={refusal?.optionKey ?? null}
         />
 
         {activeService.minimumOrder ? (

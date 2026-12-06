@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { router, type Href } from "expo-router";
+import { router, useNavigation, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddProductsProgress } from "@/components/addProducts/AddProductsProgress";
@@ -11,7 +11,8 @@ import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import { ADD_PRODUCTS_COPY as COPY } from "@/lib/addProducts";
 import { liveGeneration } from "@/lib/live";
-import { useAddProducts, useAddProductsVisit } from "@/store/addProducts";
+import { askConfirm } from "@/store/sheets";
+import { useAddProducts, useAddProductsVisit, visitHasEntries } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
 
@@ -27,6 +28,31 @@ export default function AddProductsCategoryScreen() {
   const insets = useSafeAreaInsets();
   const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
   const [attempt, setAttempt] = useState(0);
+  const navigation = useNavigation();
+  const leaving = useRef(false);
+
+  // Leaving the flow (this is its first screen) asks once before ticks and
+  // typed prices are dropped. Hardware back and the header chevron both land here.
+  useEffect(() => {
+    return navigation.addListener("beforeRemove", (event) => {
+      if (leaving.current || !visitHasEntries(useAddProducts.getState())) return;
+      event.preventDefault();
+      void askConfirm(
+        {
+          question: COPY.leave.question,
+          consequence: COPY.leave.consequence,
+          confirmLabel: COPY.leave.confirm,
+          cancelLabel: COPY.leave.cancel,
+          destructive: true,
+        },
+        "/shop/confirm" as Href,
+      ).then((leave) => {
+        if (!leave) return;
+        leaving.current = true;
+        navigation.dispatch(event.data.action);
+      });
+    });
+  }, [navigation]);
 
   useEffect(() => {
     let active = true;
