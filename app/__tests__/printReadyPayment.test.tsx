@@ -162,6 +162,38 @@ describe("It's ready for a role that never sees the payment (Staff, Manager, PIN
     expect(screen.queryByText(READY_REFUSED_FOR_PAYMENT)).toBeNull();
   });
 
+  it("claims no check under way: a turned-back receipt looks the same from here", async () => {
+    // Operations may have rejected the receipt: nothing is being checked then.
+    expect(READY_REFUSED_FOR_PAYMENT).not.toMatch(/checking/i);
+    expect(READY_REFUSED_FOR_PAYMENT).toMatch(/not confirmed yet/);
+  });
+
+  it("says Check again marks the job ready, since it sends the same step", async () => {
+    jest.mocked(api.transitionOrder).mockRejectedValueOnce(new ApiError(409, { error: "payment_required" }));
+    await render(<ExpressJobCard job={staffJob()} reload={jest.fn(async () => undefined)} staff />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("express-card-ready"));
+    });
+    expect(screen.getByText("Check again")).toBeTruthy();
+    expect(screen.getByText("Marks it ready if confirmed")).toBeTruthy();
+  });
+
+  it("lets a newer refusal that is not about payment replace the payment notice", async () => {
+    jest.mocked(api.transitionOrder)
+      .mockRejectedValueOnce(new ApiError(409, { error: "payment_required" }))
+      .mockRejectedValueOnce(new ApiError(409, { error: "claim_hold_active" }));
+    await render(<ExpressJobCard job={staffJob()} reload={jest.fn(async () => undefined)} staff />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("express-card-ready"));
+    });
+    expect(screen.getByText(READY_REFUSED_FOR_PAYMENT)).toBeTruthy();
+    await act(async () => {
+      fireEvent.press(screen.getByText("Check again"));
+    });
+    expect(screen.queryByText(READY_REFUSED_FOR_PAYMENT)).toBeNull();
+    expect(screen.queryByTestId("ready-waits-on-payment")).toBeNull();
+  });
+
   it("drops the notice once the job moves on", async () => {
     jest.mocked(api.transitionOrder).mockRejectedValueOnce(new ApiError(409, { error: "payment_required" }));
     const reload = jest.fn(async () => undefined);

@@ -81,6 +81,8 @@ export function useExpressCard(job: api.Order, reload: () => Promise<unknown>) {
         setRefusedAt(standing);
         return false;
       }
+      // A newer answer that is not about payment is the one that stands.
+      setRefusedAt(null);
       const photoStep = isProductionPhotoRequired(e) ? "/job/[id]/progress-photo" : PHOTO_STEP_FOR[apiErrorCode(e)];
       if (photoStep) {
         // GRIDGO keeps its photo gates on Express too: open the step it asked for.

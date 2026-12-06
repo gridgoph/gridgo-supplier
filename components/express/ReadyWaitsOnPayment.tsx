@@ -35,7 +35,13 @@ export function ReadyWaitsOnPayment({
         <Text className="min-w-0 flex-1 text-body text-text-primary">{wait.text}</Text>
       </View>
       {wait.kind === "retry" ? (
-        <SecondaryButton label={busy ? "Checking…" : "Check again"} disabled={busy} onPress={onCheckAgain} />
+        // It sends the same step as It's ready, so it says what a yes does.
+        <SecondaryButton
+          label={busy ? "Checking…" : "Check again"}
+          hint="Marks it ready if confirmed"
+          disabled={busy}
+          onPress={onCheckAgain}
+        />
       ) : null}
     </View>
   );

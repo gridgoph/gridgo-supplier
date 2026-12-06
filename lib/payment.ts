@@ -143,12 +143,14 @@ export const READY_WAITS_ON_RESEND =
 /**
  * GRIDGO's last answer, when the job's own record cannot say the wait is over:
  * Staff, Managers and PIN workers are never sent payment fields, so for them
- * nothing on the phone can clear this by itself. It says what GRIDGO answered
- * and the shop taps Check again; it promises no automatic update. (When GRIDGO
- * adds a payment-free readiness signal to the work projection, this reads that.)
+ * nothing on the phone can clear this by itself. It says only what the phone
+ * knows — the payment is not confirmed — never that a check is under way: a
+ * receipt Operations turned back is waiting on the client, not on GRIDGO. The
+ * shop taps Check again; it promises no automatic update. (When GRIDGO adds a
+ * payment-free readiness signal to the work projection, this reads that.)
  */
 export const READY_REFUSED_FOR_PAYMENT =
-  "You can't mark this ready yet: GRIDGO is still checking the client's payment.";
+  "The client's payment is not confirmed yet, so this job can't be marked ready.";
 
 /**
  * How "It's ready" waits on the payment, if it does:
