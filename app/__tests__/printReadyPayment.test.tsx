@@ -5,8 +5,9 @@ import { ExpressJobCard } from "@/components/express/ExpressJobCard";
 import * as api from "@/lib/api";
 import { ApiError } from "@/lib/apiErrors";
 import { setLiveOwner } from "@/lib/live";
-import { READY_WAITS_ON_PAYMENT, readyWaitsOnPayment } from "@/lib/payment";
+import { READY_REFUSED_FOR_PAYMENT, READY_WAITS_ON_PAYMENT, READY_WAITS_ON_RESEND, readyWaitsOnPayment } from "@/lib/payment";
 import owner from "@/lib/__tests__/fixtures/expressProductionOwner.json";
+import staffRead from "@/lib/__tests__/fixtures/expressProductionStaff.json";
 
 /**
  * "It's ready" on an accept-first Express delivery whose payment GRIDGO has
@@ -39,6 +40,19 @@ function job(status: string, extra: Record<string, unknown> = {}): api.Order {
     payments: { ...owner.payments, initial: { ...owner.payments.initial, status } },
     shopAcceptance: { ...owner.shopAcceptance, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
     expressOrder: { ...owner.expressOrder, status: "printing", acceptFlow: 2, ...extra },
+  } as unknown as api.Order;
+}
+
+/** The same job as Staff, a Manager or a PIN worker reads it: GRIDGO sends no payment fields. */
+function staffJob(extra: Record<string, unknown> = {}): api.Order {
+  return {
+    ...staffRead,
+    id: "ord_pay",
+    state: "production",
+    fulfillmentMode: "delivery",
+    shopAcceptance: { ...staffRead.shopAcceptance, deadlineAt: new Date(Date.now() + 60_000).toISOString() },
+    expressOrder: { ...staffRead.expressOrder, status: "printing", acceptFlow: 2 },
+    ...extra,
   } as unknown as api.Order;
 }
 
@@ -84,7 +98,9 @@ describe("It's ready on the Print screen", () => {
     });
 
     expect(api.transitionOrder).toHaveBeenCalledWith("ord_pay", "ready_for_dispatch", expect.anything());
-    expect(await screen.findByText(READY_WAITS_ON_PAYMENT)).toBeTruthy();
+    // The record does not explain the wait, so nothing promises it clears by itself.
+    expect(await screen.findByText(READY_REFUSED_FOR_PAYMENT)).toBeTruthy();
+    expect(screen.getByText("Check again")).toBeTruthy();
     expect(screen.getByTestId("print-ready")).toBeTruthy();
   });
 
@@ -123,6 +139,91 @@ describe("It's ready on the Print screen", () => {
   });
 });
 
+describe("It's ready for a role that never sees the payment (Staff, Manager, PIN worker)", () => {
+  it("says what GRIDGO answered, promises no automatic update, and offers Check again", async () => {
+    jest.mocked(api.getOrder).mockResolvedValue(staffJob());
+    jest.mocked(api.transitionOrder).mockRejectedValueOnce(new ApiError(409, { error: "payment_required" }));
+    await render(<PrintScreen />);
+    expect(screen.queryByTestId("ready-waits-on-payment")).toBeNull();
+    await act(async () => {
+      fireEvent.press(await screen.findByTestId("print-ready"));
+    });
+
+    expect(await screen.findByText(READY_REFUSED_FOR_PAYMENT)).toBeTruthy();
+    expect(screen.queryByText(/updates by itself/)).toBeNull();
+    expect(screen.queryByText(/₱/)).toBeNull();
+
+    // Operations confirmed meanwhile: the retry goes through and the notice goes with it.
+    jest.mocked(api.transitionOrder).mockResolvedValueOnce(staffJob({ state: "ready_for_dispatch" }));
+    await act(async () => {
+      fireEvent.press(screen.getByText("Check again"));
+    });
+    expect(api.transitionOrder).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText(READY_REFUSED_FOR_PAYMENT)).toBeNull();
+  });
+
+  it("drops the notice once the job moves on", async () => {
+    jest.mocked(api.transitionOrder).mockRejectedValueOnce(new ApiError(409, { error: "payment_required" }));
+    const reload = jest.fn(async () => undefined);
+    const view = await render(<ExpressJobCard job={staffJob()} reload={reload} staff />);
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("express-card-ready"));
+    });
+    expect(screen.getByText(READY_REFUSED_FOR_PAYMENT)).toBeTruthy();
+    await view.rerender(<ExpressJobCard job={staffJob({ state: "supplier_self_qc" })} reload={reload} staff />);
+    expect(screen.queryByText(READY_REFUSED_FOR_PAYMENT)).toBeNull();
+  });
+
+  it("keeps the Owner's notice that clears by itself", async () => {
+    await render(<ExpressJobCard job={job("pending_confirmation")} reload={jest.fn(async () => undefined)} staff={false} />);
+    expect(screen.getByText(READY_WAITS_ON_PAYMENT)).toBeTruthy();
+    expect(screen.queryByText("Check again")).toBeNull();
+  });
+});
+
+describe("a brief failed read on the Print screen", () => {
+  it("keeps the job, the refusal and the payment check going when the read after a refusal fails once", async () => {
+    jest.useFakeTimers();
+    jest.mocked(api.getOrder).mockResolvedValue(job("pending_confirmation"));
+    jest.mocked(api.transitionOrder).mockRejectedValue(new ApiError(409, { error: "payment_required" }));
+    await render(<PrintScreen />);
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(0);
+    });
+    // The phone changes connections just as the shop taps.
+    jest.mocked(api.getOrder).mockRejectedValueOnce(new TypeError("Network request failed"));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("print-ready"));
+      await jest.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.queryByText("This job is not reachable")).toBeNull();
+    expect(screen.getByTestId("print-ready")).toBeTruthy();
+    expect(screen.getByTestId("ready-waits-on-payment")).toBeTruthy();
+
+    const reads = jest.mocked(api.getOrder).mock.calls.length;
+    jest.mocked(api.getOrder).mockResolvedValue(job("confirmed"));
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(15_000);
+    });
+    expect(jest.mocked(api.getOrder).mock.calls.length).toBeGreaterThan(reads);
+    expect(screen.queryByTestId("ready-waits-on-payment")).toBeNull();
+  });
+
+  it("still says the job is gone when GRIDGO takes it away", async () => {
+    jest.mocked(api.getOrder).mockResolvedValueOnce(job("pending_confirmation"));
+    await render(<PrintScreen />);
+    await screen.findByTestId("print-ready");
+    jest.mocked(api.getOrder).mockRejectedValue(new ApiError(404, { error: "not_found" }));
+    jest.mocked(api.transitionOrder).mockRejectedValue(new ApiError(409, { error: "payment_required" }));
+    await act(async () => {
+      fireEvent.press(screen.getByTestId("print-ready"));
+    });
+    expect(await screen.findByText("This job is not reachable")).toBeTruthy();
+    expect(screen.queryByTestId("print-ready")).toBeNull();
+  });
+});
+
 describe("It's ready on the Home card", () => {
   it("says the job waits on GRIDGO's payment check, and keeps a payment refusal in those words", async () => {
     await render(<ExpressJobCard job={job("pending_confirmation")} reload={jest.fn(async () => undefined)} staff={false} />);
@@ -136,6 +237,11 @@ describe("It's ready on the Home card", () => {
     await act(async () => {
       fireEvent.press(screen.getByTestId("express-card-ready"));
     });
-    expect(screen.getByText(READY_WAITS_ON_PAYMENT)).toBeTruthy();
+    expect(screen.getByText(READY_REFUSED_FOR_PAYMENT)).toBeTruthy();
+  });
+
+  it("says a turned-back receipt plainly to the Owner", async () => {
+    await render(<ExpressJobCard job={job("not_submitted")} reload={jest.fn(async () => undefined)} staff={false} />);
+    expect(screen.getByText(READY_WAITS_ON_RESEND)).toBeTruthy();
   });
 });

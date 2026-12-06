@@ -76,7 +76,10 @@ function FocusedPrint({ id }: { id: string }) {
   const instruction = showRace ? "Do not print yet. GRIDGO is processing a file replacement."
     : canStart ? "Start printing to open the current production file." : "This job is not ready to print.";
   return (
-    <FlowScreen loading={loading} error={error} onRetry={() => void reload()} title="Print it"
+    // A job already on screen stays through a read that did not get through, so
+    // the footer, its last answer and the payment check survive a dropped
+    // connection. A job GRIDGO took away is cleared by useJob (403/404).
+    <FlowScreen loading={loading && !job} error={job ? null : error} onRetry={() => void reload()} title="Print it"
       subject={job?.title} lede={job ? ledeOf(job) : undefined} actionError={startError} footer={controls}>
       {job ? <FileReplacementPanel job={job} reload={reload} /> : null}
       {job && !held && (printing ? <PrintBody job={job} />
@@ -127,8 +130,10 @@ const PAYMENT_CHECK_POLL_MS = 10_000;
 
 function Footer({ job, reload }: { job: Order; reload: () => Promise<unknown> }) {
   const card = useExpressCard(job, reload);
-  const waiting = card.waitingOnPayment;
-  // The live stream usually says when Operations confirms; this read covers a dropped one.
+  const wait = card.paymentWait;
+  // Only a wait the job's own record shows can clear on a read: the live
+  // stream usually says when Operations confirms, and this covers a dropped one.
+  const waiting = wait?.kind === "auto";
   useEffect(() => {
     if (!waiting) return;
     const timer = setInterval(() => void reload(), PAYMENT_CHECK_POLL_MS);
@@ -139,7 +144,15 @@ function Footer({ job, reload }: { job: Order; reload: () => Promise<unknown> })
   }
   return (
     <View className="gap-2">
-      {waiting ? <ReadyWaitsOnPayment /> : null}
+      {wait ? (
+        <ReadyWaitsOnPayment
+          wait={wait}
+          busy={card.busy === "ready"}
+          onCheckAgain={async () => {
+            if (await card.ready()) router.navigate("/(tabs)/home");
+          }}
+        />
+      ) : null}
       {card.error ? (
         <Text className="text-body text-error" accessibilityRole="alert">
           {card.error}

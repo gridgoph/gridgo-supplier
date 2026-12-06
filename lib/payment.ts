@@ -135,3 +135,37 @@ export function readyWaitsOnPayment(
 /** What the shop is told while "It's ready" waits on GRIDGO's payment check. */
 export const READY_WAITS_ON_PAYMENT =
   "Waiting on GRIDGO's payment check. You can mark this ready as soon as the client's payment is confirmed. This updates by itself.";
+
+/** The same wait when the client's receipt was turned back and the payment has not arrived. */
+export const READY_WAITS_ON_RESEND =
+  "The client's payment has not arrived yet. You can mark this ready once GRIDGO confirms it. This updates by itself.";
+
+/**
+ * GRIDGO's last answer, when the job's own record cannot say the wait is over:
+ * Staff, Managers and PIN workers are never sent payment fields, so for them
+ * nothing on the phone can clear this by itself. It says what GRIDGO answered
+ * and the shop taps Check again; it promises no automatic update. (When GRIDGO
+ * adds a payment-free readiness signal to the work projection, this reads that.)
+ */
+export const READY_REFUSED_FOR_PAYMENT =
+  "You can't mark this ready yet: GRIDGO is still checking the client's payment.";
+
+/**
+ * How "It's ready" waits on the payment, if it does:
+ * - `auto`: the job's own record shows the wait (an Owner read), and a later
+ *   read clears it — `text` says which wait.
+ * - `retry`: GRIDGO refused for want of payment and the record cannot say when
+ *   that ends, so the shop is offered Check again.
+ */
+export type ReadyPaymentWait = { kind: "auto"; text: string } | { kind: "retry"; text: string };
+
+export function readyPaymentWait(
+  order: Partial<Pick<Order, "payments" | "paymentMethod" | "fulfillmentMode" | "expressOrder">>,
+  refused: boolean,
+): ReadyPaymentWait | null {
+  if (readyWaitsOnPayment(order)) {
+    const resend = clientPaymentStanding(order) === "not_received";
+    return { kind: "auto", text: resend ? READY_WAITS_ON_RESEND : READY_WAITS_ON_PAYMENT };
+  }
+  return refused ? { kind: "retry", text: READY_REFUSED_FOR_PAYMENT } : null;
+}

@@ -235,8 +235,8 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
         </View>
       )}
 
-      {!stopped && !discussing && stage === "working" && job.state !== "payment_authorized" && card.waitingOnPayment ? (
-        <ReadyWaitsOnPayment />
+      {!stopped && !discussing && stage === "working" && job.state !== "payment_authorized" && card.paymentWait ? (
+        <ReadyWaitsOnPayment wait={card.paymentWait} busy={card.busy === "ready"} onCheckAgain={() => void card.ready()} />
       ) : null}
 
       {card.error ? (
