@@ -33,6 +33,54 @@ export function formatClockTime(date: Date, opts?: { seconds?: boolean }): strin
   });
 }
 
+/** The shops' zone. Manila keeps no daylight saving, so its day is UTC+8 all year. */
+const SHOP_TIME_ZONE = "Asia/Manila";
+const SHOP_OFFSET_MS = 8 * 3_600_000;
+
+/** The Manila calendar day an instant falls on, whatever zone the phone is set to. */
+function shopDayKey(at: Date): string {
+  return new Date(at.getTime() + SHOP_OFFSET_MS).toISOString().slice(0, 10);
+}
+
+/**
+ * A promised time with its day when that is not today: "9:38 PM",
+ * "9:38 PM tomorrow", or the full date further out. A bare clock time read
+ * the evening before meant the next morning (e2e dev run, 6 Dec).
+ *
+ * Said in Manila time, with Manila's today and tomorrow, whatever zone the
+ * phone is set to: a phone left on another zone turned 12:10 AM tomorrow into
+ * "4:10 PM" (proved under other zones by `lib/zoneChecks`).
+ */
+export function formatDueTime(iso: string | null | undefined, now: Date = new Date()): string {
+  if (!iso) return "";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "";
+  const time = at.toLocaleTimeString("en-PH", { hour: "numeric", minute: "2-digit", timeZone: SHOP_TIME_ZONE });
+  const day = shopDayKey(at);
+  if (day === shopDayKey(now)) return time;
+  if (day === shopDayKey(new Date(now.getTime() + 86_400_000))) return `${time} tomorrow`;
+  return formatDueFull(iso);
+}
+
+/**
+ * A promised time with its date, in Manila time: "Mon, Dec 7, 12:10 AM". The
+ * job docket's "Ready by" uses it so it names the same time as the tracker's
+ * estimate beside it, whatever zone the phone is set to.
+ */
+export function formatDueFull(iso: string | null | undefined): string {
+  if (!iso) return "Not set";
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return "Not set";
+  return at.toLocaleString("en-PH", {
+    weekday: "short",
+    month: "short",
+    day: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
+    timeZone: SHOP_TIME_ZONE,
+  });
+}
+
 export function formatDeadlineFull(iso: string | null | undefined): string {
   if (!iso) return "Not set";
   const d = new Date(iso);

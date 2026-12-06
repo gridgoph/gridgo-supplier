@@ -43,7 +43,7 @@ import { OrderReference } from "@/components/OrderReference";
 import { counterWorkLine, fulfilmentLine, paymentLine, paymentLineBeside } from "@/lib/todo";
 import { canReportProgress, trackerOf } from "@/lib/tracker";
 import { acceptWindow } from "@/lib/acceptWindow";
-import { formatDeadlineFull, shopDueAt } from "@/lib/dates";
+import { formatDueFull, shopDueAt } from "@/lib/dates";
 import { waitsForDispatch } from "@/lib/dispatchHours";
 import { EXPRESS_JOB_NOTE, isExpressOrder } from "@/lib/express";
 import { clientOnTheWay, expressView, fileReplacement, pinHandover } from "@/lib/expressOrder";
@@ -379,7 +379,7 @@ export default function JobWorkspaceScreen() {
           <SchedulingNotice order={job} />
           {dueAt ? (
             <Text className="text-body-lg text-text-secondary">
-              Ready by {formatDeadlineFull(dueAt)}
+              Ready by {formatDueFull(dueAt)}
             </Text>
           ) : null}
           {reviewPaused ? (

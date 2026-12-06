@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 
 import FinishedProductsScreen from "@/app/job/[id]/finished";
 import * as api from "@/lib/api";
@@ -92,6 +92,21 @@ it("confirms, attaches every photo, then asks GRIDGO to review them", async () =
   await view.unmount();
 });
 
+it("says Sent the moment GRIDGO takes the photos, without waiting on the next read (e2e dev run, 6 Dec)", async () => {
+  mockItems = [stored("a", "file_a")];
+  (api.getOrder as jest.Mock)
+    .mockResolvedValueOnce(job())
+    // A slow read of the job must not hold the screen on the capture buttons.
+    .mockReturnValue(new Promise(() => undefined));
+  const view = await render(<FinishedProductsScreen />);
+  await fireEvent.press(await screen.findByLabelText("Send for review"));
+  expect(api.submitFinishedProducts).toHaveBeenCalledWith("ord_1");
+  expect(await screen.findByText("Sent for review")).toBeTruthy();
+  expect(screen.queryByLabelText("Take a photo")).toBeNull();
+  expect(screen.getByText("Back to job")).toBeTruthy();
+  await view.unmount();
+});
+
 it("sends nothing when the shop says not yet", async () => {
   (askConfirm as jest.Mock).mockResolvedValueOnce(false);
   mockItems = [stored("a", "file_a")];
@@ -126,6 +141,8 @@ it("shows a refusal in GRIDGO's words and keeps the photos ready to send again",
   expect(api.attachFinishedProductPhoto).toHaveBeenCalledWith("file_a", "ord_1");
   expect(await screen.findByText(/Photos GRIDGO already reviewed cannot be sent again/)).toBeTruthy();
   expect(screen.queryByText(/finished_product_photo_required/)).toBeNull();
+  // Beside the pinned Send for review, not under the photos out of view at 360×640.
+  expect(within(screen.getByTestId("flow-footer")).getByText(/Photos GRIDGO already reviewed cannot be sent again/)).toBeTruthy();
   await view.unmount();
 });
 

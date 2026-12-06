@@ -1,5 +1,5 @@
 import type { Order } from "@/lib/api";
-import { formatDeadlineTime } from "@/lib/dates";
+import { formatDeadlineTime, formatDueTime } from "@/lib/dates";
 
 /**
  * The live tracker GRIDGO puts on every order (gridgo-api
@@ -91,13 +91,14 @@ export function stepTitle(step: TrackerStep, delivery: boolean): string {
  * "about 3:30 PM" for a ready time still to come. Null when there is nothing
  * true to say yet.
  */
-export function stepDetail(step: TrackerStep): string | null {
+export function stepDetail(step: TrackerStep, now: Date = new Date()): string | null {
   const time = formatDeadlineTime(step.at);
   if (step.key === "printing") {
     return [time ? `Started ${time}` : null, step.byFirstName].filter(Boolean).join(" · ") || null;
   }
   if (step.status === "upcoming" && step.key === "ready") {
-    const expected = formatDeadlineTime(step.expectedAt);
+    // A ready time still to come may be tomorrow's: it carries its day.
+    const expected = formatDueTime(step.expectedAt, now);
     return expected ? `about ${expected}` : null;
   }
   const by = step.byFirstName ? `by ${step.byFirstName}` : null;

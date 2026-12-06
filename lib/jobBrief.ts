@@ -1,6 +1,6 @@
 import type { Order } from "@/lib/api";
 import { formatPhp } from "@/lib/api";
-import { formatDeadlineFull } from "@/lib/dates";
+import { formatDueFull } from "@/lib/dates";
 import { custodyForOrder } from "@/lib/handoff";
 import { isExpressDocumentOrder } from "@/lib/expressOrder";
 import { primaryAction } from "@/lib/jobState";
@@ -197,7 +197,7 @@ export function approvalSummary(order: BriefOrder): { summary: string; empty: bo
 export function deliverySummary(order: BriefOrder): string {
   const details = jobDetailsOf(order);
   const zone = details && details.zone !== NOT_SPECIFIED ? ` · ${details.zone}` : "";
-  if (order.readyBy) return `Ready by ${formatDeadlineFull(order.readyBy)}${zone}`;
+  if (order.readyBy) return `Ready by ${formatDueFull(order.readyBy)}${zone}`;
   return `Date not set yet${zone}`;
 }
 

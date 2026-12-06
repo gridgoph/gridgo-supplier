@@ -726,6 +726,20 @@ describe("the newer handover (rider packs, docs/SHOP_HANDOVER_API.md)", () => {
     expect(presentJobStatus(order).label).toBe("Approved");
   });
 
+  it("leads with Ready for rider pickup once approved, with an owed proof second (e2e dev run, 6 Dec)", () => {
+    const order = v2({
+      id: "o1",
+      state: "supplier_self_qc",
+      payoutMilestones: escrow(),
+      shopHandover: { finished: SENT, review: { at: "2026-10-15T03:00:00.000Z", decision: "approved", note: "" } },
+    });
+    expect(actionsForJob(order).map((a) => [a.kind, a.primary])).toEqual([
+      ["ready_for_pickup", true],
+      ["add_proof", false],
+    ]);
+    expect(primaryAction(order)?.label).toBe("Ready for rider pickup");
+  });
+
   it("asks for new photos after a review sent back", () => {
     const rejected = { at: "2026-10-15T03:00:00.000Z", decision: "rejected", note: "Reprint two copies" };
     const order = v2({

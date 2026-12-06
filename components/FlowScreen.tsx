@@ -31,8 +31,13 @@ type Props = {
    * phone and the step's one button must stay on screen. Android only: iOS
    * form sheets can size the first scroll view to the whole sheet and hide a
    * sibling footer, so iOS keeps the action at the end of the scroll.
+   *
+   * `"always"` pins it on every platform, for a pushed screen (never a form
+   * sheet) whose content runs past the fold above its one step: Send for
+   * review and Ready for rider pickup sat below an 844-high phone (e2e dev
+   * run, 6 Dec, shots 168 and 180).
    */
-  pinFooter?: boolean;
+  pinFooter?: boolean | "always";
   /**
    * A visible way out while the job loads or after its read failed, for a
    * sheet drawn without a header: the footer, with its own way back, only
@@ -133,7 +138,7 @@ export function FlowScreen({
     </View>
   );
 
-  if (pinFooter && Platform.OS === "android") {
+  if (pinFooter === "always" || (pinFooter && Platform.OS === "android")) {
     return (
       <View className="gg-screen">
         <FormScrollView
@@ -145,7 +150,6 @@ export function FlowScreen({
         >
           {heading}
           <View className="mt-8 gap-6">{children}</View>
-          {actionErrorBlock}
         </FormScrollView>
         {/* `opened` hands back the inset: the navigation bar is under the keyboard while it is up. */}
         <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }}>
@@ -155,6 +159,8 @@ export function FlowScreen({
             style={{ paddingBottom: insets.bottom + spacing.lg }}
             onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
           >
+            {/* A pinned action is pressed from the first screenful: its refusal stands beside it. */}
+            {actionError ? <ErrorNotice message={actionError} /> : null}
             {footer}
           </View>
         </KeyboardStickyView>

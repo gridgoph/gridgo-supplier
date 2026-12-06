@@ -1,4 +1,4 @@
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
 import { presentAlertBody, presentAlertTitle } from "@/lib/alertStages";
 import { openAlertStream, type AlertStreamHandle } from "@/lib/alertStream";
@@ -18,7 +18,29 @@ import { shouldToast, useToasts, useViewing } from "@/store/toasts";
  * reconciles all resources, and an unavailable stream falls back to a read
  * every 30 seconds while foregrounded. Backgrounding closes the connection.
  * Only newly dated, unseen notifications may toast; replay still refreshes data.
+ *
+ * A fresh start (mount, sign-in) does not broadcast before the stream is up:
+ * the screens mounting with it read their own data, so the stream reads only
+ * its own inbox. Its first connect reconciles every resource once, because a
+ * change between those first reads and the subscription sends no notification
+ * (an Operations payment confirmation emits only invalidations, which a
+ * not-yet-open stream never sees). The inbox replay that connect sends
+ * (notifications dated before the connect, for `REPLAY_GRACE_MS`) is folded
+ * into that one reconciliation rather than repeating it per notification.
+ * Broadcasting at start and per replayed notification made Home send 34
+ * requests on a cold load (e2e dev run, 6 Dec).
+ *
+ * A failed inbox read is retried with backoff (`RETRY_MS`, up to
+ * `RETRY_MAX_MS`), reconciling every resource when it does: the screens' own
+ * first reads likely failed with it. A restart under the same login (another
+ * shop, role or worker acting, an approval) is not a fresh mount: the screens
+ * on show hold the previous context's data, so it reconciles every resource.
+ * Resume, reconnect, fallback and a new notification reconcile as before.
  */
+const REPLAY_GRACE_MS = 3_000;
+const RETRY_MS = 5_000;
+const RETRY_MAX_MS = 30_000;
+
 export function useAlertStream(enabled = true): void {
   const userId = useSession((s) => s.user?.id ?? null);
   const verification = useSession((s) => s.user?.verificationStatus);
@@ -26,8 +48,12 @@ export function useAlertStream(enabled = true): void {
   // Who the app is acting for: a role, shop or worker change starts a new live
   // generation, so the stream restarts inside it rather than dropping every hint.
   const acting = useSession(actingContextKey);
+  // The login the last stream ran for: a restart under it is a context change, not a mount.
+  const lastLogin = useRef<string | null>(null);
   useEffect(() => {
     if (!enabled || !userId || held) return;
+    const sameLogin = lastLogin.current === userId;
+    lastLogin.current = userId;
     const generation = liveGeneration();
     const startedAt = Date.now();
     let stopped = false;
@@ -38,6 +64,12 @@ export function useAlertStream(enabled = true): void {
     let refreshing = false;
     const pending = new Set<string>();
     const seen = new Set<string>();
+    // Notifications dated before this instant, arriving before `replayUntil`,
+    // are the connect's replay: the connect's own reconciliation covers them.
+    let connectedAt = 0;
+    let replayUntil = 0;
+    let retryMs = RETRY_MS;
+    let retry: ReturnType<typeof setTimeout> | null = null;
     const current = () => !stopped && generation === liveGeneration();
     async function flush() {
       timer = null;
@@ -54,7 +86,17 @@ export function useAlertStream(enabled = true): void {
           try {
             // An unanswered call in the inbox may still be ringing; `store/call.ts` decides.
             useCall.getState().noticeIncoming(await useAlertsStore.getState().refresh());
-          } catch { /* Next live event/resume or fallback catches up. */ }
+            retryMs = RETRY_MS;
+          } catch {
+            // Retry, and reconcile every screen then: their reads likely failed too.
+            if (!retry && current()) {
+              retry = setTimeout(() => {
+                retry = null;
+                if (current() && foreground) invalidate("*");
+              }, retryMs);
+              retryMs = Math.min(retryMs * 2, RETRY_MAX_MS);
+            }
+          }
         }
       } finally {
         refreshing = false;
@@ -65,16 +107,29 @@ export function useAlertStream(enabled = true): void {
       pending.add(resource);
       if (!timer && !refreshing) timer = setTimeout(() => void flush(), 80);
     });
-    function start() {
+    function start(fresh: boolean) {
       if (!current()) return;
       handle?.close();
       // Even offline startup must load data and retry; no inbox preflight can block the transport.
-      invalidate("*");
+      if (fresh) {
+        // Screens mounting now read their own data: only the inbox is the stream's.
+        pending.add("notifications");
+        if (!timer && !refreshing) timer = setTimeout(() => void flush(), 80);
+      } else {
+        invalidate("*");
+      }
       handle = openAlertStream({
         onStatus: (connected) => {
           if (!current()) return;
           live = connected;
-          if (connected) invalidate("*");
+          if (!connected) {
+            replayUntil = 0;
+            return;
+          }
+          // Subscribed: one read of everything catches what moved before this.
+          connectedAt = Date.now();
+          replayUntil = connectedAt + REPLAY_GRACE_MS;
+          invalidate("*");
         },
         onResumeUnavailable: () => { if (current()) invalidate("*"); },
         // Removed from the shop's team: drop the shop now, not on the next tap.
@@ -86,7 +141,8 @@ export function useAlertStream(enabled = true): void {
         },
         onNotification: (notification) => {
           if (!current() || (notification.userId && notification.userId !== userId)) return;
-          invalidate("*");
+          const replayed = !(Date.parse(notification.at) >= connectedAt);
+          if (!(replayed && Date.now() < replayUntil)) invalidate("*");
           if (seen.has(notification.id)) return;
           seen.add(notification.id);
           if (seen.size > 500) seen.delete(seen.values().next().value as string);
@@ -102,17 +158,18 @@ export function useAlertStream(enabled = true): void {
         },
       });
     }
-    if (foreground) start();
+    if (foreground) start(!sameLogin);
     const appState = AppState.addEventListener("change", (next) => {
       foreground = next === "active";
       if (!foreground) { live = false; handle?.close(); handle = null; }
-      else start();
+      else start(false);
     });
     // Resilience for unsupported streams, network errors and unavailable native push.
     const fallback = setInterval(() => { if (foreground && !live && current()) invalidate("*"); }, 30_000);
     return () => {
       stopped = true; handle?.close(); appState.remove(); unsubscribe(); clearInterval(fallback);
       if (timer) clearTimeout(timer);
+      if (retry) clearTimeout(retry);
     };
   }, [enabled, userId, verification, held, acting]);
 }
