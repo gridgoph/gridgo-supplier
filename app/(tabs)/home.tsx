@@ -648,6 +648,13 @@ export default function HomeScreen() {
                           params: { id: obligation.orderId, action: quick.kind },
                         })
                       }
+                      onAlsoOwed={() =>
+                        obligation.alsoOwed &&
+                        router.push({
+                          pathname: obligation.alsoOwed.route,
+                          params: { id: obligation.orderId, action: obligation.alsoOwed.actionKind },
+                        })
+                      }
                     />
                   );
                 })}
