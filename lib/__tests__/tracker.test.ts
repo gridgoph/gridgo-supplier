@@ -62,8 +62,12 @@ describe("step words", () => {
   });
 
   it("gives the promised ready time while it has not happened", () => {
-    expect(stepDetail(steps[3])).toMatch(/^about 3:30\sPM$/);
-    expect(stepDetail(steps[4])).toBeNull();
+    const sameDay = new Date(at("12:00"));
+    expect(stepDetail(steps[3], sameDay)).toMatch(/^about 3:30\sPM$/);
+    expect(stepDetail(steps[4], sameDay)).toBeNull();
+    // Read the evening before, the time carries its day.
+    const dayBefore = new Date(new Date(at("20:00")).getTime() - 86_400_000);
+    expect(stepDetail(steps[3], dayBefore)).toMatch(/^about 3:30\sPM tomorrow$/);
   });
 
   it("says the rider on a delivery's ready step", () => {

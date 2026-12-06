@@ -1,4 +1,5 @@
 import type { Order } from "@/lib/api";
+import { formatDueTime, shopDueAt } from "@/lib/dates";
 import { printColourLabel, awaitsCounterCode, expressView, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
 import { clientPaymentStanding, unconfirmedPaymentLabel } from "@/lib/payment";
 import { clientPaymentLine, paymentMethodsLine, readClientPayment } from "@/lib/shopMoney";
@@ -256,6 +257,20 @@ export function expressReadySteps(order: Order, now: Date = new Date()): string[
 export function expressReadyPhotoStep(order: Order, now: Date = new Date()): SupplierActionKind | null {
   const kinds = actionsForJob(order, now).map((a) => a.kind);
   return (["send_finished_photos", "add_production_photo"] as const).find((kind) => kinds.includes(kind)) ?? null;
+}
+
+/**
+ * When an Express job is promised, in the words of who comes for it: "Rider
+ * at 9:38 PM tomorrow", "Client at 7:09 AM". GRIDGO's own time, with its day
+ * when that is not today. Null without a time.
+ */
+export function expressDueLine(
+  order: Pick<Order, "fulfillmentMode"> & { readyBy?: string | null },
+  now: Date = new Date(),
+): string | null {
+  const due = formatDueTime(shopDueAt(order), now);
+  if (!due) return null;
+  return `${order.fulfillmentMode === "delivery" ? "Rider" : "Client"} at ${due}`;
 }
 
 /** The timeline note each step leaves on the client's order. */

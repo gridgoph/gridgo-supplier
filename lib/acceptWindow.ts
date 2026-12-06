@@ -1,6 +1,5 @@
 import type { Order } from "@/lib/api";
-import { formatDeadlineFull, formatDeadlineTime } from "@/lib/dates";
-import { toDayKey } from "@/lib/day";
+import { formatDueTime } from "@/lib/dates";
 
 /**
  * The shop's hour to answer a new job (gridgo-api `docs/SHOP_RECOVERY_API.md`).
@@ -102,13 +101,7 @@ export function formatCountdown(ms: number): string {
 
 /** "8:50 AM", "8:50 AM tomorrow", or the full date when further out. */
 export function answerByTime(deadlineAt: Date, now: Date = new Date()): string {
-  const iso = deadlineAt.toISOString();
-  const today = toDayKey(now);
-  const tomorrow = toDayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1));
-  const day = toDayKey(deadlineAt);
-  if (day === today) return formatDeadlineTime(iso);
-  if (day === tomorrow) return `${formatDeadlineTime(iso)} tomorrow`;
-  return formatDeadlineFull(iso);
+  return formatDueTime(deadlineAt.toISOString(), now);
 }
 
 /**

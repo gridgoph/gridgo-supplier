@@ -15,10 +15,9 @@ import { useExpressCard } from "@/hooks/useExpressCard";
 import { useJob } from "@/hooks/useJob";
 import { useThemeColors } from "@/hooks/useTheme";
 import { clientChatHref, clientChatOf, showsClientChat } from "@/lib/clientChat";
-import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { expressView, fileReplacement } from "@/lib/expressOrder";
 import { orderReference } from "@/lib/orderReference";
-import { expressStage } from "@/lib/todo";
+import { expressDueLine, expressStage } from "@/lib/todo";
 import { transitionOrder, type Order } from "@/lib/api";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { actionsForJob } from "@/lib/jobState";
@@ -88,9 +87,7 @@ function FocusedPrint({ id }: { id: string }) {
 
 function ledeOf(job: Order): string | undefined {
   const ref = orderReference(job.id);
-  const due = formatDeadlineTime(shopDueAt(job));
-  const who = job.fulfillmentMode === "delivery" ? "Rider" : "Client";
-  return [ref ? `#${ref}` : null, due ? `${who} at ${due}` : null].filter(Boolean).join(" · ") || undefined;
+  return [ref ? `#${ref}` : null, expressDueLine(job)].filter(Boolean).join(" · ") || undefined;
 }
 
 function PrintBody({ job }: { job: Order }) {

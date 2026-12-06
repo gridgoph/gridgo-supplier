@@ -1,3 +1,5 @@
+import { toDayKey } from "@/lib/day";
+
 /**
  * Date/time display helpers. Times are shown in the device locale; deadlines
  * from the API already carry +08:00 (Asia/Manila) for the pilot.
@@ -31,6 +33,20 @@ export function formatClockTime(date: Date, opts?: { seconds?: boolean }): strin
     minute: "2-digit",
     ...(opts?.seconds === false ? {} : { second: "2-digit" }),
   });
+}
+
+/**
+ * A promised time with its day when that is not today: "9:38 PM",
+ * "9:38 PM tomorrow", or the full date further out. A bare clock time read
+ * the evening before meant the next morning (e2e dev run, 6 Dec).
+ */
+export function formatDueTime(iso: string | null | undefined, now: Date = new Date()): string {
+  const time = formatDeadlineTime(iso);
+  if (!time || !iso) return "";
+  const day = toDayKey(new Date(iso));
+  if (day === toDayKey(now)) return time;
+  if (day === toDayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))) return `${time} tomorrow`;
+  return formatDeadlineFull(iso);
 }
 
 export function formatDeadlineFull(iso: string | null | undefined): string {

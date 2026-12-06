@@ -17,13 +17,12 @@ import { useNow } from "@/hooks/useNow";
 import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
-import { formatDeadlineTime, shopDueAt } from "@/lib/dates";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
 import { expressGroup, fileReplacement, pinHandover, replacementStatus, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { isDiscussing, priceDiscussionOf } from "@/lib/priceDiscussion";
 import { ASK_PRICE_UNPAID_LINE, isAskPriceJob, isAwaitingPrices } from "@/lib/askPrice";
 import { expressAlertHref } from "@/lib/expressAlert";
-import { counterWorkLine, expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
+import { counterWorkLine, expressDueLine, expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
 import { useHomePrinter } from "@/store/homePrinter";
 
 type Props = {
@@ -54,7 +53,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   const window = acceptWindow(job, now);
   const offer = stage === "offer";
   const expired = card.expired || window.kind === "expired";
-  const due = formatDeadlineTime(shopDueAt(job));
+  const due = expressDueLine(job, now);
   const settings = settingsLine(job);
   // A home printer can hand an accepted job on (gridgo-api#412 §9); the line says when it is free.
   const home = useHomePrinter((s) => Boolean(s.home));
@@ -133,9 +132,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
             {formatCountdown(window.deadlineAt.getTime() - now.getTime())} left
           </Text>
         ) : !offer && due ? (
-          <Text className="text-caption text-text-muted">
-            {job.fulfillmentMode === "delivery" ? "Rider at" : "Client at"} {due}
-          </Text>
+          <Text className="text-caption text-text-muted">{due}</Text>
         ) : null}
       </View>
 

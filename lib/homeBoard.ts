@@ -13,8 +13,8 @@ import { summarizePayouts, unreleasedMinor } from "@/lib/payout";
 import { deadlineUrgency, type UrgencyLevel } from "@/lib/urgency";
 import { acceptWindow, acceptWindowLine } from "@/lib/acceptWindow";
 import { shopRelease } from "@/lib/shopRecovery";
-import { expressStage } from "@/lib/todo";
-import { clientOnTheWay, fileReplacement, pinHandover } from "@/lib/expressOrder";
+import { expressDueLine, expressStage } from "@/lib/todo";
+import { clientOnTheWay, fileReplacement, isExpressDocumentOrder, pinHandover } from "@/lib/expressOrder";
 
 /**
  * What a shop opens this app to find out.
@@ -204,12 +204,18 @@ export function buildObligations(jobs: Order[], now: Date = new Date()): Obligat
     }
 
     if (action) {
+      const expressDue = isExpressDocumentOrder(job) ? expressDueLine(job, now) : null;
       out.push({
         id: `${job.id}:produce`,
         orderId: job.id,
         kind: "produce",
         title: job.title,
-        detail: urgency.level === "undated" ? action.consequence : urgency.label,
+        // An Express job is minutes of work: "Due in 42 hours" read as a slow job (e2e dev run, 6 Dec).
+        detail: expressDue
+          ? `Express · ${expressDue}`
+          : urgency.level === "undated" || isExpressDocumentOrder(job)
+            ? action.consequence
+            : urgency.label,
         actionLabel: action.label,
         route: routeForAction(action.kind),
         actionKind: action.kind,

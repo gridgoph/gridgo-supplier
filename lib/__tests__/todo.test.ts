@@ -1,6 +1,7 @@
 import { presentJobStatus } from "@/lib/jobState";
 import type { Order } from "@/lib/api";
 import { buildTodo } from "@/lib/homeBoard";
+import { formatDueTime } from "@/lib/dates";
 import {
   noCashAtCounterLine,
   paymentLineBeside,
@@ -253,6 +254,15 @@ describe("To do", () => {
     const board = buildTodo([counter, working, regular({ state: "production" }), offer], NOW);
     expect(board.express.map((job) => job.id)).toEqual(["ord_express", "ord_working"]);
     expect(board.after.map((row) => row.orderId).sort()).toEqual(["ord_counter", "ord_regular"]);
+  });
+
+  it("says an Express job at the counter in Express words, with its day, never 'Due in 42 hours'", () => {
+    // e2e dev run, 6 Dec (shot 122): an Express pickup read "Due in 42 hours".
+    const readyBy = new Date(NOW.getTime() + 42 * 3_600_000).toISOString();
+    const counter = express({ id: "ord_counter", state: "ready_for_dispatch", shopAcceptance: null, readyBy } as never);
+    const row = buildTodo([counter], NOW).after[0];
+    expect(row.detail).not.toMatch(/Due in/);
+    expect(row.detail).toBe(`Express · Client at ${formatDueTime(readyBy, NOW)}`);
   });
 
   it("ranks a replacement review by its answer deadline and shows the card once", () => {
