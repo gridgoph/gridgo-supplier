@@ -1,8 +1,11 @@
+import { X } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Platform, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { Pressable } from "@/components/Pressable";
 import { spacing } from "@/constants/theme";
+import { useThemeColors } from "@/hooks/useTheme";
 
 type Props = {
   /** What the sheet is asking, as a heading. */
@@ -18,6 +21,8 @@ type Props = {
    * report's closer rhythm between heading, fields and actions.
    */
   titleSize?: "default" | "large";
+  /** Optional visible close button beside the sheet title. */
+  onClose?: () => void;
   /**
    * What must stay in view while the sheet is up — the price discussion's
    * countdown. The web build draws it over its own scrim, just above the
@@ -74,8 +79,9 @@ export function sheetListMaxHeight(
   return Math.max(176, Math.min(Math.round(windowHeight * 0.6), room));
 }
 
-export function SheetSurface({ title, body, children, footer, titleSize = "default", peek }: Props) {
+export function SheetSurface({ title, body, children, footer, titleSize = "default", onClose, peek }: Props) {
   const insets = useSafeAreaInsets();
+  const colors = useThemeColors();
 
   const large = titleSize === "large";
   const surface = (
@@ -99,9 +105,26 @@ export function SheetSurface({ title, body, children, footer, titleSize = "defau
         </View>
       ) : null}
       <View className={large ? "gap-0.5" : "gap-2"}>
-        <Text className={large ? "text-h2 font-bold text-text-primary" : "text-h3 text-text-primary"} accessibilityRole="header">
-          {title}
-        </Text>
+        <View className="flex-row items-start justify-between gap-3">
+          <Text
+            className={large ? "min-w-0 flex-1 text-h2 font-bold text-text-primary" : "min-w-0 flex-1 text-h3 text-text-primary"}
+            accessibilityRole="header"
+          >
+            {title}
+          </Text>
+          {onClose ? (
+            <Pressable
+              onPress={onClose}
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              testID="sheet-close"
+              className="gg-touch -mr-2 -mt-2 items-center justify-center rounded-pill"
+              style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
+            >
+              <X size={20} color={colors.textSecondary} aria-hidden />
+            </Pressable>
+          ) : null}
+        </View>
         {body ? <Text className="text-body text-text-secondary">{body}</Text> : null}
       </View>
 
