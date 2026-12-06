@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, within } from "@testing-library/react-native";
 import HandoffScreen from "@/app/job/[id]/handoff";
 import * as api from "@/lib/api";
 import { askConfirm } from "@/store/sheets";
@@ -164,8 +164,21 @@ it("does not repeat a refusal the checklist already says", async () => {
 });
 it("says GRIDGO's own reason when it refuses the step", async () => {
   mockActionError = "Add a photo of the finished prints packed and ready before marking Ready for dispatch.";
+  mockJob = {
+    ...mockJob,
+    supplierId: "shop",
+    state: "supplier_self_qc",
+    handoverFlow: "rider_packs",
+    shopHandover: {
+      finished: { at: "2026-10-15T02:00:00.000Z", supplierId: "shop", photoFileIds: ["f1"] },
+      review: { at: "2026-10-15T03:00:00.000Z", decision: "approved", note: "" },
+    },
+    transitionReadiness: { ready_for_dispatch: { allowed: true, missing: [] } },
+  };
   const view = await render(<HandoffScreen />);
   expect(screen.getByText(mockActionError)).toBeTruthy();
+  // Beside the pinned Ready for rider pickup, where the shop pressed it.
+  expect(within(screen.getByTestId("flow-footer")).getByText(mockActionError)).toBeTruthy();
   expect(screen.queryByText(/would not accept this/)).toBeNull();
   await view.unmount();
 });

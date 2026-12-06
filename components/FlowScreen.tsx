@@ -150,7 +150,6 @@ export function FlowScreen({
         >
           {heading}
           <View className="mt-8 gap-6">{children}</View>
-          {actionErrorBlock}
         </FormScrollView>
         {/* `opened` hands back the inset: the navigation bar is under the keyboard while it is up. */}
         <KeyboardStickyView offset={{ closed: 0, opened: insets.bottom }}>
@@ -160,6 +159,8 @@ export function FlowScreen({
             style={{ paddingBottom: insets.bottom + spacing.lg }}
             onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
           >
+            {/* A pinned action is pressed from the first screenful: its refusal stands beside it. */}
+            {actionError ? <ErrorNotice message={actionError} /> : null}
             {footer}
           </View>
         </KeyboardStickyView>
