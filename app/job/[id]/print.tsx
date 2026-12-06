@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { router, useIsFocused, useLocalSearchParams } from "expo-router";
 import { Monitor } from "lucide-react-native";
@@ -9,6 +9,7 @@ import { ClientChatRow } from "@/components/ClientChatRow";
 import { ExpressPrintList } from "@/components/ExpressPrintList";
 import { FlowScreen } from "@/components/FlowScreen";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { ReadyWaitsOnPayment } from "@/components/express/ReadyWaitsOnPayment";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { useExpressCard } from "@/hooks/useExpressCard";
 import { useJob } from "@/hooks/useJob";
@@ -31,7 +32,7 @@ export default function PrintScreen() {
 }
 
 function FocusedPrint({ id }: { id: string }) {
-  const { job, loading, error, reload, revoked } = useJob(id);
+  const { job, loading, error, reload, quietReload, revoked } = useJob(id);
   const result = useReplacementResult(id, job, revoked);
   const [starting, setStarting] = useState(false);
   const [race, setRace] = useState(false);
@@ -64,7 +65,8 @@ function FocusedPrint({ id }: { id: string }) {
   const showRace = race && !held && !printing;
   let controls = null;
   if (job && !held) {
-    if (printing) controls = <Footer job={job} reload={reload} />;
+    // A quiet read: the footer's answer to the last tap stays on screen.
+    if (printing) controls = <Footer job={job} reload={quietReload} />;
     else if (showRace) controls = <SecondaryButton label="Check again" onPress={async () => { await reload(); setRace(false); }} />;
     else if (canStart) controls = (
       <PrimaryButton testID="print-start" label={starting ? "Starting…" : "Start printing"}
@@ -123,13 +125,24 @@ function PrintBody({ job }: { job: Order }) {
   );
 }
 
+/** How often the job is read again while It's ready waits on GRIDGO's payment check. */
+const PAYMENT_CHECK_POLL_MS = 10_000;
+
 function Footer({ job, reload }: { job: Order; reload: () => Promise<unknown> }) {
   const card = useExpressCard(job, reload);
+  const waiting = card.waitingOnPayment;
+  // The live stream usually says when Operations confirms; this read covers a dropped one.
+  useEffect(() => {
+    if (!waiting) return;
+    const timer = setInterval(() => void reload(), PAYMENT_CHECK_POLL_MS);
+    return () => clearInterval(timer);
+  }, [waiting, reload]);
   if (expressStage(job) !== "working") {
     return <SecondaryButton label="Back to To do" onPress={() => router.navigate("/(tabs)/home")} />;
   }
   return (
     <View className="gap-2">
+      {waiting ? <ReadyWaitsOnPayment /> : null}
       {card.error ? (
         <Text className="text-body text-error" accessibilityRole="alert">
           {card.error}

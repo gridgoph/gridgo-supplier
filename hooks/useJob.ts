@@ -17,6 +17,12 @@ type JobState = {
    * and the job held is the last one seen.
    */
   refresh: () => Promise<boolean>;
+  /**
+   * Read again without drawing the loading state: for a screen that already
+   * shows the job and must keep what it has on screen (a refusal under the
+   * action, a notice) while the read is out.
+   */
+  quietReload: () => Promise<void>;
 };
 
 /**
@@ -73,6 +79,10 @@ export function useJob(id: string | undefined): JobState {
     await load();
   }, [load]);
 
+  const quietReload = useCallback(async () => {
+    await load();
+  }, [load]);
+
   const refresh = useCallback(async () => {
     setLoading(true);
     return load();
@@ -91,5 +101,6 @@ export function useJob(id: string | undefined): JobState {
     error: id ? error : "This job link is incomplete. Open the job from Jobs or Schedule.",
     reload,
     refresh,
+    quietReload,
   };
 }

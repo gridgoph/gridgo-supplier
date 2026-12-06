@@ -5,6 +5,7 @@ import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, isProductionPhotoRequired, offlineMessage, stepRefusal } from "@/lib/apiErrors";
 import { primaryAction, routeForAction } from "@/lib/jobState";
 import { hasSpecialInstructions } from "@/lib/orderChanges";
+import { readyWaitsOnPayment } from "@/lib/payment";
 import { EXPRESS_STEP_NOTE, expressReadyPhotoStep, expressReadySteps } from "@/lib/todo";
 
 /**
@@ -13,12 +14,24 @@ import { EXPRESS_STEP_NOTE, expressReadyPhotoStep, expressReadySteps } from "@/l
  * Neither is shown as done before GRIDGO says so. Whatever GRIDGO wants first
  * — notes read, a photo, its own check — opens the screen that asks for it
  * rather than a red line on the card.
+ *
+ * An accept-first Express delivery cannot be marked ready until GRIDGO has
+ * confirmed the client's payment (`409 payment_required`). That is not a
+ * failure of the shop's tap: `waitingOnPayment` says so, before the tap when
+ * the job's own payment record shows it and after GRIDGO's refusal when it
+ * does not, until the job's payment record moves.
  */
 export function useExpressCard(job: api.Order, reload: () => Promise<unknown>) {
   const [busy, setBusy] = useState<"accept" | "ready" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [expired, setExpired] = useState(false);
   const pending = useRef(false);
+  // The first payment's status when GRIDGO refused for want of payment: the
+  // refusal stands until the job's own payment record changes.
+  const [refusedAt, setRefusedAt] = useState<string | null>(null);
+  const paymentStatus = initialPaymentStatus(job);
+  if (refusedAt !== null && refusedAt !== paymentStatus) setRefusedAt(null);
+  const waitingOnPayment = refusedAt !== null || readyWaitsOnPayment(job);
 
   async function accept() {
     if (pending.current) return;
@@ -61,6 +74,10 @@ export function useExpressCard(job: api.Order, reload: () => Promise<unknown>) {
       }
       return true;
     } catch (e) {
+      if (apiErrorCode(e) === "payment_required") {
+        setRefusedAt(paymentStatus);
+        return false;
+      }
       const photoStep = isProductionPhotoRequired(e) ? "/job/[id]/progress-photo" : PHOTO_STEP_FOR[apiErrorCode(e)];
       if (photoStep) {
         // GRIDGO keeps its photo gates on Express too: open the step it asked for.
@@ -76,7 +93,12 @@ export function useExpressCard(job: api.Order, reload: () => Promise<unknown>) {
     }
   }
 
-  return { accept, ready, busy, error, expired, clearError: () => setError(null) };
+  return { accept, ready, busy, error, expired, waitingOnPayment, clearError: () => setError(null) };
+}
+
+function initialPaymentStatus(job: api.Order): string {
+  const initial = job.payments?.initial ?? job.payments?.downpayment;
+  return initial?.status ?? "";
 }
 
 /** GRIDGO's refusals that name a photo step this app already has a screen for. */

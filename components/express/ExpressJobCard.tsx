@@ -10,6 +10,7 @@ import { GroupOrderChip } from "@/components/GroupOrderChip";
 import { OnTheWayCard } from "@/components/express/OnTheWayCard";
 import { OrderReference } from "@/components/OrderReference";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { ReadyWaitsOnPayment } from "@/components/express/ReadyWaitsOnPayment";
 import { StatusChip } from "@/components/StatusChip";
 import { useExpressCard } from "@/hooks/useExpressCard";
 import { useNow } from "@/hooks/useNow";
@@ -236,6 +237,10 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
           </View>
         </View>
       )}
+
+      {!stopped && !discussing && stage === "working" && job.state !== "payment_authorized" && card.waitingOnPayment ? (
+        <ReadyWaitsOnPayment />
+      ) : null}
 
       {card.error ? (
         <Text className="text-body text-error" accessibilityRole="alert">

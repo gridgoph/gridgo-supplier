@@ -113,3 +113,25 @@ export function presentPaymentAlert(alert: {
   }
   return null;
 }
+
+/**
+ * Whether GRIDGO will refuse "It's ready" for want of a confirmed payment
+ * (gridgo-api `docs/EXPRESS_API.md`, accept-first delivery: `409
+ * payment_required`). A receipt under the review limit lets the shop print an
+ * accept-first Express delivery, but a rider is called only once Operations
+ * confirms the payment. This only lets the screen say so before the tap;
+ * GRIDGO's refusal is what the card trusts, and a read without payments
+ * (Staff) or without `acceptFlow` (older orders) predicts nothing.
+ */
+export function readyWaitsOnPayment(
+  order: Partial<Pick<Order, "payments" | "paymentMethod" | "fulfillmentMode" | "expressOrder">>,
+): boolean {
+  const express = order.expressOrder as { acceptFlow?: unknown } | null | undefined;
+  if (express?.acceptFlow !== 2 || order.fulfillmentMode !== "delivery") return false;
+  const standing = clientPaymentStanding(order);
+  return standing === "sent" || standing === "not_received";
+}
+
+/** What the shop is told while "It's ready" waits on GRIDGO's payment check. */
+export const READY_WAITS_ON_PAYMENT =
+  "Waiting on GRIDGO's payment check. You can mark this ready as soon as the client's payment is confirmed. This updates by itself.";
