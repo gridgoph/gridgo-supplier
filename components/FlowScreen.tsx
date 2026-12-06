@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { FormScrollView } from "@/components/FormScrollView";
+import { SecondaryButton } from "@/components/SecondaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 
@@ -32,6 +33,12 @@ type Props = {
    * sibling footer, so iOS keeps the action at the end of the scroll.
    */
   pinFooter?: boolean;
+  /**
+   * A visible way out while the job loads or after its read failed, for a
+   * sheet drawn without a header: the footer, with its own way back, only
+   * appears once the job is here.
+   */
+  onClose?: () => void;
 };
 
 /**
@@ -62,27 +69,31 @@ export function FlowScreen({
   footer,
   actionError,
   pinFooter = false,
+  onClose,
 }: Props) {
   const insets = useSafeAreaInsets();
   const [footerHeight, setFooterHeight] = useState(0);
 
   if (loading) {
     return (
-      <View
-        className="gg-screen gg-page pt-4"
-        accessibilityRole="progressbar"
-        accessibilityLabel="Loading this job"
-      >
-        <View className="gap-3">
-          <SkeletonBlock className="h-7 w-2/3" />
-          <SkeletonBlock className="h-5 w-1/2" />
-          <SkeletonBlock className="h-4 w-full" />
+      <View className="gg-screen gg-page pt-4">
+        <View accessibilityRole="progressbar" accessibilityLabel="Loading this job">
+          <View className="gap-3">
+            <SkeletonBlock className="h-7 w-2/3" />
+            <SkeletonBlock className="h-5 w-1/2" />
+            <SkeletonBlock className="h-4 w-full" />
+          </View>
+          <View className="mt-8 gap-4">
+            <SkeletonBlock className="h-24 w-full rounded-card" />
+            <SkeletonBlock className="h-12 w-full" />
+            <SkeletonBlock className="h-12 w-full" />
+          </View>
         </View>
-        <View className="mt-8 gap-4">
-          <SkeletonBlock className="h-24 w-full rounded-card" />
-          <SkeletonBlock className="h-12 w-full" />
-          <SkeletonBlock className="h-12 w-full" />
-        </View>
+        {onClose ? (
+          <View className="mt-8">
+            <SecondaryButton label="Close" onPress={onClose} />
+          </View>
+        ) : null}
       </View>
     );
   }
@@ -96,6 +107,11 @@ export function FlowScreen({
           actionLabel="Try again"
           onAction={onRetry}
         />
+        {onClose ? (
+          <View className="mt-4">
+            <SecondaryButton label="Close" onPress={onClose} />
+          </View>
+        ) : null}
       </View>
     );
   }

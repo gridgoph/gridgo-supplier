@@ -39,7 +39,7 @@ const PAYMENT_LINE: Record<PaymentKind, string> = {
 };
 
 export function paymentLine(
-  order: Pick<Order, "paymentMethod" | "payments"> & Partial<Pick<Order, "clientPayment">>,
+  order: Pick<Order, "paymentMethod" | "payments"> & Partial<Pick<Order, "clientPayment" | "fulfillmentMode">>,
 ): string | null {
   // A payment GRIDGO does not hold yet reads exactly as the status chip does
   // (`unconfirmedPaymentLabel`), plus a voucher part GRIDGO recorded.
@@ -59,7 +59,20 @@ export function paymentLine(
   if (line) return line;
   const kind = paymentKind(order);
   if (!kind) return null;
-  return paid ? PAYMENT_LINE[kind] : METHOD_ONLY_LINE[kind];
+  if (paid) return PAYMENT_LINE[kind];
+  return kind === "cash" ? unpaidCashLine(order.fulfillmentMode) : METHOD_ONLY_LINE[kind];
+}
+
+/**
+ * Unpaid cash on a read with no installment (Staff, Managers, shared phones):
+ * GRIDGO writes the installment's generic `cash` over the order's own method,
+ * so the job's pickup or delivery is what says who takes the money — the
+ * Owner's words for each, and a neutral one when the mode is missing.
+ */
+function unpaidCashLine(mode: Order["fulfillmentMode"] | undefined): string {
+  if (mode === "pickup") return "Cash to collect at pickup";
+  if (mode === "delivery") return "Cash to the rider";
+  return "Cash payment";
 }
 
 /**
@@ -74,9 +87,8 @@ export function paymentLineBeside(
   return line && line !== chipLabel ? line : null;
 }
 
-const METHOD_ONLY_LINE: Record<PaymentKind, string> = {
+const METHOD_ONLY_LINE: Record<Exclude<PaymentKind, "cash">, string> = {
   in_app: "In-app payment",
-  cash: "Cash to the rider",
   voucher: "Voucher payment",
 };
 

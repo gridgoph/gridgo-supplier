@@ -87,6 +87,7 @@ export default function ProgressScreen() {
       subject={job?.title}
       actionError={problem}
       pinFooter
+      onClose={() => router.back()}
       footer={
         open ? (
           <>

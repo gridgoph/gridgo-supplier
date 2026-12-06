@@ -129,6 +129,33 @@ describe("how the client paid", () => {
     expect(paymentLine(express({ payments: { initial: { method: "gridgo_voucher" } } } as never))).toBe("Voucher payment");
   });
 
+  it("says who takes the cash for every role, from the job's own pickup or delivery", () => {
+    // The Owner's read carries the order's own method and the installment.
+    const ownerPickup = express({
+      state: "payment_authorized",
+      paymentMethod: "counter_cash",
+      payments: { initial: { method: "cash", status: "not_submitted" } },
+    } as never);
+    const ownerDelivery = regular({
+      state: "payment_authorized",
+      payments: { initial: { method: "cash", status: "not_submitted" } },
+    } as never);
+    // Staff, Manager and PIN-worker reads lose payments, and GRIDGO writes the
+    // installment's generic cash over the order's method.
+    const workerPickup = express({ state: "payment_authorized", paymentMethod: "cash", payments: undefined } as never);
+    const workerDelivery = regular({ state: "payment_authorized", paymentMethod: "cash", payments: undefined } as never);
+    for (const [order, label] of [
+      [ownerPickup, "Cash to collect at pickup"],
+      [workerPickup, "Cash to collect at pickup"],
+      [ownerDelivery, "Cash to the rider"],
+      [workerDelivery, "Cash to the rider"],
+    ] as const) {
+      expect(paymentLine(order)).toBe(label);
+    }
+    // No fulfilment mode: a neutral cash label, never a guess at who collects.
+    expect(paymentLine({ paymentMethod: "cash", payments: undefined } as never)).toBe("Cash payment");
+  });
+
   it("agrees with the chip on a cash-on-delivery order not yet paid", () => {
     const cod = regular({ state: "payment_authorized", payments: { initial: { method: "cash", status: "not_submitted" } } } as never);
     expect(paymentLine(cod)).toBe("Cash to the rider");

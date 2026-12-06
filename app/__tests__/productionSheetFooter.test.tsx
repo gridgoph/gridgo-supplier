@@ -1,10 +1,11 @@
 import type { ReactNode } from "react";
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import AdvanceJobScreen from "@/app/job/[id]/advance";
 import ProgressScreen from "@/app/job/[id]/progress";
+import { router } from "expo-router";
 import JobLayout from "@/app/job/[id]/_layout";
 import { spacing } from "@/constants/theme";
 import * as api from "@/lib/api";
@@ -151,6 +152,38 @@ describe("on Android", () => {
     // With no header on the sheet, a visible way out sits beside the action.
     expect(screen.getByRole("button", { name: "Not now" })).toBeTruthy();
     await view.unmount();
+  });
+});
+
+describe("with no header, while the job loads or after a failed read", () => {
+  describe.each([
+    ["Start production", () => <AdvanceJobScreen />],
+    ["Printing progress", () => <ProgressScreen />],
+  ])("%s", (_name, Sheet) => {
+    it("offers a way back to the job while it loads", async () => {
+      (api.getOrder as jest.Mock).mockReturnValue(new Promise(() => {}));
+      const view = await render(
+        <SafeAreaProvider initialMetrics={TALL_PHONE}>
+          <Sheet />
+        </SafeAreaProvider>,
+      );
+      await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+      expect(router.back).toHaveBeenCalledTimes(1);
+      await view.unmount();
+    });
+
+    it("offers a way back beside Try again when the read fails", async () => {
+      (api.getOrder as jest.Mock).mockRejectedValue(new TypeError("Network request failed"));
+      const view = await render(
+        <SafeAreaProvider initialMetrics={TALL_PHONE}>
+          <Sheet />
+        </SafeAreaProvider>,
+      );
+      expect(await screen.findByRole("button", { name: "Try again" })).toBeTruthy();
+      await fireEvent.press(screen.getByRole("button", { name: "Close" }));
+      expect(router.back).toHaveBeenCalledTimes(1);
+      await view.unmount();
+    });
   });
 });
 

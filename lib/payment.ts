@@ -86,14 +86,15 @@ export function unconfirmedPaymentLabel(standing: ClientPaymentStanding | null):
 }
 
 /**
- * Payment alerts in the same words as the status chip (gridgo-supplier#350).
+ * Payment alerts that stay true when read later (gridgo-supplier#350).
  * GRIDGO writes "The client sent the payment" when a QR receipt under the
  * review limit lets the shop print, "Hold the slot" when Operations checks
  * it first, and "Payment is clear" on any job that may start — which an
- * Express receipt still with Operations is not. A receipt is "sent" until
- * confirmed; the alert never says more than the job's own chip does.
+ * Express receipt still with Operations is not. A stored alert is read again
+ * after Operations may have rejected the receipt, so it names the event and
+ * sends the shop to the job; the job's own chip says where the payment stands.
  */
-const SENT = UNCONFIRMED_LABEL.sent;
+const SUBMITTED = "The client submitted a payment receipt.";
 
 export function presentPaymentAlert(alert: {
   type?: string | null;
@@ -102,8 +103,10 @@ export function presentPaymentAlert(alert: {
 }): { title: string; body: string } | null {
   const body = alert.body.trim();
   if (alert.type === "express_order") {
-    if (body === "The client sent the payment.") return { title: alert.title, body: `${SENT}. You can print now.` };
-    if (body === "Hold the slot; GRIDGO confirms within minutes.") return { title: alert.title, body: `${SENT}. ${body}` };
+    if (body === "The client sent the payment.") {
+      return { title: alert.title, body: `${SUBMITTED} Open the job to check its status.` };
+    }
+    if (body === "Hold the slot; GRIDGO confirms within minutes.") return { title: alert.title, body: `${SUBMITTED} ${body}` };
   }
   if (alert.type === "shop_job_may_start" && body.startsWith("Payment is clear. ")) {
     return { title: alert.title, body: body.slice("Payment is clear. ".length) };

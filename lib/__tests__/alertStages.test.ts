@@ -134,22 +134,24 @@ describe("alerts about jobs let go and deadline requests", () => {
 });
 
 describe("client payment alerts in the shop's words", () => {
-  // Both Express receipt alerts say what the status chip says while a receipt
-  // waits for Operations, and nothing calls a pending payment clear.
-  it("says a QR receipt under the limit is sent, not paid, and the shop may print", () => {
+  // A stored alert is read again long after it arrived, even after Operations
+  // rejected the receipt, so it says what happened, never a standing or a
+  // permission the job may no longer have.
+  it("says a receipt was submitted and sends the shop to the job for its status", () => {
     const sent = alert({ type: "express_order", title: "Start printing", body: "The client sent the payment." });
     expect(presentAlertTitle(sent)).toBe("Start printing");
-    expect(presentAlertBody(sent)).toBe("Payment sent, awaiting confirmation. You can print now.");
+    expect(presentAlertBody(sent)).toBe("The client submitted a payment receipt. Open the job to check its status.");
+    expect(presentAlertBody(sent)).not.toMatch(/print now|awaiting confirmation|paid/i);
   });
 
-  it("says a receipt GRIDGO checks first in the same words", () => {
+  it("gives a receipt GRIDGO checks first the same lead", () => {
     const review = alert({
       type: "express_order",
       title: "GRIDGO is checking the payment",
       body: "Hold the slot; GRIDGO confirms within minutes.",
     });
     expect(presentAlertTitle(review)).toBe("GRIDGO is checking the payment");
-    expect(presentAlertBody(review)).toBe("Payment sent, awaiting confirmation. Hold the slot; GRIDGO confirms within minutes.");
+    expect(presentAlertBody(review)).toBe("The client submitted a payment receipt. Hold the slot; GRIDGO confirms within minutes.");
   });
 
   it("drops the payment claim from a job that may start", () => {

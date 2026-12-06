@@ -14,6 +14,7 @@ import { ARCHIVED_SENTENCE, BOARD_NOT_OPEN_YET, loadListing, removeListing, save
 import { productHref, templateStanding } from "@/lib/productTemplates";
 import { useListingWizard } from "@/store/listingWizard";
 import { SHOW_LABEL, showHint } from "@/lib/listingVisibility";
+import { endPhotoPolicySubmission } from "@/store/photoPolicy";
 import { askConfirm } from "@/store/sheets";
 
 const PRODUCT_CHANGED_MESSAGE =
@@ -69,12 +70,15 @@ export default function ProductActionsSheet() {
   // one GRIDGO already approved (or a template product), so its photos were
   // already held to the photo policies and nothing goes back to review. The
   // policies are asked where photos change and where a listing is first put up.
+  // Going live still ends the submission, so photo edits made while it was
+  // hidden do not carry their confirmation into the next live visit.
   async function setShown(next: boolean, fromUndo = false) {
     if (!listing || busy) return;
     setBusy(true);
     setFeedback(null);
     const result = await saveListing(listing, { active: next });
     setBusy(false);
+    if (next && result.status === "ok") endPhotoPolicySubmission(listing.id);
     if (result.status === "ok") {
       setListing(result.value);
       setFeedback({

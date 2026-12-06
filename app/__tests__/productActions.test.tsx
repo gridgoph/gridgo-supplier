@@ -25,6 +25,7 @@ jest.mock("@/store/sheets", () => ({
 import ProductActionsSheet from "@/app/product-actions";
 import { deleteCatalogItem, getCatalogItem, updateCatalogItem } from "@/lib/api";
 import { askConfirm, askPhotoPolicy } from "@/store/sheets";
+import { ensurePhotoPolicy, usePhotoPolicy } from "@/store/photoPolicy";
 
 /** An approved listing on the board, as GRIDGO sends it. */
 function item(overrides: Record<string, unknown> = {}) {
@@ -85,6 +86,27 @@ describe("a product's quick actions", () => {
     expect(askPhotoPolicy).not.toHaveBeenCalled();
     expect(updateCatalogItem).toHaveBeenCalledWith("item_1", 3, { active: true });
     expect(await screen.findByText("Live again. Clients can order it.")).toBeTruthy();
+  });
+
+  it("ends the photo submission when it shows again, so the next photo visit asks the rules", async () => {
+    const hidden = item({ active: false, photos: [{ id: "ph_1", fileId: "file_1" }] });
+    (askPhotoPolicy as jest.Mock).mockResolvedValue("confirmed");
+    usePhotoPolicy.setState({ confirmed: [] });
+    // A photo replaced while it was hidden: the rules were heard for that edit.
+    await ensurePhotoPolicy(hidden as never, "photos");
+    expect(askPhotoPolicy).toHaveBeenCalledTimes(1);
+
+    (getCatalogItem as jest.Mock).mockResolvedValue(hidden);
+    (updateCatalogItem as jest.Mock).mockResolvedValueOnce(item({ active: true, version: 4 }));
+    view = await render(<ProductActionsSheet />);
+    await fireEvent.press(await screen.findByRole("switch", { name: "Show to clients" }));
+    expect(await screen.findByText("Live again. Clients can order it.")).toBeTruthy();
+    // Showing it asked nothing...
+    expect(askPhotoPolicy).toHaveBeenCalledTimes(1);
+
+    // ...and the next visit to its photos, now live, asks again.
+    await ensurePhotoPolicy(item({ photos: [{ id: "ph_1", fileId: "file_1" }] }) as never, "photos");
+    expect(askPhotoPolicy).toHaveBeenCalledTimes(2);
   });
 
   it("asks before removing, and removes nothing when the shop keeps it", async () => {
