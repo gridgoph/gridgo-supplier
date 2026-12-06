@@ -32,22 +32,52 @@ describe("authenticated app stream lifecycle", () => {
     expect(onResource).toHaveBeenCalledWith("*");
     unsubscribe();
   });
-  it("a fresh start reads its own inbox but does not make every mounted screen read again (e2e dev run, 6 Dec)", async () => {
-    // Screens read their own data as they mount. A broadcast at start, or at
-    // the stream's first prompt connect, repeated every one of those reads 80 ms later.
+  const everything = (spy: jest.Mock) => spy.mock.calls.filter(([resource]) => resource === "*").length;
+  it("a fresh start reconciles once, after the stream is subscribed, and absorbs the inbox replay (e2e dev run, 6 Dec)", async () => {
+    // Screens read their own data as they mount: a broadcast at start would repeat every read.
     const onResource = jest.fn(); const unsubscribe=subscribeLive(onResource);
     await renderHook(() => useAlertStream());
     await act(async () => {jest.advanceTimersByTime(100);});
+    expect(everything(onResource)).toBe(0);
     const handlers=(openAlertStream as jest.Mock).mock.calls[0][0];
+    // A change between the screens' first reads and the subscription sends no
+    // notification: only one read after the stream is subscribed catches it.
     await act(async () => {handlers.onStatus(true);jest.advanceTimersByTime(100);});
-    // The connect replays the inbox's recent notifications: old news to screens that just read.
+    expect(everything(onResource)).toBe(1);
+    // The connect replays the inbox's recent notifications: already in that read.
     const old = {id:"n_old",userId:"owner",title:"Earlier",body:"",type:"shop_job_assigned",at:"2026-01-01T00:00:00.000Z"};
-    await act(async () => {handlers.onNotification(old);jest.advanceTimersByTime(100);});
-    expect(onResource).not.toHaveBeenCalledWith("*");
-    expect(api.listNotifications).toHaveBeenCalledTimes(1);
-    // A reconnect after a drop still reconciles everything.
-    await act(async () => {handlers.onStatus(false);handlers.onStatus(true);jest.advanceTimersByTime(100);});
-    expect(onResource).toHaveBeenCalledWith("*");
+    await act(async () => {handlers.onNotification(old);handlers.onNotification({...old,id:"n_old2"});jest.advanceTimersByTime(100);});
+    expect(everything(onResource)).toBe(1);
+    // A new notification is news.
+    const fresh = {...old,id:"n_new",at:new Date(Date.now()+1000).toISOString()};
+    await act(async () => {handlers.onNotification(fresh);jest.advanceTimersByTime(100);});
+    expect(everything(onResource)).toBe(2);
+    unsubscribe();
+  });
+  it("retries a first read that fails after the stream is up, and reconciles every screen when it does", async () => {
+    const onResource = jest.fn(); const unsubscribe=subscribeLive(onResource);
+    await renderHook(() => useAlertStream());
+    const handlers=(openAlertStream as jest.Mock).mock.calls[0][0];
+    // Connected first; the read that follows fails as the phone changes connections.
+    (api.listNotifications as jest.Mock).mockRejectedValueOnce(new Error("offline")).mockRejectedValueOnce(new Error("offline"));
+    await act(async () => {handlers.onStatus(true);jest.advanceTimersByTime(100);});
+    await act(async () => {jest.advanceTimersByTime(100);});
+    const reads = (api.listNotifications as jest.Mock).mock.calls.length;
+    const before = everything(onResource);
+    await act(async () => {jest.advanceTimersByTime(31_000);});
+    expect((api.listNotifications as jest.Mock).mock.calls.length).toBeGreaterThan(reads);
+    expect(everything(onResource)).toBeGreaterThan(before);
+    unsubscribe();
+  });
+  it("re-reads every screen when the acting shop changes under the same login", async () => {
+    const staff = {...user, shopId:"sup_a", shopRole:"staff" as const};
+    useSession.setState({user:staff});
+    const onResource = jest.fn(); const unsubscribe=subscribeLive(onResource);
+    await renderHook(() => useAlertStream());
+    await act(async () => {jest.advanceTimersByTime(100);});
+    const before = everything(onResource);
+    await act(async () => {useSession.setState({user:{...staff, shopId:"sup_b"}});jest.advanceTimersByTime(100);});
+    expect(everything(onResource)).toBeGreaterThan(before);
     unsubscribe();
   });
   it("a return to the foreground still reconciles every screen", async () => {
