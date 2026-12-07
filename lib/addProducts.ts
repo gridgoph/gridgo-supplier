@@ -213,6 +213,11 @@ export const ADD_PRODUCTS_COPY = {
     nextReadyTime: "Next: ready time",
     nextLocal: "Sunod",
     youCallIt: "you call it:",
+    /**
+     * A saved price the table can no longer show (review of #364, 3). Built from
+     * "No longer on the table:" and Q7's "Contact GRIDGO support"; for the CEO to confirm.
+     */
+    unshownSupport: "Contact GRIDGO support to change these prices.",
     tapToName: "Tap to name",
   },
   /** "Files you accept" (reference image 5, left). */

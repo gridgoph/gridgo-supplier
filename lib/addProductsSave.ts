@@ -92,7 +92,8 @@ const UPLOAD_CODES = new Set(FILE_CHIPS.map((chip) => chip.code));
 /** Tick or untick one chip, keeping the drawn order. */
 export function toggleFormat(codes: string[], code: string): string[] {
   const next = codes.includes(code) ? codes.filter((c) => c !== code) : [...codes, code];
-  return CHIP_ORDER.filter((c) => next.includes(c));
+  // A saved code no chip draws stays: a chip edit never drops what the screen cannot show (review of #364, 2).
+  return inChipOrder(next);
 }
 
 /** "PDF, Word, JPG, PNG · Canva, Drive": files, then links. */
@@ -103,9 +104,21 @@ export function filesClientsSee(codes: string[]): string {
   return parts.length ? parts.join(" · ") : COPY.services.none;
 }
 
-/** The line a service saves under: its only line, or the live one GRIDGO's choice names. */
-function lineOf(service: AddProductsService, lines: ShopServiceLine[] | null): ShopServiceLine | null {
+/**
+ * The line a service saves under. A saved listing stays on the line it is on
+ * now, whatever GRIDGO would choose for a new one (review of #364, 1); a new
+ * one takes its only line, or the live one GRIDGO's choice names.
+ */
+function lineOf(
+  service: AddProductsService,
+  lines: ShopServiceLine[] | null,
+  draft?: ServicePriceDraft,
+): ShopServiceLine | null {
   if (!lines) return null;
+  if (draft?.existingItemId) {
+    const id = draft.savedListing?.supplierServiceId ?? null;
+    return id ? (lines.find((line) => line.id === id) ?? null) : null;
+  }
   const choice = lineChoiceFor(service, lines);
   const id = choice.ok && choice.supplierServiceId
     ? choice.supplierServiceId
@@ -143,12 +156,26 @@ export function currentFilesChoice(input: {
   }
   for (const [index, service] of input.sequence.entries()) {
     const listing = saved[index];
-    const codes = listing?.acceptedFormats.length ? listing.acceptedFormats : (lineOf(service, input.lines)?.acceptedFormats ?? []);
+    const codes = listing?.acceptedFormats.length
+      ? listing.acceptedFormats
+      : (lineOf(service, input.lines, input.drafts[service.id])?.acceptedFormats ?? []);
     if (codes.length) return { mode: "same_for_all", formatCodes: inChipOrder(codes), kept: true };
   }
   const any = input.lines?.find((line) => line.acceptedFormats.length);
   if (any) return { mode: "same_for_all", formatCodes: inChipOrder(any.acceptedFormats), kept: true };
   return { ...DEFAULT_FILES_CHOICE, formatCodes: [...DEFAULT_FILES_CHOICE.formatCodes] };
+}
+
+/**
+ * The choice the save makes: the shop's own once it made one, else where
+ * Files started. A choice put back to where it started (the same scope and
+ * the same files) is kept, exactly like one never touched: ticking and
+ * unticking, or switching scope and back, writes nothing (review of #364, 2).
+ */
+export function resolveFilesChoice(files: FilesChoice | null, initial: FilesChoice): FilesChoice {
+  if (!files) return initial;
+  if (initial.kept && files.mode === initial.mode && sameSet(files.formatCodes, initial.formatCodes)) return initial;
+  return { mode: files.mode, formatCodes: [...files.formatCodes] };
 }
 
 /**
@@ -169,7 +196,7 @@ function filesAfterSave(
     };
   }
   if (draft?.existingItemId) return { codes: draft.savedListing?.acceptedFormats ?? files.formatCodes, send: undefined };
-  const inherited = lineOf(service, lines)?.acceptedFormats ?? [];
+  const inherited = lineOf(service, lines, draft)?.acceptedFormats ?? [];
   if (inherited.length) return { codes: inherited, send: undefined };
   return { codes: files.formatCodes, send: { mode: "just_this", formatCodes: [...files.formatCodes] } };
 }
@@ -313,7 +340,9 @@ export function buildSaveBody(input: {
         refusal: { serviceId: service.id, step: service.express ? "ready_time" : "prices", optionKey: null, message: COPY.review.chooseReady },
       };
     }
-    const line = lineChoiceFor(service, input.lines);
+    // A saved listing stays on its own line: nothing names one, so GRIDGO keeps it there, and if that
+    // line can no longer take the save GRIDGO refuses with its own reason (review of #364, 1).
+    const line = draft.existingItemId ? ({ ok: true, supplierServiceId: null } as const) : lineChoiceFor(service, input.lines);
     // An older GRIDGO without `serviceLine` decides the line itself, as before.
     if (!line.ok && !(line.reason === "unknown" && !service.serviceLine)) {
       const missing = line.reason === "missing";
@@ -615,14 +644,13 @@ export function visitGoesLiveAtSave(input: {
     const draft = input.drafts[service.id];
     if (!(draft?.prices.length ?? 0)) return false;
     if (service.express !== "documents" && input.homePrinter !== false) return false;
-    if (service.express && !filesAfterSave(service, draft, input.files, input.lines).codes.some((code) => UPLOAD_CODES.has(code))) {
-      return false;
-    }
-    const choice = lineChoiceFor(service, input.lines);
-    if (!choice.ok) return false;
-    const lineIds = choice.supplierServiceId ? [choice.supplierServiceId] : (service.serviceLine?.supplierServiceIds ?? []);
-    if (lineIds.length !== 1) return false;
-    const line = input.lines!.find((row) => row.id === lineIds[0]);
+    if (draft.unshownPrices?.length) return false;
+    // Files proved active by GRIDGO's own records only: a saved listing whose files stay as they are.
+    // Codes the app would send, or a line's bare codes, say nothing of whether GRIDGO still takes them.
+    const active = input.files.kept && draft.existingItemId ? (draft.savedListing?.activeFormats ?? null) : null;
+    if (!active?.length) return false;
+    if (service.express && !active.some((code) => UPLOAD_CODES.has(code))) return false;
+    const line = lineOf(service, input.lines, draft);
     if (line?.state !== "live") return false;
     if (service.added.some((listing) => listing.status !== "live")) return false;
     return service.added.length ? true : shopClear;
@@ -632,6 +660,22 @@ export function visitGoesLiveAtSave(input: {
 /** Review's line under the summary: the drawn promise only when it is true (CEO answer of 7 December 2026, Q4). */
 export function reviewGoLiveLine(liveAtSave: boolean): string {
   return liveAtSave ? COPY.review.liveOnSave : COPY.review.checkedFirst;
+}
+
+/** The route's services this visit can save: not one holding saved prices its table no longer shows (review of #364, 3). */
+export function savableSequence(
+  sequence: AddProductsService[],
+  drafts: Record<string, ServicePriceDraft>,
+): AddProductsService[] {
+  return sequence.filter((service) => !drafts[service.id]?.unshownPrices?.length);
+}
+
+/** "No longer on the table: Flyers / A5 / Per piece (₱400). Contact GRIDGO support to change these prices." */
+export function unshownPricesLine(service: AddProductsService, draft: ServicePriceDraft): string | null {
+  const unshown = draft.unshownPrices ?? [];
+  if (!unshown.length) return null;
+  const name = serviceShortName(service);
+  return `${COPY.optionsChanged.gone} ${unshown.map((label) => `${name} / ${label}`).join(", ")}. ${COPY.prices.unshownSupport}`;
 }
 
 /** Services on Review with no price at all: GRIDGO refuses the whole save for one (review C4). */

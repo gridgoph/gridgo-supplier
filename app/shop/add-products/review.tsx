@@ -19,9 +19,11 @@ import {
   refusalDismissCount,
   regularCards,
   reviewGoLiveLine,
+  savableSequence,
   servicesWithoutPrices,
   staleHeadline,
   summaryRow,
+  unshownPricesLine,
   visitGoesLiveAtSave,
 } from "@/lib/addProductsSave";
 import {
@@ -123,7 +125,13 @@ export default function AddProductsReviewScreen() {
   // Only listings in this route speak or hold the save; an unticked one's notice waits for it (review C2).
   const notices = staleNotices.filter((notice) => sequence.some((s) => s.id === notice.serviceId));
   const unpriced = servicesWithoutPrices(sequence, drafts as Record<string, ReturnType<typeof defaultServiceDraft>>);
-  const blocked = staleNoticeOpen(staleNotices, sequence) || unpriced.length > 0 || uncertain;
+  // Saved prices the table can no longer show: that service waits for GRIDGO support, the rest still save (review of #364, 3).
+  const savable = savableSequence(sequence, drafts as Record<string, ReturnType<typeof defaultServiceDraft>>);
+  const unshown = sequence.flatMap((service) => {
+    const line = unshownPricesLine(service, draftOf(service.id));
+    return line ? [{ id: service.id, line }] : [];
+  });
+  const blocked = staleNoticeOpen(staleNotices, sequence) || unpriced.length > 0 || uncertain || !savable.length;
 
   /** Back to one service's own prices page. */
   function openPrices(serviceId: string) {
@@ -223,6 +231,12 @@ export default function AddProductsReviewScreen() {
             </View>
           ))}
 
+          {unshown.map((entry) => (
+            <View key={entry.id} testID={`review-unshown-${entry.id}`}>
+              <ErrorNotice message={entry.line} />
+            </View>
+          ))}
+
           {/* A save whose outcome is unknown: the one action reads GRIDGO again and never sends (review C1). */}
           {saveError ? (
             <ErrorNotice
@@ -255,7 +269,8 @@ export default function AddProductsReviewScreen() {
                   // Said once for the visit: under the Express card, else under the first card.
                   promise={!expressRows.length && index === 0 ? goLiveLine : null}
                   promiseKept={liveAtSave}
-                  footnote={null}
+                  // The CEO kept "Change prices or times anytime from Home." with the promise, wherever it is said.
+                  footnote={!expressRows.length && index === 0 ? COPY.editLater : null}
                   testID={`review-regular-${card.categoryCode}`}
                 />
               ))

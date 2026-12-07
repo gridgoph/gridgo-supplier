@@ -293,14 +293,12 @@ export default function HomeScreen() {
     way back into Add products, which Review promises. Decided from the board
     page this screen already read and the settings read it already makes; only
     a board longer than that page, with the switch on, asks GRIDGO once more.
+    No request is made for the entry alone: a shop with Operations, which
+    makes no settings read today, gets no entry.
   */
   const savedOnBoard = boardOpen ? savedAddProductsOnBoard(listings, boardTotal) : boardRead.error ? null : false;
   // No live Documents price yet (gridgo-api#530): the Owner is invited to set them.
-  const { noPricesYet: askPriceBanner, addProductsOn } = useHomeSettings(
-    isShopOwner(user) && !waitingOnOps,
-    // A shop with Operations makes no settings read today: it asks only when its board proves a saved service.
-    isShopOwner(user) && !staff && (savedOnBoard === true || (savedOnBoard === null && !waitingOnOps)),
-  );
+  const { noPricesYet: askPriceBanner, addProductsOn } = useHomeSettings(isShopOwner(user) && !waitingOnOps, !staff);
   const changePrices = useSavedAddProducts(addProductsOn, savedOnBoard);
   // Not over a half-finished sign-up: its card is the one thing to do first.
   const guided = useGuidedSignup((st) => st.signup);
@@ -524,12 +522,6 @@ export default function HomeScreen() {
             */}
             <HomePlayOptInCard />
             <PushEnableCard spacing="above" quietAfterExplainer />
-          </View>
-        ) : null}
-
-        {waitingOnOps && changePrices ? (
-          <View className="mt-4 flex-row flex-wrap gap-2">
-            <LinkPill label={ADD_PRODUCTS_COPY.home.entry} onPress={openChangePrices} testID="home-change-prices" />
           </View>
         ) : null}
 

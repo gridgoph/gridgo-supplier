@@ -155,11 +155,8 @@ export function ExpressPairChoice({
     >
       <View className="min-w-0 flex-1">
         <Text className="text-body font-bold text-text-primary">{label}</Text>
-        {hint ? (
-          <Text className={unavailableReason ? "text-caption text-text-muted" : "text-caption text-text-secondary"}>
-            {hint}
-          </Text>
-        ) : null}
+        {/* The reason is something to act on (contact GRIDGO support): secondary ink, so it meets contrast in light. */}
+        {hint ? <Text className="text-caption text-text-secondary">{hint}</Text> : null}
       </View>
       <View
         className={

@@ -28,6 +28,7 @@ import {
   priceTableSubtitle,
   serviceShortName,
 } from "@/lib/addProductsPricing";
+import { unshownPricesLine } from "@/lib/addProductsSave";
 import { liveGeneration } from "@/lib/live";
 import {
   useAddProducts,
@@ -258,6 +259,12 @@ export default function AddProductsPricesScreen() {
         </View>
 
         {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
+        {/* Saved prices this table can no longer show: kept on GRIDGO, never dropped (review of #364, 3). */}
+        {draft && unshownPricesLine(service, draft) ? (
+          <View testID="price-unshown">
+            <ErrorNotice message={unshownPricesLine(service, draft)!} />
+          </View>
+        ) : null}
         {refusal?.details?.map((line) => (
           <Text key={line} className="text-body text-text-secondary" testID="price-refusal-detail">
             {line}

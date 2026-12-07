@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import HomeScreen from "@/app/(tabs)/home";
 import { router } from "expo-router";
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
@@ -7,14 +7,34 @@ import type { Listing } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
 import { useSession } from "@/store/session";
 
+/** Each focus effect Home holds, with its last cleanup: `refocus` runs them as a new focus would. */
+const mockFocused = new Map<() => unknown, unknown>();
+
 jest.mock("expo-router", () => ({
   router: { push: jest.fn() },
-  useFocusEffect: (callback: () => void) => {
+  useFocusEffect: (callback: () => unknown) => {
     // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { useEffect } = require("react");
-    useEffect(callback, [callback]);
+    useEffect(() => {
+      mockFocused.set(callback, callback());
+      return () => {
+        const cleanup = mockFocused.get(callback);
+        mockFocused.delete(callback);
+        if (typeof cleanup === "function") cleanup();
+      };
+    }, [callback]);
   },
 }));
+
+/** Home comes back into focus: each effect's last run is cleaned up, then it runs again. */
+async function refocus() {
+  await act(async () => {
+    for (const [callback, cleanup] of [...mockFocused]) {
+      if (typeof cleanup === "function") cleanup();
+      mockFocused.set(callback, callback());
+    }
+  });
+}
 
 jest.mock("@clerk/expo", () => ({
   useUser: () => ({ user: null }),
@@ -174,6 +194,37 @@ describe("Home's Change prices or times", () => {
     expect(await screen.findByTestId("home-change-prices")).toBeTruthy();
     expect(getAddProducts).toHaveBeenCalledTimes(1);
   });
+
+  it("hides an earlier visit's entry while this focus's settings read is out, and keeps it off once the switch is off", async () => {
+    switchOn(true);
+    board([custom, saved]);
+    await render(<HomeScreen />);
+    expect(await screen.findByTestId("home-change-prices")).toBeTruthy();
+    // The switch went off while the Owner was elsewhere; the new read has not answered yet.
+    let answer: (value: unknown) => void = () => undefined;
+    (getSettings as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    await refocus();
+    expect(screen.queryByTestId("home-change-prices")).toBeNull();
+    await act(async () => answer({ expressAskPriceVisible: true, addProducts: { enabled: false, autoApprove: false } }));
+    expect(screen.queryByTestId("home-change-prices")).toBeNull();
+    expect(getAddProducts).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])(
+    "makes no request for the entry for a shop with Operations, and draws none (switch on: %s)",
+    async (enabled) => {
+      switchOn(enabled);
+      board([custom, saved]);
+      useSession.setState({ user: { ...owner, verificationStatus: "pending" } });
+      await render(<HomeScreen />);
+      await waitFor(() => expect(loadBoard).toHaveBeenCalled());
+      await screen.findByText("Sample Print Hub");
+      // As before Add products: a shop with Operations reads no settings on Home.
+      expect(getSettings).not.toHaveBeenCalled();
+      expect(getAddProducts).not.toHaveBeenCalled();
+      expect(screen.queryByTestId("home-change-prices")).toBeNull();
+    },
+  );
 
   it("is never drawn for Staff", async () => {
     switchOn(true);

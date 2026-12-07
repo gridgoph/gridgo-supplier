@@ -383,7 +383,8 @@ const savedListing = (
   filesMode: "same_for_all" | "just_this",
   acceptedFormats: string[],
   supplierServiceId = "svc_marketing_collateral",
-) => ({ version: 4, supplierServiceId, filesMode, acceptedFormats });
+  activeFormats: string[] | null = acceptedFormats,
+) => ({ version: 4, supplierServiceId, filesMode, acceptedFormats, activeFormats });
 
 describe("Q1: Files you accept starts from the shop's current files", () => {
   it("starts a shop with no files anywhere from the drawn ticks, sent as before", () => {
@@ -459,12 +460,33 @@ describe("Q4: Review says the drawn promise only when every listing will go live
     patch(copy.services);
     return copy;
   };
-  const input = (catalogue: AddProductsCatalogue, ids: string[]) => {
+  const LINE_OF: Record<string, string> = {
+    ap_document_printing: "svc_document_publication",
+    ap_flyers: "svc_marketing_collateral",
+  };
+  /**
+   * Each service a saved, live listing whose files stay as they are, and GRIDGO's own records
+   * say they are active (`active`, the only proof taken: review of #364, 4).
+   */
+  const input = (catalogue: AddProductsCatalogue, ids: string[], active: string[] | null = ["pdf", "canva_link"]) => {
     const sequence = ids.map((id) => catalogue.services.find((s) => s.id === id)!);
+    for (const s of sequence) if (!s.added.length) s.added = [{ id: `itm_${s.id}`, version: 4, status: "live", reasons: [] }];
     const drafts = Object.fromEntries(
-      sequence.map((s) => [s.id, draftWith(s, { [`${s.table!.rows[0].key}.${s.table!.columns[0].key}`]: "5" })]),
+      sequence.map((s) => [
+        s.id,
+        draftWith(
+          s,
+          { [`${s.table!.rows[0].key}.${s.table!.columns[0].key}`]: "5" },
+          {
+            existingItemId: `itm_${s.id}`,
+            existingItemVersion: 4,
+            savedListing: savedListing("same_for_all", ["canva_link", "pdf"], LINE_OF[s.id], active),
+          },
+        ),
+      ]),
     );
-    return { sequence, catalogue, lines: LINES, autoApprove: true, drafts, homePrinter: false, files: DEFAULT_FILES_CHOICE };
+    const files = currentFilesChoice({ sequence, drafts, lines: LINES });
+    return { sequence, catalogue, lines: LINES, autoApprove: true, drafts, homePrinter: false, files };
   };
 
   it("is true for Document printing alone when GRIDGO's state proves it", () => {
@@ -493,6 +515,21 @@ describe("Q4: Review says the drawn promise only when every listing will go live
       docs.added = [{ id: "itm_doc", version: 2, status: "in_review", reasons: [] }];
     });
     expect(visitGoesLiveAtSave(input(pending, ["ap_document_printing"]))).toBe(false);
+  });
+
+  it("is false where GRIDGO does not say each file is active, or the shop changes the files (review of #364, 4)", () => {
+    const docs = ["ap_document_printing"];
+    expect(visitGoesLiveAtSave(input(catalogueWith(() => undefined), docs, ["canva_link"]))).toBe(false);
+    expect(visitGoesLiveAtSave(input(catalogueWith(() => undefined), docs, null))).toBe(false);
+    const changed = input(catalogueWith(() => undefined), docs);
+    expect(visitGoesLiveAtSave({ ...changed, files: { mode: "same_for_all", formatCodes: ["pdf", "png"] } })).toBe(false);
+  });
+
+  it("is false for a new listing: nothing of GRIDGO's says what it will take", () => {
+    const fresh = input(catalogueWith(() => undefined), ["ap_document_printing"]);
+    const docs = fresh.drafts.ap_document_printing;
+    const drafts = { ap_document_printing: { ...docs, existingItemId: null, existingItemVersion: null, savedListing: null } };
+    expect(visitGoesLiveAtSave({ ...fresh, drafts, files: DEFAULT_FILES_CHOICE })).toBe(false);
   });
 
   it("names the line Review shows either way", () => {

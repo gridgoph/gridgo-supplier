@@ -33,6 +33,8 @@ import {
 import {
   DEFAULT_FILES_CHOICE,
   currentFilesChoice,
+  resolveFilesChoice,
+  savableSequence,
   boxLabel,
   buildSaveBody,
   judgeAttempt,
@@ -756,8 +758,11 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
     set((state) => ({
       staleNotices: state.staleNotices.map((n) => (n.serviceId === serviceId ? { ...n, acknowledged: true } : n)),
     })),
-  saveVisit: async (expectedGeneration, sequence) => {
+  saveVisit: async (expectedGeneration, route) => {
     const state = get();
+    // A service whose saved prices the table can no longer show is not saved from this visit (review of #364, 3).
+    const sequence = savableSequence(route, state.drafts);
+    if (!sequence.length) return "blocked";
     if (state.saving || state.checking || state.completed) return "busy";
     if (expectedGeneration !== liveGeneration() || state.activeScreens === 0 || state.generation !== expectedGeneration) {
       return "stale";
@@ -780,7 +785,8 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
     }
 
     const drafts = get().drafts;
-    const files = get().files ?? currentFilesChoice({ sequence, drafts, lines });
+    // Files are judged against where the step started for the whole route, as Files showed them.
+    const files = resolveFilesChoice(get().files, currentFilesChoice({ sequence: route, drafts, lines }));
     const built = buildSaveBody({ sequence, drafts, files, lines });
     if (!built.ok) {
       const { recheckLines, ...local } = built.refusal;
@@ -870,8 +876,9 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
     });
     return "refused";
   },
-  recheckSave: async (expectedGeneration, sequence) => {
+  recheckSave: async (expectedGeneration, route) => {
     const state = get();
+    const sequence = savableSequence(route, state.drafts);
     const body = state.uncertain;
     if (!body || state.checking || state.saving) return "busy";
     if (expectedGeneration !== liveGeneration() || state.activeScreens === 0 || state.generation !== expectedGeneration) {
@@ -1271,7 +1278,7 @@ export function useShownFiles(sequence: AddProductsService[]): FilesChoice {
   const files = useVisitField((s) => s.files, null);
   const drafts = useVisitField((s) => s.drafts, NO_DRAFTS);
   const lines = useVisitField((s) => s.lines, null);
-  return files ?? currentFilesChoice({ sequence, drafts, lines });
+  return resolveFilesChoice(files, currentFilesChoice({ sequence, drafts, lines }));
 }
 
 /** Active price draft for one service, falling back to its clean server-derived defaults. */

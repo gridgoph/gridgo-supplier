@@ -17,7 +17,7 @@ import * as api from "@/lib/api";
 import { ApiError } from "@/lib/apiErrors";
 import { normalizeAddProducts, normalizeShopLines } from "@/lib/addProducts";
 import { hydrateServiceDraft } from "@/lib/addProductsPricing";
-import { visitGoesLiveAtSave, DEFAULT_FILES_CHOICE } from "@/lib/addProductsSave";
+import { visitGoesLiveAtSave, DEFAULT_FILES_CHOICE, type FilesChoice } from "@/lib/addProductsSave";
 import { liveGeneration, setLiveOwner } from "@/lib/live";
 import { askLeaveVisit, useAddProducts, useAddProductsResult } from "@/store/addProducts";
 import { useHomePrinter } from "@/store/homePrinter";
@@ -465,8 +465,8 @@ describe("C4: the promise needs a file an Express order can start from", () => {
     expect(promise(["canva_link", "google_drive", "we_transfer"])).toBe(false);
   });
 
-  it("keeps it once an uploadable type is ticked", () => {
-    expect(promise(["canva_link", "pdf"])).toBe(true);
+  it("still says GRIDGO checks it first once the shop ticks an upload type: nothing of GRIDGO's says it takes it (review of #364, 4)", () => {
+    expect(promise(["canva_link", "pdf"])).toBe(false);
   });
 
   it("says nothing on Review for Plans with links only", async () => {
@@ -486,20 +486,31 @@ describe("B5/C4: the promise on Review, from GRIDGO's own state", () => {
   const LIVE_PROMISE = "Students can order as soon as you save. Change prices or times anytime from Home.";
   const CHECKED_FIRST = "GRIDGO checks this before clients can order. Change prices or times anytime from Home.";
 
-  /** Review's line for the real live Plans listing, re-saved with PDF; `change` edits one real field. */
-  async function reviewLine(change: (reads: { addProducts: Record<string, unknown>; lines: { services: Record<string, unknown>[] } }) => void = () => undefined) {
-    const reads = { addProducts: catalogueOf(SERVER.linkOnly.addProducts), lines: clone(SERVER.linkOnly.lines!) as { services: Record<string, unknown>[] } };
+  /**
+   * Review's line for the real live Plans listing, its files untouched: GRIDGO's own record says it
+   * takes PDF, active (the only proof Review takes, review of #364, 4). `change` edits one real field.
+   */
+  async function reviewLine(
+    change: (reads: { addProducts: Record<string, unknown>; lines: { services: Record<string, unknown>[] }; table: Record<string, unknown> }) => void = () =>
+      undefined,
+    files: FilesChoice | null = null,
+  ) {
+    const reads = {
+      addProducts: catalogueOf(SERVER.sameDay.addProducts),
+      lines: clone(SERVER.sameDay.lines!) as { services: Record<string, unknown>[] },
+      table: clone(SERVER.sameDay.table) as Record<string, unknown>,
+    };
     change(reads);
     (api.getAddProducts as jest.Mock).mockResolvedValue(reads.addProducts);
     (api.listMyCatalogServices as jest.Mock).mockResolvedValue(reads.lines);
-    (api.getTemplateProduct as jest.Mock).mockResolvedValue(clone(SERVER.linkOnly.table));
+    (api.getTemplateProduct as jest.Mock).mockResolvedValue(reads.table);
     useAddProducts.getState().enterFlow();
     await useAddProducts.getState().loadForVisit(liveGeneration());
     await waitFor(() => expect(useAddProducts.getState().lines).not.toBeNull());
     const plans = serviceOf("ap_plans");
     await useAddProducts.getState().prefillExistingService(liveGeneration(), plans);
     useAddProducts.getState().toggle("specialized_prototyping", "ap_plans");
-    useAddProducts.setState({ files: { mode: "just_this", formatCodes: ["pdf", "canva_link"] } });
+    if (files) useAddProducts.setState({ files });
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: "ap_plans" });
     const view = await render(<AddProductsReviewScreen />);
     const line = screen.getByTestId("review-express-check").props.children;
@@ -509,8 +520,23 @@ describe("B5/C4: the promise on Review, from GRIDGO's own state", () => {
   const plansRow = (reads: { addProducts: Record<string, unknown> }) =>
     (reads.addProducts.services as Record<string, unknown>[]).find((row) => row.id === "ap_plans") as { added: Record<string, unknown>[] };
 
-  it("promises when the listing is live, its line live, a price and an upload type ticked", async () => {
+  it("promises when the listing is live, its line live, a price and GRIDGO's own active upload type", async () => {
     expect(await reviewLine()).toBe(LIVE_PROMISE);
+  });
+
+  const tableFormats = (reads: { table: Record<string, unknown> }) =>
+    (reads.table.item as { acceptedFormats: Record<string, unknown>[] }).acceptedFormats;
+
+  it("says GRIDGO checks it first when GRIDGO marks the listing's only upload type inactive (review of #364, 4)", async () => {
+    expect(await reviewLine((reads) => (tableFormats(reads)[0].active = false))).toBe(CHECKED_FIRST);
+  });
+
+  it("says GRIDGO checks it first when no field says the files are active", async () => {
+    expect(await reviewLine((reads) => tableFormats(reads).forEach((format) => delete format.active))).toBe(CHECKED_FIRST);
+  });
+
+  it("says GRIDGO checks it first once the shop changes the files: the app's own list proves nothing", async () => {
+    expect(await reviewLine(undefined, { mode: "just_this", formatCodes: ["pdf", "png"] })).toBe(CHECKED_FIRST);
   });
 
   it("says GRIDGO checks it first while the listing is in review", async () => {

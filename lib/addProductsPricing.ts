@@ -86,6 +86,13 @@ export type ServicePriceDraft = {
    * shop picks a chip, so GRIDGO's newer value is never overwritten unseen.
    */
   readyNeedsChoice?: boolean;
+  /**
+   * Saved prices the current table cannot show (GRIDGO changed the service
+   * since), named as the listing's own table named them. While any remain the
+   * service is not saved from this visit, so they are never dropped unseen
+   * (review of #364, 3).
+   */
+  unshownPrices?: string[];
 };
 
 /** A listing's files, line and version as `GET /me/template-products/:id` sends them. */
@@ -96,6 +103,12 @@ export type SavedListing = {
   filesMode: "same_for_all" | "just_this" | null;
   /** The listing's effective accepted files (its own or its line's), sorted. */
   acceptedFormats: string[];
+  /**
+   * The same files where GRIDGO's own records mark each one active
+   * (`active: true`), sorted; null when any record does not say. The only
+   * proof Review takes that a listing can be ordered from (review of #364, 4).
+   */
+  activeFormats: string[] | null;
 };
 
 /**
@@ -180,10 +193,25 @@ export function formatCodeOf(format: unknown): string {
   return typeof code === "string" ? code : "";
 }
 
+/** A saved box named as the listing's own table named it ("A5 / Per piece"); its key where it cannot. */
+function savedBoxLabel(table: Record<string, unknown> | null, optionKey: string): string {
+  const [rowKey, colKey, extraKey] = optionKey.split(".");
+  const labelOf = (list: unknown, key: string | undefined) => {
+    if (!key || !Array.isArray(list)) return key ?? null;
+    const found = list.map(asRecord).find((entry) => entry?.key === key);
+    return typeof found?.label === "string" && found.label.trim() ? found.label.trim() : key;
+  };
+  const extra = extraKey ? labelOf(asRecord(table?.extraAxis)?.values, extraKey) : null;
+  return [extra, labelOf(table?.rows, rowKey), labelOf(table?.columns, colKey)].filter(Boolean).join(" / ");
+}
+
 function savedListingOf(item: Record<string, unknown>, template: Record<string, unknown> | null, version: number | null): SavedListing {
   const mode = template?.filesMode;
   // GRIDGO projects a listing's formats as records ({ code, inputKind, … }); a line's as codes.
-  const formats = Array.isArray(item.acceptedFormats) ? item.acceptedFormats.map(formatCodeOf).filter((code) => code !== "") : [];
+  const raw: unknown[] = Array.isArray(item.acceptedFormats) ? item.acceptedFormats : [];
+  const formats = raw.map(formatCodeOf).filter((code) => code !== "");
+  const said = raw.every((format) => typeof asRecord(format)?.active === "boolean");
+  const active = raw.filter((format) => asRecord(format)?.active === true).map(formatCodeOf).filter((code) => code !== "");
   return {
     version,
     supplierServiceId: typeof item.supplierServiceId === "string" ? item.supplierServiceId : null,
@@ -196,6 +224,7 @@ function savedListingOf(item: Record<string, unknown>, template: Record<string, 
             ? "same_for_all"
             : null,
     acceptedFormats: [...formats].sort(),
+    activeFormats: said ? [...active].sort() : null,
   };
 }
 
@@ -666,12 +695,18 @@ export function hydrateServiceDraft(
     }
   }
   const cellInputs: Record<string, string> = {};
+  const unshownPrices: string[] = [];
   for (const entry of root.prices) {
     const row = asRecord(entry);
     const key = typeof row?.optionKey === "string" ? row.optionKey : "";
     const minor = typeof row?.priceMinor === "number" ? row.priceMinor : NaN;
-    if (!validOptionKeys.has(key) || !Number.isSafeInteger(minor) || minor <= 0) continue;
-    cellInputs[key] = minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2);
+    if (!Number.isSafeInteger(minor) || minor <= 0) continue;
+    const pesos = minor % 100 === 0 ? String(minor / 100) : (minor / 100).toFixed(2);
+    if (!validOptionKeys.has(key)) {
+      unshownPrices.push(`${savedBoxLabel(asRecord(template?.table) ?? savedTable, key)} (₱${pesos})`);
+      continue;
+    }
+    cellInputs[key] = pesos;
   }
   const prices = derivePricedOptions(service, cellInputs);
 
@@ -692,6 +727,7 @@ export function hydrateServiceDraft(
     unitChangedNotice: null,
     savedListing: savedListingOf(item, template, existingItemVersion),
     readyNeedsChoice,
+    ...(unshownPrices.length ? { unshownPrices } : {}),
   };
   return { ...hydrated, baseline: snapshotOf(hydrated) };
 }

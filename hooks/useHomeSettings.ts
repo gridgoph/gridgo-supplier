@@ -7,7 +7,7 @@ import { loadAddProducts } from "@/lib/addProductsApi";
 import { askPriceSwitchedOn, noPricesYet } from "@/lib/askPrice";
 
 /**
- * Home's one `GET /settings` read, and what the Owner's floor takes from it.
+ * Home's Ask price read, and what the Owner's floor takes from it.
  *
  * - `noPricesYet`: GRIDGO says the shop has no live Documents price yet
  *   (`GET /me/express-settings` `askPrice.noPricesYet`, gridgo-api#530), shown
@@ -16,39 +16,43 @@ import { askPriceSwitchedOn, noPricesYet } from "@/lib/askPrice";
  * - `addProductsOn`: the Add products switch (`addProducts.enabled`), for
  *   Home's "Change prices or times" (CEO answer of 7 December 2026, Q5).
  *
- * `askPrice` reads both; `addProducts` alone reads settings only, so a shop
- * Home asks about Ask price costs no extra request for the Add products
- * switch. Owner only: a failed or refused read is no banner and no entry.
+ * Only `askPrice` reads: the switch is taken from the same `GET /settings`,
+ * and no request is ever made for the Home entry alone, so Home's requests
+ * are what they were. `addProducts` only says whether the entry may use it.
+ * The switch counts only once this focus's read has settled: an "on" from an
+ * earlier visit shows nothing while the new read is out. Owner only: a failed
+ * or refused read is no banner and no entry.
  */
 export function useHomeSettings(askPrice: boolean, addProducts: boolean): { noPricesYet: boolean; addProductsOn: boolean } {
   const [missing, setMissing] = useState(false);
   const [switchOn, setSwitchOn] = useState(false);
-  const read = askPrice || addProducts;
   useFocusEffect(
     useCallback(() => {
-      if (!read) {
+      setSwitchOn(false);
+      if (!askPrice) {
         setMissing(false);
-        setSwitchOn(false);
         return;
       }
       let current = true;
-      Promise.all([api.getSettings(), askPrice ? api.getExpressSettings() : Promise.resolve(null)])
-        .then(([platform, settings]) => {
-          if (!current) return;
-          setMissing(Boolean(askPrice && settings && askPriceSwitchedOn(platform) && noPricesYet(settings)));
-          setSwitchOn(addProductsSwitchedOn(platform));
+      const platform = api.getSettings();
+      platform
+        .then((settings) => {
+          if (current) setSwitchOn(addProductsSwitchedOn(settings));
+        })
+        .catch(() => undefined);
+      Promise.all([platform, api.getExpressSettings()])
+        .then(([settings, express]) => {
+          if (current) setMissing(askPriceSwitchedOn(settings) && noPricesYet(express));
         })
         .catch(() => {
-          if (!current) return;
-          setMissing(false);
-          setSwitchOn(false);
+          if (current) setMissing(false);
         });
       return () => {
         current = false;
       };
-    }, [read, askPrice]),
+    }, [askPrice]),
   );
-  return { noPricesYet: missing, addProductsOn: addProducts && switchOn };
+  return { noPricesYet: missing, addProductsOn: askPrice && addProducts && switchOn };
 }
 
 /**

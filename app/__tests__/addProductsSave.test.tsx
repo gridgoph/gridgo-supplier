@@ -172,9 +172,9 @@ describe("Review and go live", () => {
     expect(screen.getByText("MARKETING & PROMOTIONAL")).toBeTruthy();
     expect(screen.getByTestId("review-summary-ap_flyers").props.children).toBe("1 price · from ₱450 · 2–3 days");
     expect(screen.queryByTestId("review-express-check")).toBeNull();
-    // A visit with no Express card says it under its first card (Q4, 7 Dec).
+    // A visit with no Express card says it under its first card (Q4, 7 Dec), with the Home line the CEO kept.
     expect(screen.getByTestId("review-regular-marketing_collateral-check").props.children).toBe(
-      "GRIDGO checks this before clients can order.",
+      "GRIDGO checks this before clients can order. Change prices or times anytime from Home.",
     );
     await view.unmount();
   });
@@ -531,6 +531,38 @@ describe("Files you accept, CEO answer of 7 December 2026 (Q1)", () => {
     expect(sent.acceptedFormats.formatCodes).toEqual(DEFAULT_FILES_CHOICE.formatCodes);
   });
 
+  it("saves a choice put back where it started exactly like an untouched one (review of #364, 2)", async () => {
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue(FILED);
+    const { docs, plans } = await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsFilesScreen />);
+    // Tick and untick one chip, then switch scope and back: the screen is where it started.
+    await fireEvent.press(screen.getByTestId("files-chip-webp"));
+    await fireEvent.press(screen.getByTestId("files-chip-webp"));
+    await fireEvent.press(screen.getByText("Just this service"));
+    await fireEvent.press(screen.getByText("Same for all my services"));
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("PDF, PNG");
+    await view.unmount();
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
+    await useAddProducts.getState().saveVisit(liveGeneration(), [docs, plans]);
+    const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0];
+    // Nothing about files: the Plans and Marketing lines keep theirs.
+    expect(sent.acceptedFormats).toBeUndefined();
+    expect(sent.services.map((s: { files?: unknown }) => s.files)).toEqual([undefined, undefined]);
+  });
+
+  it("keeps a saved file type no chip draws through a chip edit (review of #364, 2)", async () => {
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue({
+      services: [{ ...LINES.services[0], acceptedFormats: ["pdf", "tiff"] }, LINES.services[1], LINES.services[2]],
+    });
+    await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsFilesScreen />);
+    await fireEvent.press(screen.getByTestId("files-chip-png"));
+    expect(useAddProducts.getState().files).toEqual({ mode: "same_for_all", formatCodes: ["pdf", "png", "tiff"] });
+    await view.unmount();
+  });
+
   it("names every service of the visit under Just this service (Q2)", async () => {
     await openPairVisit();
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
@@ -544,10 +576,22 @@ describe("Files you accept, CEO answer of 7 December 2026 (Q1)", () => {
 describe("Opened from Home to change prices or times (CEO answer of 7 December 2026, Q5)", () => {
   const AFTER = SERVER.newListing.after;
 
-  async function openFromHome() {
-    (api.getAddProducts as jest.Mock).mockResolvedValue(catalogueOf(AFTER.addProducts));
-    (api.listMyCatalogServices as jest.Mock).mockResolvedValue(clone(AFTER.lines));
-    (api.getTemplateProduct as jest.Mock).mockResolvedValue(clone(AFTER.table));
+  type Reads = {
+    addProducts: { services: Record<string, unknown>[] } & Record<string, unknown>;
+    lines: { services: Record<string, unknown>[] };
+    table: Record<string, unknown>;
+  };
+
+  async function openFromHome(change: (reads: Reads) => void = () => undefined) {
+    const reads = {
+      addProducts: catalogueOf(AFTER.addProducts),
+      lines: clone(AFTER.lines),
+      table: clone(AFTER.table),
+    } as unknown as Reads;
+    change(reads);
+    (api.getAddProducts as jest.Mock).mockResolvedValue(reads.addProducts);
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue(reads.lines);
+    (api.getTemplateProduct as jest.Mock).mockResolvedValue(reads.table);
     (useLocalSearchParams as jest.Mock).mockReturnValue({ from: "home" });
     const category = await render(<AddProductsCategoryScreen />);
     await waitFor(() => expect(useAddProducts.getState().lines).not.toBeNull());
@@ -581,8 +625,10 @@ describe("Opened from Home to change prices or times (CEO answer of 7 December 2
   it("loads the saved table and saves it back to the same listing at its version, files untouched", async () => {
     const category = await openFromHome();
     const docs = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!;
-    useAddProducts.getState().toggle("document_publication", docs.id);
-    expect(await useAddProducts.getState().prefillExistingService(liveGeneration(), docs)).toBe("ready");
+    await act(async () => {
+      useAddProducts.getState().toggle("document_publication", docs.id);
+      expect(await useAddProducts.getState().prefillExistingService(liveGeneration(), docs)).toBe("ready");
+    });
     const draft = useAddProducts.getState().drafts[docs.id];
     expect(draft.cellInputs).toEqual({ "bw.a4": "3", "full.a4": "15" });
     expect(draft.expressReadyTime).toBe(15);
@@ -603,6 +649,75 @@ describe("Opened from Home to change prices or times (CEO answer of 7 December 2
         readyTime: 15,
       },
     ]);
+    await category.unmount();
+  });
+
+  it("keeps a saved listing on its own line: an untouched save names no other line (review of #364, 1)", async () => {
+    // Its line is suspended now, and the kind of work has one other live line taking Canva only.
+    const category = await openFromHome((reads) => {
+      for (const line of reads.lines.services) if (line.id === "service_docs") line.state = "suspended";
+      reads.lines.services.push({ ...reads.lines.services.find((l) => l.id === "service_docs")!, id: "service_docs_2", state: "live", acceptedFormats: ["canva_link"] });
+      const docs = reads.addProducts.services.find((s) => s.id === "ap_document_printing")!;
+      docs.serviceLine = { status: "choose", supplierServiceIds: ["service_docs", "service_docs_2"] };
+    });
+    const docs = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!;
+    await act(async () => {
+      useAddProducts.getState().toggle("document_publication", docs.id);
+      await useAddProducts.getState().prefillExistingService(liveGeneration(), docs);
+    });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: docs.id });
+    const files = await render(<AddProductsFilesScreen />);
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("PDF, Word · Canva");
+    await files.unmount();
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
+    await useAddProducts.getState().saveVisit(liveGeneration(), [docs]);
+    const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0];
+    expect(sent.acceptedFormats).toBeUndefined();
+    expect(sent.services[0]).toMatchObject({ addProductsServiceId: "ap_document_printing", expectedVersion: 1 });
+    expect(sent.services[0]).not.toHaveProperty("supplierServiceId");
+    expect(sent.services[0]).not.toHaveProperty("files");
+    await category.unmount();
+  });
+
+  it("never drops a saved price the changed table cannot show: that service waits, the rest save (review of #364, 3)", async () => {
+    // GRIDGO took the Full colour row off Document printing; the listing still holds ₱15 for it.
+    const category = await openFromHome((reads) => {
+      const docs = reads.addProducts.services.find((s) => s.id === "ap_document_printing")! as { table: { rows: { key: string }[] } };
+      docs.table = { ...docs.table, rows: docs.table.rows.filter((row) => row.key !== "full") };
+    });
+    const services = useAddProducts.getState().catalogue!.services;
+    const docs = services.find((s) => s.id === "ap_document_printing")!;
+    const flyers = services.find((s) => s.id === "ap_flyers")!;
+    await act(async () => {
+      useAddProducts.getState().toggle("document_publication", docs.id);
+      await useAddProducts.getState().prefillExistingService(liveGeneration(), docs);
+    });
+    const LINE = "No longer on the table: Documents / Full colour / A4 (₱15). Contact GRIDGO support to change these prices.";
+    expect(useAddProducts.getState().drafts[docs.id].cellInputs).toEqual({ "bw.a4": "3" });
+
+    // Alone, it cannot be saved from this visit: the line, and no Save.
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: docs.id });
+    const alone = await render(<AddProductsReviewScreen />);
+    expect(screen.getByText(LINE)).toBeTruthy();
+    expect(screen.queryByTestId("review-save")).toBeNull();
+    await alone.unmount();
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [docs])).toBe("blocked");
+    expect(api.saveAddProducts).not.toHaveBeenCalled();
+
+    // With another service, that one saves and Document printing is not sent.
+    await act(async () => {
+      useAddProducts.getState().toggle("marketing_collateral", flyers.id);
+      useAddProducts.getState().setCellPrice(flyers, `${flyers.table!.rows[0].key}.${flyers.table!.columns[0].key}`, "450");
+    });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: `${docs.id},${flyers.id}` });
+    const both = await render(<AddProductsReviewScreen />);
+    expect(screen.getByText(LINE)).toBeTruthy();
+    expect(screen.getByTestId("review-save")).toBeTruthy();
+    await both.unmount();
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
+    await useAddProducts.getState().saveVisit(liveGeneration(), [docs, flyers]);
+    const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0];
+    expect(sent.services.map((s: { addProductsServiceId: string }) => s.addProductsServiceId)).toEqual(["ap_flyers"]);
     await category.unmount();
   });
 
