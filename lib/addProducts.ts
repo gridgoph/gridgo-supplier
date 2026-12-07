@@ -233,6 +233,16 @@ export const ADD_PRODUCTS_COPY = {
     liveOnSave: "Students can order as soon as you save.",
     /** Drawn; kept as drawn (issue question 5). */
     editLater: "Change prices or times anytime from Home.",
+    /** GRIDGO's own sentence for an empty table (`template_price_required`). */
+    noPrices: "Fill at least one price box.",
+    /** GRIDGO's own sentence for a ready time it cannot take (`invalid_ready_time`). */
+    chooseReady: "Choose one of this service's ready times.",
+    /** Opens the service's own prices page from Review. */
+    addPrices: "Add prices",
+    /** Re-reads the shop's lines after Operations settles them. */
+    checkLinesAgain: "Check again",
+    /** Re-reads GRIDGO after a save whose answer was lost; never sends. */
+    checkSaveAgain: "Check again",
     sameDay: "Same day",
     save: "Save and go live",
     saveLocal: "I-save",
@@ -247,7 +257,15 @@ export const ADD_PRODUCTS_COPY = {
     homeLocal: "Adto sa Home",
   },
   /** A listing that changed on GRIDGO while the shop worked (not drawn; issue question 7 and the PR). */
+  /** A table GRIDGO changed under the visit (`invalid_template_options`, review C3). Needs the CEO's wording. */
+  optionsChanged: {
+    lead: "GRIDGO changed this price table. Check your prices, then save again.",
+    gone: "No longer on the table:",
+    renamed: "Now called:",
+  },
   stale: {
+    /** A ready time GRIDGO holds that the chips cannot show. */
+    otherTime: "another time",
     gone: "It is no longer on GRIDGO. Saving adds it again.",
     replaced: "It was replaced on GRIDGO. Saving updates the new one.",
     acknowledge: "Got it",
@@ -624,9 +642,9 @@ export function lineChoiceFor(service: AddProductsService, lines: ShopServiceLin
   if (!lines) return { ok: false, reason: "unknown" };
   const live = line.supplierServiceIds.filter((id) => lines.some((row) => row.id === id && row.state === "live"));
   if (live.length === 1) return { ok: true, supplierServiceId: live[0] };
-  // More than one live line: the shop cannot pick here (CEO Q4). None live:
-  // GRIDGO answers with its own reason, so the save goes out without a line.
-  return live.length > 1 ? { ok: false, reason: "contact_operations" } : { ok: true, supplierServiceId: null };
+  // More than one line and not exactly one live: the shop cannot pick here
+  // (CEO Q4), and GRIDGO's default line is never relied on (review C3).
+  return { ok: false, reason: "contact_operations" };
 }
 
 /**

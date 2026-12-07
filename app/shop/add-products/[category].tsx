@@ -45,6 +45,7 @@ export default function AddProductsServicesScreen() {
   const pairWithPlans = usePairWithPlans();
   const lines = useVisitField((s) => s.lines, null);
   const refusal = useVisitField((s) => (s.refusal?.step === "services" ? s.refusal : null), null);
+  const checking = useVisitField((s) => s.checking, false);
   const [attempt, setAttempt] = useState(0);
 
   // Uses the visit's existing catalogue when already loaded for this acting
@@ -94,7 +95,17 @@ export default function AddProductsServicesScreen() {
             <ErrorNotice message={loadError} onRetry={() => setAttempt((n) => n + 1)} />
           ) : null}
 
-          {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
+          {refusal ? (
+            <ErrorNotice
+              message={refusal.message}
+              announce
+              // Lines only Operations can settle: read them again, and carry on once exactly one is live (review C3).
+              onRetry={
+                refusal.recheckLines && !checking ? () => void useAddProducts.getState().recheckLines(liveGen) : undefined
+              }
+              retryLabel={COPY.review.checkLinesAgain}
+            />
+          ) : null}
 
           {catalogue && services.length === 0 ? (
             <EmptyState

@@ -968,6 +968,8 @@ export type AddProductsRefusal = {
   optionKey: string | null;
   /** GRIDGO's service line configuration changed: the catalogue and lines must be read again. */
   refreshLines: boolean;
+  /** GRIDGO's table for the service changed under the visit (`invalid_template_options`): read it again. */
+  optionsChanged: boolean;
   message: string;
 };
 
@@ -1007,6 +1009,7 @@ export function addProductsRefusal(error: unknown): AddProductsRefusal | null {
     field,
     optionKey,
     refreshLines: code === "template_service_required",
+    optionsChanged: code === "invalid_template_options",
     message,
   };
 }

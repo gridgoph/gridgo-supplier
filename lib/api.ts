@@ -2991,8 +2991,13 @@ export async function getAddProducts(): Promise<unknown> {
  * `docs/PRODUCT_TEMPLATES_API.md` → "Save every service"): one transaction,
  * all or nothing. Built and read only through `lib/addProductsSave.ts`.
  */
-export async function saveAddProducts(body: Record<string, unknown>): Promise<unknown> {
-  return request<unknown>("/me/add-products/save", { method: "POST", body: JSON.stringify(body) });
+export async function saveAddProducts(body: Record<string, unknown>, idempotencyKey: string): Promise<unknown> {
+  // One key per attempt, the same on a retry of it (review C1); GRIDGO ignores it until its side lands.
+  return request<unknown>("/me/add-products/save", {
+    method: "POST",
+    headers: { "Idempotency-Key": idempotencyKey },
+    body: JSON.stringify(body),
+  });
 }
 
 /** The client's view and a dated ready-by example for a table not saved yet. Saves nothing. */

@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 
 import AddProductsCategoryScreen from "@/app/shop/add-products/index";
+import AddProductsServicesScreen from "@/app/shop/add-products/[category]";
 import AddProductsPricesScreen from "@/app/shop/add-products/prices";
 import AddProductsFilesScreen from "@/app/shop/add-products/files";
 import AddProductsReviewScreen from "@/app/shop/add-products/review";
@@ -10,6 +11,7 @@ import * as api from "@/lib/api";
 import { ApiError } from "@/lib/apiErrors";
 import { liveGeneration, setLiveOwner } from "@/lib/live";
 import { useAddProducts, useAddProductsResult } from "@/store/addProducts";
+import { useHomePrinter } from "@/store/homePrinter";
 import { askConfirm } from "@/store/sheets";
 
 const mockPreventRemove: { prevent: boolean; callback: ((options: { data: { action: unknown } }) => void) | null }[] = [];
@@ -86,6 +88,8 @@ beforeEach(() => {
   useAddProducts.getState().reset();
   useAddProducts.setState({ activeScreens: 0 });
   useAddProductsResult.setState({ generation: null, items: [] });
+  // Not a home printer, as GRIDGO answered.
+  useHomePrinter.setState({ home: false });
   (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: true } });
   (api.getAddProducts as jest.Mock).mockResolvedValue(SAMPLE_ADD_PRODUCTS_PAYLOAD);
   (api.listMyCatalogServices as jest.Mock).mockResolvedValue(LINES);
@@ -96,94 +100,362 @@ afterEach(() => {
 });
 
 
-/** What a lost save sent, as GRIDGO would now hold it: catalogue, table and lines. */
-function landedReads(sent: { services: { addProductsServiceId: string; prices: { optionKey: string; priceMinor: number }[]; readyTime?: unknown }[]; acceptedFormats?: { formatCodes: string[] } }, status = "live") {
+type Sent = {
+  services: {
+    addProductsServiceId: string;
+    expectedVersion?: number;
+    supplierServiceId?: string;
+    prices: { optionKey: string; priceMinor: number }[];
+    readyTime?: unknown;
+    files?: { mode: string; formatCodes?: string[] };
+  }[];
+  acceptedFormats?: { formatCodes: string[]; expectedVersions: Record<string, number> };
+};
+
+const CATEGORY: Record<string, string> = { ap_document_printing: "document_publication", ap_plans: "specialized_prototyping" };
+
+/** An Express ready time as GRIDGO projects it (`productionTime`). */
+const projected = (ready: unknown) => ({ mode: "same_day", hours: ready === "same_day" ? 2 : Number(ready) / 60 });
+
+/**
+ * GRIDGO's state after `sent` landed, or with `change` applied to each listing
+ * (a version that did not move, files that differ…), read through the routes
+ * the visit uses: the catalogue, each table, and the shop's lines.
+ */
+function gridgoHolds(sent: Sent, change: (item: Record<string, unknown>, entry: Sent["services"][number]) => object = () => ({}), linesMoved = true) {
   const ids = Object.fromEntries(sent.services.map((s) => [s.addProductsServiceId, `sci_${s.addProductsServiceId}`]));
   (api.getAddProducts as jest.Mock).mockResolvedValue(
     catalogueWith((s) =>
-      ids[s.id] ? { addedItemIds: [ids[s.id]], added: [{ id: ids[s.id], version: 1, status, holds: [] }] } : {},
+      ids[s.id] ? { addedItemIds: [ids[s.id]], added: [{ id: ids[s.id], version: 2, status: "live", holds: [] }] } : {},
     ),
   );
   (api.getTemplateProduct as jest.Mock).mockImplementation(async (itemId: string) => {
     const entry = sent.services.find((s) => ids[s.addProductsServiceId] === itemId)!;
-    return {
-      item: { id: itemId, version: 1, template: { addProductsServiceId: entry.addProductsServiceId, readyTime: entry.readyTime } },
-      prices: entry.prices,
+    const formats = entry.files?.mode === "just_this" ? entry.files.formatCodes! : (sent.acceptedFormats?.formatCodes ?? []);
+    const item = {
+      id: itemId,
+      version: (entry.expectedVersion ?? 0) + 1,
+      supplierServiceId: entry.supplierServiceId ?? `svc_${CATEGORY[entry.addProductsServiceId]}`,
+      template: { addProductsServiceId: entry.addProductsServiceId, readyTime: entry.readyTime, filesMode: entry.files?.mode },
+      productionTime: projected(entry.readyTime),
+      fileFormatMode: entry.files?.mode === "just_this" ? "override" : "inherit",
+      acceptedFormats: [...formats].sort(),
     };
+    return { item: { ...item, ...change(item, entry) }, prices: entry.prices };
   });
   if (sent.acceptedFormats) {
+    const formats = sent.acceptedFormats.formatCodes;
     (api.listMyCatalogServices as jest.Mock).mockResolvedValue({
-      services: LINES.services.map((line) => ({ ...line, acceptedFormats: sent.acceptedFormats!.formatCodes })),
+      services: LINES.services.map((line) =>
+        linesMoved ? { ...line, version: line.version + 1, acceptedFormats: formats } : { ...line, acceptedFormats: [] },
+      ),
     });
   }
 }
 
-describe("review B1: a save whose answer was lost", () => {
-  it("re-reads before any other write and shows the result when the save landed", async () => {
+const docsOnly = () => [useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!];
+
+/** A visit with an existing Plans listing at version 1, its table read into the draft. */
+async function openExistingPlans(item: Record<string, unknown> = {}) {
+  (api.getAddProducts as jest.Mock).mockResolvedValue(
+    catalogueWith((s) =>
+      s.id === "ap_plans" ? { addedItemIds: ["sci_plans_1"], added: [{ id: "sci_plans_1", version: 1, status: "live", holds: [] }] } : {},
+    ),
+  );
+  (api.getTemplateProduct as jest.Mock).mockResolvedValueOnce({
+    item: {
+      id: "sci_plans_1",
+      version: 1,
+      supplierServiceId: "svc_specialized_prototyping",
+      template: { addProductsServiceId: "ap_plans", readyTime: 120, filesMode: "just_this" },
+      productionTime: { mode: "same_day", hours: 2 },
+      fileFormatMode: "override",
+      acceptedFormats: ["pdf"],
+      ...item,
+    },
+    prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
+  });
+  useAddProducts.getState().enterFlow();
+  await useAddProducts.getState().loadForVisit(liveGeneration());
+  await waitFor(() => expect(useAddProducts.getState().lines).not.toBeNull());
+  const plans = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_plans")!;
+  await useAddProducts.getState().prefillExistingService(liveGeneration(), plans);
+  useAddProducts.getState().toggle("specialized_prototyping", "ap_plans");
+  return plans;
+}
+
+describe("review C1: a save whose answer was lost", () => {
+  it("freezes the visit, reads GRIDGO, and shows the result only when every part is proved", async () => {
     await openPairVisit();
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
-    const sequence = [useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!];
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
-    expect(await useAddProducts.getState().saveVisit(liveGeneration(), sequence)).not.toBe("saved");
+    const view = await render(<AddProductsReviewScreen />);
+    await fireEvent.press(screen.getByTestId("review-save"));
     expect(useAddProducts.getState().uncertain).not.toBeNull();
+    // Frozen: no Save, and nothing typed now can change what was sent.
+    expect(screen.queryByTestId("review-save")).toBeNull();
+    const docs = docsOnly()[0];
+    useAddProducts.getState().setCellPrice(docs, "bw.a4", "9");
+    expect(useAddProducts.getState().drafts.ap_document_printing.cellInputs["bw.a4"]).toBe("3");
 
-    landedReads((api.saveAddProducts as jest.Mock).mock.calls[0][0]);
-    expect(await useAddProducts.getState().saveVisit(liveGeneration(), sequence)).toBe("saved");
+    gridgoHolds((api.saveAddProducts as jest.Mock).mock.calls[0][0]);
+    await fireEvent.press(screen.getByLabelText("Check again"));
+    await waitFor(() => expect(useAddProducts.getState().completed).toBe(true));
     expect(api.saveAddProducts).toHaveBeenCalledTimes(1);
-    expect(useAddProducts.getState().completed).toBe(true);
     expect(useAddProductsResult.getState().items).toEqual([
       { serviceId: "ap_document_printing", name: "Documents", status: "live", reasons: [] },
     ]);
+    await view.unmount();
   });
 
-  it("sends again only once the re-read shows the save did not land", async () => {
-    await openPairVisit();
-    const sequence = [useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!];
+  it("never calls a save landed when the listing still holds its old version and files", async () => {
+    const plans = await openExistingPlans();
+    useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "20");
+    useAddProducts.getState().setFilesMode("just_this");
+    useAddProducts.setState((state) => ({ files: { ...state.files, formatCodes: ["pdf", "webp"] } }));
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
-    await useAddProducts.getState().saveVisit(liveGeneration(), sequence);
-    // GRIDGO still has no listing for Documents: the save did not land.
-    (api.saveAddProducts as jest.Mock).mockResolvedValueOnce({
-      items: [{ addProductsServiceId: "ap_document_printing", status: "in_review", holds: [] }],
+    await useAddProducts.getState().saveVisit(liveGeneration(), [plans]);
+    // GRIDGO still holds version 1 accepting PDF only: the same table, but nothing moved.
+    (api.getTemplateProduct as jest.Mock).mockResolvedValueOnce({
+      item: {
+        id: "sci_plans_1",
+        version: 1,
+        supplierServiceId: "svc_specialized_prototyping",
+        template: { addProductsServiceId: "ap_plans", readyTime: 120, filesMode: "just_this" },
+        productionTime: { mode: "same_day", hours: 2 },
+        fileFormatMode: "override",
+        acceptedFormats: ["pdf"],
+      },
+      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
     });
-    expect(await useAddProducts.getState().saveVisit(liveGeneration(), sequence)).toBe("saved");
-    expect(api.saveAddProducts).toHaveBeenCalledTimes(2);
-    expect(api.getAddProducts).toHaveBeenCalledTimes(2);
+    expect(await useAddProducts.getState().recheckSave(liveGeneration(), [plans])).toBe("not_landed");
+    expect(useAddProducts.getState().completed).toBe(false);
+    expect(useAddProducts.getState().uncertain).toBeNull();
   });
 
-  it("sends nothing while the re-read itself cannot be made", async () => {
+  it("shows a listing that moved but differs from what was sent, and writes nothing on its own", async () => {
+    const plans = await openExistingPlans();
+    useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "22");
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
+    await useAddProducts.getState().saveVisit(liveGeneration(), [plans]);
+    const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0] as Sent;
+    // Version 2, but someone else's prices: not this attempt.
+    gridgoHolds(sent, () => ({}));
+    (api.getTemplateProduct as jest.Mock).mockImplementationOnce(async () => ({
+      item: {
+        id: "sci_ap_plans",
+        version: 2,
+        supplierServiceId: "svc_specialized_prototyping",
+        template: { addProductsServiceId: "ap_plans", readyTime: 120, filesMode: "same_for_all" },
+        productionTime: { mode: "same_day", hours: 2 },
+        acceptedFormats: sent.acceptedFormats?.formatCodes ?? [],
+      },
+      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2400 }],
+    }));
+    expect(await useAddProducts.getState().recheckSave(liveGeneration(), [plans])).toBe("stale_listing");
+    expect(api.saveAddProducts).toHaveBeenCalledTimes(1);
+    expect(useAddProducts.getState().completed).toBe(false);
+    expect(useAddProducts.getState().staleNotices.map((n) => n.serviceId)).toEqual(["ap_plans"]);
+    expect(useAddProducts.getState().drafts.ap_plans.existingItemVersion).toBe(2);
+  });
+
+  it("keeps the visit frozen while a read fails, and never sends", async () => {
     await openPairVisit();
-    const sequence = [useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!];
+    const sequence = docsOnly();
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
     await useAddProducts.getState().saveVisit(liveGeneration(), sequence);
     (api.getAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
-    expect(await useAddProducts.getState().saveVisit(liveGeneration(), sequence)).not.toBe("saved");
+    expect(await useAddProducts.getState().recheckSave(liveGeneration(), sequence)).toBe("failed");
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), sequence)).toBe("blocked");
+    // A table that cannot be read is unknown too.
+    gridgoHolds((api.saveAddProducts as jest.Mock).mock.calls[0][0]);
+    (api.getTemplateProduct as jest.Mock).mockReset().mockRejectedValue(new TypeError("Network request failed"));
+    expect(await useAddProducts.getState().recheckSave(liveGeneration(), sequence)).toBe("failed");
     expect(api.saveAddProducts).toHaveBeenCalledTimes(1);
     expect(useAddProducts.getState().uncertain).not.toBeNull();
   });
 
-  it("compares before adopting a version refusal that follows a lost answer", async () => {
+  it("sends one Idempotency-Key per attempt: the same on its retry, a new one after an edit", async () => {
     await openPairVisit();
-    const sequence = [useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!];
+    const sequence = docsOnly();
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
     await useAddProducts.getState().saveVisit(liveGeneration(), sequence);
-    const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0];
-    // The first re-read does not yet show the lost save; the retry then meets a version refusal…
-    (api.getAddProducts as jest.Mock).mockResolvedValueOnce(SAMPLE_ADD_PRODUCTS_PAYLOAD);
+    expect(await useAddProducts.getState().recheckSave(liveGeneration(), sequence)).toBe("not_landed");
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
+      new ApiError(400, { error: "template_price_required", message: "Fill at least one price box.", serviceIndex: 0, step: "prices" }),
+    );
+    await useAddProducts.getState().saveVisit(liveGeneration(), sequence);
+    useAddProducts.getState().setCellPrice(sequence[0], "bw.a4", "4");
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
+    await useAddProducts.getState().saveVisit(liveGeneration(), sequence);
+    const keys = (api.saveAddProducts as jest.Mock).mock.calls.map((call) => call[1]);
+    expect(keys).toHaveLength(3);
+    expect(typeof keys[0]).toBe("string");
+    expect(keys[1]).toBe(keys[0]);
+    expect(keys[2]).not.toBe(keys[0]);
+  });
+
+  it("compares again when the retry meets a version refusal: the first attempt landed late", async () => {
+    await openPairVisit();
+    const sequence = docsOnly();
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
+    await useAddProducts.getState().saveVisit(liveGeneration(), sequence);
+    const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0] as Sent;
+    expect(await useAddProducts.getState().recheckSave(liveGeneration(), sequence)).toBe("not_landed");
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
+      new ApiError(409, { error: "add_products_service_already_added", message: "You already added this service.", serviceIndex: 0 }),
+    );
+    gridgoHolds(sent);
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), sequence)).toBe("saved");
+    expect(api.saveAddProducts).toHaveBeenCalledTimes(2);
+    expect(useAddProducts.getState().staleNotices).toEqual([]);
+  });
+
+  it("asks before leaving Review while the outcome is unknown", async () => {
+    (askConfirm as jest.Mock).mockResolvedValue(false);
+    await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
+    const view = await render(<AddProductsReviewScreen />);
+    await fireEvent.press(screen.getByTestId("review-save"));
+    const guard = mockPreventRemove.at(-1)!;
+    expect(guard.prevent).toBe(true);
+    await act(async () => guard.callback!({ data: { action: { type: "POP" } } }));
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    expect(navigation.dispatch).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+});
+
+describe("review C2: a listing that moved on", () => {
+  async function conflictOnPlans() {
+    const plans = await openExistingPlans();
+    useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "22");
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
       new ApiError(409, { error: "catalog_item_stale", message: "This record changed.", serviceIndex: 0, step: "prices" }),
     );
-    // …and the comparison finds the earlier save landed: its result, never a rebase and a second write.
-    landedReads(sent);
-    (api.getAddProducts as jest.Mock).mockResolvedValueOnce(SAMPLE_ADD_PRODUCTS_PAYLOAD);
-    const reads = (api.getAddProducts as jest.Mock).getMockImplementation();
-    (api.getAddProducts as jest.Mock).mockReset();
-    (api.getAddProducts as jest.Mock)
-      .mockResolvedValueOnce(SAMPLE_ADD_PRODUCTS_PAYLOAD)
-      .mockImplementation(reads!);
-    expect(await useAddProducts.getState().saveVisit(liveGeneration(), sequence)).toBe("saved");
-    expect(api.saveAddProducts).toHaveBeenCalledTimes(2);
-    expect(useAddProducts.getState().staleNotice).toBeNull();
-    expect(useAddProductsResult.getState().items[0]).toMatchObject({ serviceId: "ap_document_printing", status: "live" });
+    (api.getTemplateProduct as jest.Mock).mockResolvedValueOnce({
+      item: {
+        id: "sci_plans_1",
+        version: 2,
+        supplierServiceId: "svc_specialized_prototyping",
+        template: { addProductsServiceId: "ap_plans", readyTime: 120, filesMode: "just_this" },
+        // A bulk edit moved the production time to one hour and left the stored chip behind.
+        productionTime: { mode: "same_day", hours: 1 },
+        acceptedFormats: ["pdf"],
+      },
+      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2400 }],
+    });
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [plans])).toBe("stale_listing");
+    return plans;
+  }
+
+  it("keeps both answers available until Save, each putting in its own value", async () => {
+    const plans = await conflictOnPlans();
+    useAddProducts.getState().resolveConflict(plans, "cell:whiteprint_bw.a0", "theirs");
+    expect(useAddProducts.getState().drafts.ap_plans.cellInputs["whiteprint_bw.a0"]).toBe("24");
+    useAddProducts.getState().resolveConflict(plans, "cell:whiteprint_bw.a0", "mine");
+    expect(useAddProducts.getState().drafts.ap_plans.cellInputs["whiteprint_bw.a0"]).toBe("22");
+  });
+
+  it("takes the ready time GRIDGO projects, not the chip it left behind", async () => {
+    await conflictOnPlans();
+    expect(useAddProducts.getState().drafts.ap_plans.expressReadyTime).toBe(60);
+    expect(useAddProducts.getState().staleNotices[0].taken).toEqual(["Ready in: 2 hours → 1 hour"]);
+  });
+
+  it("holds only a save that includes the listing, and brings its question back with it", async () => {
+    await conflictOnPlans();
+    const catalogue = useAddProducts.getState().catalogue!;
+    const docs = catalogue.services.find((s) => s.id === "ap_document_printing")!;
+    useAddProducts.getState().toggle("document_publication", "ap_document_printing");
+    useAddProducts.getState().setCellPrice(docs, "bw.a4", "3");
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: "ap_document_printing" });
+    const docsView = await render(<AddProductsReviewScreen />);
+    expect(screen.queryByTestId("review-stale")).toBeNull();
+    expect(screen.getByTestId("review-save")).toBeTruthy();
+    await docsView.unmount();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: "ap_document_printing,ap_plans" });
+    const both = await render(<AddProductsReviewScreen />);
+    expect(screen.getByTestId("review-stale")).toBeTruthy();
+    expect(screen.queryByTestId("review-save")).toBeNull();
+    await both.unmount();
+  });
+});
+
+describe("review C3: refusals the shop can act on", () => {
+  it("reads a changed table again, names the boxes that went, and keeps the rest", async () => {
+    const { docs } = await openPairVisit();
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
+      new ApiError(400, {
+        error: "invalid_template_options",
+        message: "Price each box of this table once.",
+        field: "services[0].prices[1].optionKey",
+        serviceIndex: 0,
+        step: "prices",
+      }),
+    );
+    // Operations took the colour row off Document printing.
+    (api.getAddProducts as jest.Mock).mockResolvedValue({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) => {
+        const table = (s as unknown as { table?: { rows: { key: string }[] } }).table;
+        return s.id === "ap_document_printing" && table
+          ? { ...s, table: { ...table, rows: table.rows.filter((row) => row.key !== "full") } }
+          : s;
+      }),
+    });
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [docs])).toBe("refused");
+    const refusal = useAddProducts.getState().refusal!;
+    expect(refusal).toMatchObject({ serviceId: "ap_document_printing", step: "prices" });
+    expect(refusal.details?.[0]).toMatch(/^No longer on the table: .*₱15/);
+    expect(useAddProducts.getState().drafts.ap_document_printing.cellInputs).toEqual({ "bw.a4": "3" });
+    expect(useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!.table!.rows.some((r) => r.key === "full")).toBe(false);
+  });
+
+  it("never saves without a line while not exactly one is live, and carries on once the lines are settled", async () => {
+    (api.getAddProducts as jest.Mock).mockResolvedValue(
+      catalogueWith((s) => (s.id === "ap_flyers" ? { serviceLine: { status: "choose", supplierServiceIds: ["svc_a", "svc_b"] } } : {})),
+    );
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue({
+      services: [
+        ...LINES.services,
+        { id: "svc_a", categoryCode: "marketing_collateral", state: "live", version: 1 },
+        { id: "svc_b", categoryCode: "marketing_collateral", state: "live", version: 1 },
+      ],
+    });
+    useAddProducts.getState().enterFlow();
+    await useAddProducts.getState().loadForVisit(liveGeneration());
+    await waitFor(() => expect(useAddProducts.getState().lines).not.toBeNull());
+    const flyers = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_flyers")!;
+    useAddProducts.getState().toggle("marketing_collateral", "ap_flyers");
+    useAddProducts.getState().setCellPrice(flyers, "a5.one_side", "450");
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [flyers])).toBe("refused");
+    expect(api.saveAddProducts).not.toHaveBeenCalled();
+    expect(useAddProducts.getState().refusal).toMatchObject({
+      step: "services",
+      recheckLines: true,
+      message: "You have more than one service line for this kind of work. Contact Operations to choose one.",
+    });
+
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
+    const view = await render(<AddProductsServicesScreen />);
+    // Operations put one line back to draft.
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue({
+      services: [
+        ...LINES.services,
+        { id: "svc_a", categoryCode: "marketing_collateral", state: "draft", version: 2 },
+        { id: "svc_b", categoryCode: "marketing_collateral", state: "live", version: 1 },
+      ],
+    });
+    await fireEvent.press(screen.getByLabelText("Check again"));
+    await waitFor(() => expect(useAddProducts.getState().refusal).toBeNull());
+    expect(useAddProducts.getState().drafts.ap_flyers.cellInputs["a5.one_side"]).toBe("450");
+    await view.unmount();
+
+    (api.saveAddProducts as jest.Mock).mockResolvedValueOnce({ items: [{ addProductsServiceId: "ap_flyers", status: "live", holds: [] }] });
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [flyers])).toBe("saved");
+    expect((api.saveAddProducts as jest.Mock).mock.calls[0][0].services[0].supplierServiceId).toBe("svc_b");
   });
 });
 
@@ -398,6 +670,31 @@ describe("review B5: Review promises only what GRIDGO's state supports", () => {
   ])("keeps only the Home line with %s", async (_name, docs, other) => {
     withListings(docs, other);
     expect(await reviewLine()).toBe("Change prices or times anytime from Home.");
+  });
+
+  it.each([
+    ["a home printer, who sells Document printing only", { version: 1, status: { mode: "online" }, pin: null }],
+    ["a home-printer answer not read yet", null],
+  ])("keeps only the Home line for Plans with %s", async (_name, home) => {
+    withListings(null, "live");
+    useHomePrinter.setState({ home: home as never, load: async () => null });
+    expect(await reviewLine()).toBe("Change prices or times anytime from Home.");
+  });
+
+  it("never reaches Save with a service that has no price, and sends the shop back to it", async () => {
+    withListings(null, "live");
+    const { plans } = await openPairVisit();
+    useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "");
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsReviewScreen />);
+    expect(screen.getByTestId("review-unpriced-ap_plans")).toBeTruthy();
+    expect(screen.getByText("Plans: Fill at least one price box.")).toBeTruthy();
+    expect(screen.getByTestId("review-express-check").props.children).toBe("Change prices or times anytime from Home.");
+    expect(screen.queryByTestId("review-save")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Add prices"));
+    // Review, Files, then Plans is the last prices page.
+    expect(router.dismiss).toHaveBeenCalledWith(2);
+    await view.unmount();
   });
 
   it("keeps only the Home line when the service line is suspended", async () => {

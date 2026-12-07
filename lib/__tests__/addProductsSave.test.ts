@@ -4,6 +4,8 @@ import { defaultServiceDraft, hydrateServiceDraft, type ServicePriceDraft } from
 import {
   DEFAULT_FILES_CHOICE,
   buildSaveBody,
+  judgeAttempt,
+  type ServiceEvidence,
   chosenExpressReady,
   expressReadyChoices,
   expressReadyLabel,
@@ -186,7 +188,7 @@ describe("the save body", () => {
     });
   });
 
-  it("saves under the live line of two (CEO Q4), stops at more than one live, and lets GRIDGO answer none live", () => {
+  it("saves under the live line of two (CEO Q4), and stops while not exactly one is live", () => {
     const flyers = {
       ...svc("ap_flyers"),
       serviceLine: { status: "choose" as const, supplierServiceIds: ["svc_a", "svc_b"] },
@@ -211,10 +213,16 @@ describe("the save body", () => {
     expect(refused.refusal.message).toBe(
       "You have more than one service line for this kind of work. Contact Operations to choose one.",
     );
-    // None live: no line is named, so GRIDGO answers with its own reason.
+    // None live: never saved without a line, nor on GRIDGO's default one (review C3); the lines can be read again.
     const noneLive = lines.map((l) => ({ ...l, state: "suspended" }));
-    const sentAnyway = buildSaveBody({ sequence: [flyers], drafts, files: DEFAULT_FILES_CHOICE, lines: noneLive });
-    expect(sentAnyway.ok && sentAnyway.body.services[0].supplierServiceId).toBeUndefined();
+    const held = buildSaveBody({ sequence: [flyers], drafts, files: DEFAULT_FILES_CHOICE, lines: noneLive });
+    expect(held.ok).toBe(false);
+    if (held.ok) return;
+    expect(held.refusal).toMatchObject({
+      step: "services",
+      recheckLines: true,
+      message: "You have more than one service line for this kind of work. Contact Operations to choose one.",
+    });
 
     const missing = { ...flyers, serviceLine: { status: "missing" as const, supplierServiceIds: [] } };
     const none = buildSaveBody({ sequence: [missing], drafts, files: DEFAULT_FILES_CHOICE, lines });
@@ -250,6 +258,7 @@ describe("a refused save", () => {
       field: "prices[0].priceMinor",
       optionKey: null,
       refreshLines: false,
+      optionsChanged: false,
       message: "Use whole pesos.",
     });
   });
@@ -320,7 +329,58 @@ describe("the result and a listing that moved on", () => {
     });
     expect(hydrateServiceDraft(plans, payload("same_day"))?.expressReadyTime).toBe("same_day");
     expect(hydrateServiceDraft(plans, payload(120))?.expressReadyTime).toBe(120);
-    expect(hydrateServiceDraft(plans, payload(45))?.expressReadyTime).toBe(60);
+    // A time the chips cannot show is GRIDGO's newer value: no chip is chosen until the shop picks one (review C2).
+    expect(hydrateServiceDraft(plans, payload(45))).toMatchObject({ expressReadyTime: null, readyNeedsChoice: true });
     expect(hydrateServiceDraft(plans, payload(30))?.savedPrices).toEqual([{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }]);
+  });
+});
+
+describe("whether a lost save landed (review C1)", () => {
+  const plans = svc("ap_plans");
+  const sent = {
+    services: [
+      {
+        addProductsServiceId: "ap_plans",
+        expectedVersion: 1,
+        prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
+        readyTime: 120,
+        files: { mode: "just_this", formatCodes: ["pdf", "webp"] },
+      },
+    ],
+  };
+  const listing = (version: number, acceptedFormats: string[], extra: Record<string, unknown> = {}) => ({
+    kind: "listing" as const,
+    current: hydrateServiceDraft(plans, {
+      item: {
+        id: "sci_1",
+        version,
+        supplierServiceId: "svc_specialized_prototyping",
+        template: { addProductsServiceId: "ap_plans", readyTime: 120, filesMode: "just_this" },
+        productionTime: { mode: "same_day", hours: 2 },
+        acceptedFormats,
+        ...extra,
+      },
+      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
+    })!,
+  });
+  const judge = (evidence: Record<string, ServiceEvidence>) =>
+    judgeAttempt({ body: sent, sequence: [plans], evidence, lines: null });
+
+  it("is landed only when the version moved and the table, files and line are what was sent", () => {
+    expect(judge({ ap_plans: listing(2, ["pdf", "webp"]) })).toEqual({ kind: "landed" });
+  });
+
+  it("is not landed while the version has not moved, whatever the table says", () => {
+    expect(judge({ ap_plans: listing(1, ["pdf"]) })).toEqual({ kind: "not_landed" });
+  });
+
+  it("is moved when the version moved but the files or line differ", () => {
+    expect(judge({ ap_plans: listing(2, ["pdf"]) }).kind).toBe("moved");
+    expect(judge({ ap_plans: listing(2, ["pdf", "webp"], { supplierServiceId: "svc_other" }) }).kind).toBe("moved");
+  });
+
+  it("is unknown when a read failed", () => {
+    expect(judge({ ap_plans: { kind: "unreadable" } })).toEqual({ kind: "unknown" });
+    expect(judge({})).toEqual({ kind: "unknown" });
   });
 });

@@ -257,6 +257,11 @@ export default function AddProductsPricesScreen() {
         </View>
 
         {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
+        {refusal?.details?.map((line) => (
+          <Text key={line} className="text-body text-text-secondary" testID="price-refusal-detail">
+            {line}
+          </Text>
+        ))}
 
         {showUnitBar ? (
           <View className={mark(refusedField.startsWith("unit"))} testID="price-unit-mark">

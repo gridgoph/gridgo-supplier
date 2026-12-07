@@ -205,7 +205,7 @@ describe("Review and go live", () => {
     await view.unmount();
   });
 
-  it("keeps every entry when the connection drops, and the next tap tries again", async () => {
+  it("keeps every entry when the connection drops, checks GRIDGO before anything else, then sends the same attempt again", async () => {
     await openPairVisit();
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new TypeError("Network request failed"));
@@ -215,10 +215,25 @@ describe("Review and go live", () => {
     expect(useAddProducts.getState().drafts.ap_document_printing.prices).toHaveLength(2);
     expect(useAddProducts.getState().completed).toBe(false);
     expect(router.dismissTo).not.toHaveBeenCalled();
+    // The outcome is unknown: no Save, only a read of GRIDGO.
+    expect(screen.queryByTestId("review-save")).toBeNull();
+    await fireEvent.press(screen.getByLabelText("Check again"));
+    // Nothing moved on GRIDGO: the attempt did not land, and Save comes back.
+    await waitFor(() => expect(screen.getByTestId("review-save")).toBeTruthy());
+    expect(api.saveAddProducts).toHaveBeenCalledTimes(1);
 
-    (api.saveAddProducts as jest.Mock).mockResolvedValueOnce({ items: [] });
+    (api.saveAddProducts as jest.Mock).mockResolvedValueOnce({
+      items: [
+        { addProductsServiceId: "ap_document_printing", status: "live", holds: [] },
+        { addProductsServiceId: "ap_plans", status: "live", holds: [] },
+      ],
+    });
     await fireEvent.press(screen.getByTestId("review-save"));
     expect(api.saveAddProducts).toHaveBeenCalledTimes(2);
+    // A retry of the same attempt carries the same Idempotency-Key.
+    const [first, second] = (api.saveAddProducts as jest.Mock).mock.calls;
+    expect(second[1]).toBe(first[1]);
+    expect(useAddProducts.getState().completed).toBe(true);
     await view.unmount();
   });
 

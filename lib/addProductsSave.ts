@@ -118,6 +118,8 @@ export function expressReadyLabel(value: ExpressReady): string {
 /** The ready time a service will be saved with: the shop's chip, else GRIDGO's default. */
 export function chosenExpressReady(service: AddProductsService, draft: ServicePriceDraft): ExpressReady | null {
   const choices = expressReadyChoices(service);
+  // GRIDGO's own time is one the chips cannot show: none is chosen until the shop picks (review C2).
+  if (draft.readyNeedsChoice) return null;
   if (draft.expressReadyTime !== null && choices.includes(draft.expressReadyTime)) return draft.expressReadyTime;
   const fallback = service.expressReadyMinutes?.default ?? null;
   return fallback !== null && choices.includes(fallback) ? fallback : (choices[0] ?? null);
@@ -157,9 +159,11 @@ export function summaryRow(
 /** A refusal the phone can see before sending, routed the way GRIDGO's are. */
 export type LocalRefusal = {
   serviceId: string;
-  step: "services" | "prices";
+  step: "services" | "prices" | "ready_time";
   optionKey: string | null;
   message: string;
+  /** The service's lines can only be settled by Operations: offer a fresh read of them (review C3). */
+  recheckLines?: boolean;
 };
 
 export type SaveBody = {
@@ -220,15 +224,28 @@ export function buildSaveBody(input: {
     if (invalid) {
       return { ok: false, refusal: { serviceId: service.id, step: "prices", optionKey: invalid.optionKey, message: invalid.message } };
     }
+    if (!draft.prices.length) {
+      return { ok: false, refusal: { serviceId: service.id, step: "prices", optionKey: null, message: COPY.review.noPrices } };
+    }
+    if (draft.readyNeedsChoice) {
+      return {
+        ok: false,
+        refusal: { serviceId: service.id, step: service.express ? "ready_time" : "prices", optionKey: null, message: COPY.review.chooseReady },
+      };
+    }
     const line = lineChoiceFor(service, input.lines);
-    if (!line.ok && line.reason !== "unknown") {
+    // An older GRIDGO without `serviceLine` decides the line itself, as before.
+    if (!line.ok && !(line.reason === "unknown" && !service.serviceLine)) {
+      const missing = line.reason === "missing";
       return {
         ok: false,
         refusal: {
           serviceId: service.id,
           step: "services",
           optionKey: null,
-          message: line.reason === "missing" ? SERVICE_LINE_MISSING_MESSAGE : COPY.services.lineChooseHint,
+          message: missing ? SERVICE_LINE_MISSING_MESSAGE : COPY.services.lineChooseHint,
+          // Unknown lines are read again, as are lines only Operations can settle.
+          ...(missing ? {} : { recheckLines: true }),
         },
       };
     }
@@ -339,11 +356,116 @@ export function tableMatchesSent(service: AddProductsService, sent: Record<strin
   return true;
 }
 
-/** Whether the shop's lines now take exactly the "Same for all my services" set that was sent. */
-export function linesMatchSent(body: SaveBody, lines: ShopServiceLine[]): boolean {
-  const sent = body.acceptedFormats;
-  if (!sent) return true;
-  return lines.length > 0 && lines.every((line) => sameSet(line.acceptedFormats, sent.formatCodes));
+/**
+ * Whether the listing's files and line are what was sent (review C1): the
+ * Files mode, the exact set of files it now takes, and the line it sits under.
+ */
+export function listingMatchesSent(
+  service: AddProductsService,
+  sent: Record<string, unknown>,
+  body: SaveBody,
+  current: ServicePriceDraft,
+): boolean {
+  const listing = current.savedListing;
+  if (!listing) return false;
+  const files = record(sent.files);
+  if (files) {
+    if (listing.filesMode !== files.mode) return false;
+    const wanted =
+      files.mode === "just_this"
+        ? Array.isArray(files.formatCodes)
+          ? (files.formatCodes as string[])
+          : []
+        : (body.acceptedFormats?.formatCodes ?? null);
+    if (wanted && !sameSet(listing.acceptedFormats, wanted)) return false;
+  }
+  const line =
+    typeof sent.supplierServiceId === "string"
+      ? sent.supplierServiceId
+      : service.serviceLine?.supplierServiceIds.length === 1
+        ? service.serviceLine.supplierServiceIds[0]
+        : null;
+  if (line && listing.supplierServiceId !== line) return false;
+  return !current.readyNeedsChoice;
+}
+
+/** One sent service as GRIDGO holds it now. */
+export type ServiceEvidence =
+  /** No listing, and none was sent as existing. */
+  | { kind: "none" }
+  /** The listing this visit sent a version for is gone. */
+  | { kind: "gone" }
+  /** GRIDGO's listing as read now. */
+  | { kind: "listing"; current: ServicePriceDraft }
+  /** The read failed or could not be understood. */
+  | { kind: "unreadable" };
+
+/**
+ * What a save whose answer was lost did (review C1), from GRIDGO's state:
+ *
+ * - `landed`: every sent service's version moved on from the one sent (or a
+ *   new listing now exists), and its table, files and line are exactly what
+ *   was sent; the shop's lines likewise for "Same for all my services";
+ * - `not_landed`: nothing moved anywhere; the same attempt may be sent again;
+ * - `moved`: something moved but is not exactly what was sent: shown to the
+ *   shop as a listing that changed, never written over on its own;
+ * - `unknown`: a read failed; nothing is concluded and nothing is sent.
+ */
+export type AttemptVerdict =
+  | { kind: "landed" }
+  | { kind: "not_landed" }
+  | { kind: "moved"; serviceIds: string[]; linesMoved: boolean }
+  | { kind: "unknown" };
+
+export function judgeAttempt(input: {
+  body: SaveBody;
+  sequence: AddProductsService[];
+  evidence: Record<string, ServiceEvidence>;
+  /** The shop's lines as read now; null when that read failed. Only needed for Same for all. */
+  lines: ShopServiceLine[] | null;
+}): AttemptVerdict {
+  let matched = 0;
+  let unchanged = 0;
+  const moved: string[] = [];
+  for (const sent of input.body.services) {
+    const id = sent.addProductsServiceId;
+    const service = input.sequence.find((s) => s.id === id);
+    const seen = typeof id === "string" ? input.evidence[id] : undefined;
+    if (!service || !seen || seen.kind === "unreadable") return { kind: "unknown" };
+    const sentVersion = typeof sent.expectedVersion === "number" ? sent.expectedVersion : null;
+    if (seen.kind === "none") {
+      if (sentVersion === null) unchanged += 1;
+      else moved.push(service.id);
+      continue;
+    }
+    if (seen.kind === "gone") {
+      moved.push(service.id);
+      continue;
+    }
+    const version = seen.current.existingItemVersion;
+    if (sentVersion !== null && version === sentVersion) {
+      unchanged += 1;
+      continue;
+    }
+    if (tableMatchesSent(service, sent, seen.current) && listingMatchesSent(service, sent, input.body, seen.current)) matched += 1;
+    else moved.push(service.id);
+  }
+  let linesMoved = false;
+  const formats = input.body.acceptedFormats;
+  if (formats) {
+    if (!input.lines) return { kind: "unknown" };
+    for (const [lineId, version] of Object.entries(formats.expectedVersions)) {
+      const line = input.lines.find((row) => row.id === lineId);
+      if (line && line.version === version) unchanged += 1;
+      else if (line && sameSet(line.acceptedFormats, formats.formatCodes)) matched += 1;
+      else linesMoved = true;
+    }
+  }
+  if (!moved.length && !linesMoved && unchanged === 0) return { kind: "landed" };
+  if (!moved.length && !linesMoved && matched === 0) return { kind: "not_landed" };
+  // Partly moved: one all-or-nothing save cannot explain it, so the shop sees what is there now.
+  const all = input.body.services.map((entry) => String(entry.addProductsServiceId));
+  return { kind: "moved", serviceIds: moved.length ? moved : all, linesMoved };
 }
 
 /** The result screen from listings as GRIDGO stands them now (a save that landed but whose answer was lost). */
@@ -362,18 +484,30 @@ export function standingResult(sequence: AddProductsService[], catalogue: AddPro
 /* ------------------------------------------------------------------ */
 
 /**
- * "Students can order as soon as you save." is drawn, and said only where
- * GRIDGO's own state supports it for every Express service in the save:
- * auto-approve on, the service approved at save, its line live, and either
- * its listing live now with nothing held, or (a new listing) another of the
- * shop's listings live with nothing held, so no shop-wide hold is waiting.
- * A shop with no live listing yet gets no promise (issue question 4).
+ * "Students can order as soon as you save." is drawn only where the state
+ * this visit already holds proves it for every Express service in the save,
+ * each on its own (review C4):
+ *
+ * - auto-approve on and the service approved at save;
+ * - its own line known and live;
+ * - at least one price;
+ * - nothing of this service held or waiting: its listing live, or (a new
+ *   listing) another of the shop's listings live and nothing held, so no
+ *   shop-wide hold is waiting;
+ * - no rule of its own against it: a home printer sells Document printing
+ *   only (gridgo-api `home_documents_only`), and an unread home-printer
+ *   answer cannot rule that out.
+ *
+ * Where any of this cannot be told, the line is left out.
  */
 export function expressGoesLiveAtSave(input: {
   sequence: AddProductsService[];
   catalogue: AddProductsCatalogue;
   lines: ShopServiceLine[] | null;
   autoApprove: boolean;
+  drafts: Record<string, ServicePriceDraft>;
+  /** true / false from `GET /me/home-printer`; null while unknown. */
+  homePrinter: boolean | null;
 }): boolean {
   const express = input.sequence.filter((s) => s.express);
   if (!input.autoApprove || !express.length || !input.lines) return false;
@@ -382,14 +516,25 @@ export function expressGoesLiveAtSave(input: {
   const shopClear = allAdded.some((listing) => listing.status === "live");
   return express.every((service) => {
     if (service.goLive !== "auto") return false;
+    if (!(input.drafts[service.id]?.prices.length ?? 0)) return false;
+    if (service.express !== "documents" && input.homePrinter !== false) return false;
     const choice = lineChoiceFor(service, input.lines);
     if (!choice.ok) return false;
     const lineIds = choice.supplierServiceId ? [choice.supplierServiceId] : (service.serviceLine?.supplierServiceIds ?? []);
-    const lines = input.lines!.filter((line) => lineIds.includes(line.id));
-    if (!lines.length || lines.some((line) => line.state !== "live")) return false;
-    const own = service.added[0];
-    return own ? own.status === "live" : shopClear;
+    if (lineIds.length !== 1) return false;
+    const line = input.lines!.find((row) => row.id === lineIds[0]);
+    if (line?.state !== "live") return false;
+    if (service.added.some((listing) => listing.status !== "live")) return false;
+    return service.added.length ? true : shopClear;
   });
+}
+
+/** Services on Review with no price at all: GRIDGO refuses the whole save for one (review C4). */
+export function servicesWithoutPrices(
+  sequence: AddProductsService[],
+  drafts: Record<string, ServicePriceDraft>,
+): AddProductsService[] {
+  return sequence.filter((service) => !(drafts[service.id]?.prices.length ?? 0));
 }
 
 /** Non-Express services on Review, one card per kind of work, headed with GRIDGO's category name (issue question 3). */

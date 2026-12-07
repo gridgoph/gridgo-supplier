@@ -46,6 +46,8 @@ export type StaleRebase = {
   listing: ListingChange;
   /** GRIDGO's latest table, to apply "Use GRIDGO's" from. */
   latest: TableSnapshot;
+  /** The shop's own values, to apply "Keep yours" from. */
+  mine: TableSnapshot;
 };
 
 const peso = (value: string | undefined) => (value ? `₱${value}` : "empty");
@@ -107,7 +109,7 @@ function fieldsOf(
     base: base.readyTime ?? "",
     mine: mine.readyTime ?? "",
     theirs: theirs.readyTime ?? "",
-    show: (v) => (v ? readyChipLabel(v as NonNullable<TableSnapshot["readyTime"]>, readyTimes) : ""),
+    show: (v) => (v ? readyChipLabel(v as NonNullable<TableSnapshot["readyTime"]>, readyTimes) : COPY.otherTime),
   });
   fields.push({
     id: "express",
@@ -115,7 +117,7 @@ function fieldsOf(
     base: String(base.express ?? ""),
     mine: String(mine.express ?? ""),
     theirs: String(theirs.express ?? ""),
-    show: (v) => (v === "same_day" ? expressReadyLabel("same_day") : v ? expressReadyLabel(Number(v)) : ""),
+    show: (v) => (v === "same_day" ? expressReadyLabel("same_day") : v ? expressReadyLabel(Number(v)) : COPY.otherTime),
   });
   const rows = service.table?.rows.filter((row) => row.renamable) ?? [];
   for (const row of rows) {
@@ -157,10 +159,11 @@ export function applyField(
       return { ...draft, unit: { ...from.unit } };
     case "minimum":
       return { ...draft, minimumOrderPieces: from.minimum, chosenMinimumPieces: from.minimum };
+    // GRIDGO's time is one the chips cannot show: none is chosen, so nothing overwrites it unseen (review C2).
     case "readyTime":
-      return { ...draft, readyTime: from.readyTime };
+      return service.readyChips ? { ...draft, readyTime: from.readyTime, readyNeedsChoice: from.readyTime === null } : draft;
     case "express":
-      return { ...draft, expressReadyTime: from.express };
+      return service.express ? { ...draft, expressReadyTime: from.express, readyNeedsChoice: from.express === null } : draft;
     default:
       return draft;
   }
@@ -187,6 +190,7 @@ export function rebaseDraft(
       conflicts: [],
       listing: draft.existingItemId ? "gone" : null,
       latest: snapshotOf(clean),
+      mine,
     };
   }
   const theirs = latest.baseline ?? snapshotOf(latest);
@@ -212,5 +216,5 @@ export function rebaseDraft(
     }
     conflicts.push({ id: field.id, label: field.label, mine: field.show(field.mine), theirs: field.show(field.theirs) });
   }
-  return { draft: next, taken, conflicts, listing, latest: theirs };
+  return { draft: next, taken, conflicts, listing, latest: theirs, mine };
 }

@@ -79,9 +79,9 @@ export type SaveVisitOutcome =
   | { status: "failed"; message: string };
 
 /** `POST /me/add-products/save`, once. A dead connection keeps every entry for the next try. */
-export async function sendAddProductsSave(body: Record<string, unknown>): Promise<SaveVisitOutcome> {
+export async function sendAddProductsSave(body: Record<string, unknown>, idempotencyKey: string): Promise<SaveVisitOutcome> {
   try {
-    return { status: "ok", value: await api.saveAddProducts(body) };
+    return { status: "ok", value: await api.saveAddProducts(body, idempotencyKey) };
   } catch (error) {
     const refusal = addProductsRefusal(error);
     if (refusal) return { status: "refused", refusal };
