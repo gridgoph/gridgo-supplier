@@ -16,6 +16,13 @@ import { useAddProducts } from "@/store/addProducts";
 let mockFocusCallbacks: (() => (() => void) | void)[] = [];
 let mockFocusCleanups: (() => void)[] = [];
 
+const mockPreventRemove: { prevent: boolean; callback: ((options: { data: { action: unknown } }) => void) | null }[] = [];
+jest.mock("expo-router/react-navigation", () => ({
+  usePreventRemove: (prevent: boolean, callback: (options: { data: { action: unknown } }) => void) => {
+    mockPreventRemove.push({ prevent, callback });
+  },
+}));
+
 jest.mock("expo-router", () => ({
   router: {
     push: jest.fn(),

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useNavigation, type Href } from "expo-router";
+import { usePreventRemove } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddProductsProgress } from "@/components/addProducts/AddProductsProgress";
@@ -12,9 +13,10 @@ import { spacing } from "@/constants/theme";
 import { ADD_PRODUCTS_COPY as COPY } from "@/lib/addProducts";
 import { liveGeneration } from "@/lib/live";
 import { askConfirm } from "@/store/sheets";
-import { useAddProducts, useAddProductsVisit, visitHasEntries } from "@/store/addProducts";
+import { useAddProducts, useAddProductsVisit, useVisitField, visitHasEntries } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
+const RESULT = "/shop/add-products/result" as Href;
 
 /**
  * Add products, step 1: Category (gridgo-supplier#347).
@@ -29,30 +31,48 @@ export default function AddProductsCategoryScreen() {
   const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
   const [attempt, setAttempt] = useState(0);
   const navigation = useNavigation();
-  const leaving = useRef(false);
+  const hasEntries = useVisitField((state) => visitHasEntries(state), false);
+  const completed = useVisitField((state) => state.completed, false);
+  const asking = useRef(false);
+  const [leaveAction, setLeaveAction] = useState<Parameters<typeof navigation.dispatch>[0] | null>(null);
 
   // Leaving the flow (this is its first screen) asks once before ticks and
-  // typed prices are dropped. Hardware back and the header chevron both land here.
-  useEffect(() => {
-    return navigation.addListener("beforeRemove", (event) => {
-      if (leaving.current || !visitHasEntries(useAddProducts.getState())) return;
-      event.preventDefault();
-      void askConfirm(
-        {
-          question: COPY.leave.question,
-          consequence: COPY.leave.consequence,
-          confirmLabel: COPY.leave.confirm,
-          cancelLabel: COPY.leave.cancel,
-          destructive: true,
-        },
-        "/shop/confirm" as Href,
-      ).then((leave) => {
-        if (!leave) return;
-        leaving.current = true;
-        navigation.dispatch(event.data.action);
+  // typed prices are dropped. The supported prevention hook covers hardware
+  // back, the header chevron and the swipe alike; one question at a time.
+  usePreventRemove(hasEntries && !completed && !leaveAction, ({ data }) => {
+    if (asking.current) return;
+    asking.current = true;
+    void askConfirm(
+      {
+        question: COPY.leave.question,
+        consequence: COPY.leave.consequence,
+        confirmLabel: COPY.leave.confirm,
+        cancelLabel: COPY.leave.cancel,
+        destructive: true,
+      },
+      "/shop/confirm" as Href,
+    )
+      .then((leave) => {
+        // Stand the guard down first; the same removal goes through on the next render.
+        if (leave) setLeaveAction(data.action);
+      })
+      .finally(() => {
+        asking.current = false;
       });
-    });
-  }, [navigation]);
+  });
+
+  useEffect(() => {
+    if (leaveAction) navigation.dispatch(leaveAction);
+  }, [leaveAction, navigation]);
+
+  // A confirmed save ends the flow wherever the shop is in it: the steps come
+  // off the stack and the result takes this screen's place, so back from the
+  // result goes where the shop came from (review B3).
+  useEffect(() => {
+    if (!completed) return;
+    router.dismissTo("/shop/add-products" as Href);
+    router.replace(RESULT);
+  }, [completed]);
 
   useEffect(() => {
     let active = true;

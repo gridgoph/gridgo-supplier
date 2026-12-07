@@ -3,16 +3,16 @@ import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddProductsProgress } from "@/components/addProducts/AddProductsProgress";
-import { FormatChipCard } from "@/components/addProducts/FilesControls";
-import { SegmentedControl } from "@/components/controls/SegmentedControl";
+import { FilesScopeChoice, FormatChipCard } from "@/components/addProducts/FilesControls";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import { useAddProductsStep } from "@/hooks/useAddProductsStep";
-import { ADD_PRODUCTS_COPY } from "@/lib/addProducts";
+import { ADD_PRODUCTS_COPY, resolvePriceSequence } from "@/lib/addProducts";
+import { serviceShortName } from "@/lib/addProductsPricing";
 import { DEFAULT_FILES_CHOICE, FILE_CHIPS, LINK_CHIPS, filesClientsSee, type FilesMode } from "@/lib/addProductsSave";
-import { useAddProducts, useVisitField } from "@/store/addProducts";
+import { useAddProducts, useAllPicked, useVisitField } from "@/store/addProducts";
 
 const COPY = ADD_PRODUCTS_COPY.files;
 
@@ -31,11 +31,25 @@ const MODES = [
 export default function AddProductsFilesScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ category?: string; services?: string }>();
-  const { ready, loadStatus, loadError, retry } = useAddProductsStep();
+  const { ready, catalogue, loadStatus, loadError, retry } = useAddProductsStep();
+  const allPicked = useAllPicked();
   const files = useVisitField((s) => s.files, DEFAULT_FILES_CHOICE);
   const refusal = useVisitField((s) => (s.refusal?.step === "files" ? s.refusal : null), null);
   const setFilesMode = useAddProducts((s) => s.setFilesMode);
   const toggleFileFormat = useAddProducts((s) => s.toggleFileFormat);
+
+  // "Just this service" covers every service saved in this visit: with more than one, they are named (review B7).
+  const sequence = ready
+    ? resolvePriceSequence(
+        catalogue,
+        {
+          category: typeof params.category === "string" ? params.category : undefined,
+          services: typeof params.services === "string" ? params.services : undefined,
+        },
+        allPicked,
+      )
+    : [];
+  const scopeNames = files.mode === "just_this" && sequence.length > 1 ? sequence.map(serviceShortName).join(", ") : null;
 
   function goToReview() {
     const scope: Record<string, string> = {};
@@ -48,10 +62,12 @@ export default function AddProductsFilesScreen() {
     <View className="gg-screen">
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.lg }}>
         <View className="gg-page gap-4 pt-4">
-          <AddProductsProgress step={3} label={COPY.progress} />
-          <View className="gap-1.5">
-            <Text className="text-h1 text-text-primary">{COPY.title}</Text>
-            <Text className="text-body text-text-secondary">{COPY.lede}</Text>
+          <View className="gap-2">
+            <AddProductsProgress step={3} label={COPY.progress} />
+            <View className="gap-1">
+              <Text className="text-h1 text-text-primary">{COPY.title}</Text>
+              <Text className="text-body text-text-secondary">{COPY.lede}</Text>
+            </View>
           </View>
 
           {!ready && loadStatus !== "failed" ? (
@@ -64,18 +80,26 @@ export default function AddProductsFilesScreen() {
           {ready ? (
             <>
               {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
-              <SegmentedControl<FilesMode>
-                options={MODES}
-                value={files.mode}
-                onChange={setFilesMode}
-                accessibilityLabel={COPY.title}
-              />
+              <View className="gap-2">
+                <FilesScopeChoice<FilesMode>
+                  options={MODES}
+                  value={files.mode}
+                  onChange={setFilesMode}
+                  accessibilityLabel={COPY.title}
+                />
+                {scopeNames ? (
+                  <Text className="text-body text-text-secondary" testID="files-scope-names">
+                    {scopeNames}
+                  </Text>
+                ) : null}
+              </View>
               <FormatChipCard
                 icon="upload"
                 title={COPY.uploadTitle}
                 hint={COPY.uploadHint}
                 chips={FILE_CHIPS}
                 ticked={files.formatCodes}
+                refusedCode={refusal?.formatCode ?? null}
                 onToggle={toggleFileFormat}
                 testID="files-upload-card"
               />
@@ -85,6 +109,7 @@ export default function AddProductsFilesScreen() {
                 hint={COPY.linksHint}
                 chips={LINK_CHIPS}
                 ticked={files.formatCodes}
+                refusedCode={refusal?.formatCode ?? null}
                 onToggle={toggleFileFormat}
                 testID="files-links-card"
               />

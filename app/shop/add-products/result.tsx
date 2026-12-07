@@ -54,7 +54,12 @@ export default function AddProductsResultScreen() {
                     >
                       <View className="flex-row flex-wrap items-center justify-between gap-2">
                         <Text className="text-body-lg font-bold text-text-primary">{item.name}</Text>
-                        <StatusChip tone={status.tone} label={status.label} icon={status.icon} />
+                        <StatusChip
+                          tone={status.tone}
+                          label={status.label}
+                          icon={status.icon}
+                          inkLabel={item.status === "held"}
+                        />
                       </View>
                       {item.reasons.map((reason) => (
                         <Text key={reason} className="text-body text-text-secondary">

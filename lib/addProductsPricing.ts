@@ -69,7 +69,34 @@ export type ServicePriceDraft = {
   activeExtraKey: string | null;
   /** Notice shown when unit changes after prices were already typed (plan section 3.3). */
   unitChangedNotice: string | null;
+  /**
+   * The table as GRIDGO held it when this visit read it (null for a new
+   * listing): what the shop changed is measured against it, so a listing that
+   * moves on keeps the shop's own edits and takes GRIDGO's for the rest.
+   */
+  baseline?: TableSnapshot | null;
 };
+
+/** The fields of a price table a save writes, as comparable values. */
+export type TableSnapshot = {
+  cells: Record<string, string>;
+  unit: ServiceUnitSelection;
+  minimum: number | null;
+  readyTime: ReadyTimeCode | null;
+  express: number | "same_day" | null;
+  rowNames: Record<string, string>;
+};
+
+export function snapshotOf(draft: ServicePriceDraft): TableSnapshot {
+  return {
+    cells: { ...draft.cellInputs },
+    unit: { ...draft.unit },
+    minimum: draft.minimumOrderPieces,
+    readyTime: draft.readyTime,
+    express: draft.expressReadyTime,
+    rowNames: { ...draft.rowNames },
+  };
+}
 
 /** Stable option key matching gridgo-api `derivedOptions`: `<row>.<column>[.<extra>]`. */
 export function optionKeyFor(rowKey: string, columnKey: string, extraKey?: string | null): string {
@@ -524,7 +551,7 @@ export function hydrateServiceDraft(
   }
   const prices = derivePricedOptions(service, cellInputs);
 
-  return {
+  const hydrated: ServicePriceDraft = {
     ...base,
     existingItemId,
     existingItemVersion,
@@ -540,6 +567,7 @@ export function hydrateServiceDraft(
     rowNames,
     unitChangedNotice: null,
   };
+  return { ...hydrated, baseline: snapshotOf(hydrated) };
 }
 
 /** Bottom "Clients see" bar text split into bold service name + plain details. */

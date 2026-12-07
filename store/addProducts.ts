@@ -19,6 +19,7 @@ import {
   unitChangedMessage,
   type ServicePriceDraft,
   type ServiceUnitSelection,
+  type TableSnapshot,
 } from "@/lib/addProductsPricing";
 import {
   loadAddProducts,
@@ -30,15 +31,20 @@ import {
 import {
   DEFAULT_FILES_CHOICE,
   buildSaveBody,
+  linesMatchSent,
   readSaveResult,
-  refusedOptionKey,
-  staleChanges,
+  refusalTarget,
+  standingResult,
+  tableMatchesSent,
   toggleFormat,
   type ExpressReady,
   type FilesChoice,
   type FilesMode,
+  type SaveBody,
   type SaveResultItem,
 } from "@/lib/addProductsSave";
+import { applyField, rebaseDraft, type ListingChange, type StaleConflict } from "@/lib/addProductsStale";
+import { offlineMessage } from "@/lib/apiErrors";
 import { liveGeneration, subscribeLiveGeneration } from "@/lib/live";
 
 export type AddProductsLoadStatus = "idle" | "loading" | "ready" | "not_open_yet" | "failed";
@@ -53,18 +59,39 @@ export type SaveRefusal = {
   /** The route's service GRIDGO named, or null for the Files step. */
   serviceId: string | null;
   step: SaveStep;
-  /** The refused box, when GRIDGO (or the phone) named one. */
+  /** GRIDGO's field with the service prefix removed (`unit.code`, `readyTime`, `rowNames.blue_paper`…). */
+  field: string | null;
+  /** The refused box (or the box beside a renamed row), when GRIDGO or the phone named one. */
   optionKey: string | null;
+  /** The refused file or link chip. */
+  formatCode: string | null;
   message: string;
 };
 
-/** A listing that moved on since this visit read it: what GRIDGO now holds. */
+/** A listing that moved on since this visit read it: what was taken from GRIDGO and what the shop must settle. */
 export type StaleNotice = {
   serviceId: string;
-  changes: string[];
+  /** GRIDGO's changes to fields the shop had not touched, now in the draft. */
+  taken: string[];
+  /** Fields both changed; each needs the shop's choice before the next save. */
+  conflicts: StaleConflict[];
+  choices: Record<string, "mine" | "theirs">;
+  /** The listing is gone or was replaced on GRIDGO; said, and acknowledged, before saving. */
+  listing: ListingChange;
+  acknowledged: boolean;
+  latest: TableSnapshot;
 };
 
-export type SaveVisitResult = "saved" | "refused" | "stale_listing" | "failed" | "busy" | "stale";
+export type SaveVisitResult = "saved" | "refused" | "stale_listing" | "failed" | "busy" | "stale" | "blocked";
+
+/** What an edit touched, so only a real edit of the refused input answers the refusal. */
+type EditTarget =
+  | { kind: "cell"; optionKey: string }
+  | { kind: "unit" }
+  | { kind: "minimum" }
+  | { kind: "readyTime" }
+  | { kind: "name"; rowKey: string }
+  | { kind: "none" };
 
 export type ServicePrefillState = {
   itemId: string;
@@ -116,6 +143,12 @@ type AddProductsState = {
   staleNotice: StaleNotice | null;
   /** Set once GRIDGO confirmed the save; the leave guard stands down. */
   completed: boolean;
+  /**
+   * A save whose answer never arrived (or arrived incomplete): it may have
+   * landed. Nothing is written again until GRIDGO's state is read and
+   * compared with this body (review B1).
+   */
+  uncertain: SaveBody | null;
   enterFlow: () => void;
   leaveFlow: () => void;
   loadForVisit: (expectedGeneration: number, options?: { force?: boolean }) => Promise<AddProductsLoadOutcome>;
@@ -138,6 +171,9 @@ type AddProductsState = {
   setFilesMode: (mode: FilesMode) => void;
   toggleFileFormat: (code: string) => void;
   clearRefusal: () => void;
+  /** Settle one field both the shop and GRIDGO changed. */
+  resolveConflict: (service: AddProductsService, id: string, choice: "mine" | "theirs") => void;
+  acknowledgeListingChange: () => void;
   saveVisit: (expectedGeneration: number, sequence: AddProductsService[]) => Promise<SaveVisitResult>;
   reset: () => void;
 };
@@ -162,6 +198,7 @@ const inFlightPrefills = new Map<string, InFlightPrefill>();
 
 function clearDraftFields(requestSeq: number) {
   inFlightPrefills.clear();
+  linesInFlight = null;
   return {
     generation: null,
     requestSeq: requestSeq + 1,
@@ -180,6 +217,7 @@ function clearDraftFields(requestSeq: number) {
     saveError: null,
     staleNotice: null,
     completed: false,
+    uncertain: null,
   };
 }
 
@@ -187,18 +225,43 @@ function sameUnit(a: ServiceUnitSelection, b: ServiceUnitSelection): boolean {
   return a.code === b.code && a.packQty === b.packQty && a.customName === b.customName;
 }
 
+/** Whether editing `target` of `serviceId` answers the refusal: only a real edit of the input GRIDGO named. */
+function answers(refusal: SaveRefusal | null, serviceId: string, target: EditTarget): boolean {
+  if (!refusal || refusal.serviceId !== serviceId || target.kind === "none") return false;
+  if (refusal.step !== "prices" && refusal.step !== "ready_time") return false;
+  const field = refusal.field ?? "";
+  switch (target.kind) {
+    case "cell":
+      if (refusal.optionKey) return refusal.optionKey === target.optionKey && !field.startsWith("rowNames");
+      return !field || field.startsWith("prices");
+    case "unit":
+      return field.startsWith("unit");
+    case "minimum":
+      return field.startsWith("minimumOrder");
+    case "readyTime":
+      return field === "readyTime" || refusal.step === "ready_time";
+    case "name":
+      return (
+        field === `rowNames.${target.rowKey}` ||
+        (field === "rowNames" && (!refusal.optionKey || refusal.optionKey.split(".")[0] === target.rowKey))
+      );
+  }
+}
+
 function updateDraft(
   state: AddProductsState,
   service: AddProductsService,
   updater: (current: ServicePriceDraft) => ServicePriceDraft,
+  target: EditTarget,
 ): Partial<AddProductsState> {
   if (state.activeScreens === 0 || state.generation !== liveGeneration()) return state;
   const base = state.drafts[service.id] ?? defaultServiceDraft(service);
   const next = updater(base);
   if (next === base) return state;
-  // Editing what GRIDGO refused answers the refusal.
-  const answered = state.refusal?.serviceId === service.id;
-  return { drafts: { ...state.drafts, [service.id]: next }, ...(answered ? { refusal: null } : {}) };
+  return {
+    drafts: { ...state.drafts, [service.id]: next },
+    ...(answers(state.refusal, service.id, target) ? { refusal: null } : {}),
+  };
 }
 
 function applyUnitChange(
@@ -260,6 +323,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
   saveError: null,
   staleNotice: null,
   completed: false,
+  uncertain: null,
   enterFlow: () =>
     set((state) => {
       const stale = state.activeScreens === 0 || state.generation !== liveGeneration();
@@ -317,8 +381,8 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
       set({ autoApprove });
       // The shop's lines are read beside the catalogue, never after it: the
       // pair choice and the save both need them, and the catalogue never waits.
-      void loadShopLines().then((lines) => {
-        if (isCurrent() && lines.status === "ok") set({ lines: lines.value });
+      void startLinesRead().then((lines) => {
+        if (isCurrent() && lines) set({ lines });
       });
       const result = await loadAddProducts();
       if (!isCurrent()) return "stale";
@@ -465,7 +529,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
           prices,
           unitChangedNotice: dropPricesOnlyNotice ? null : current.unitChangedNotice,
         };
-      }),
+      }, { kind: "cell", optionKey }),
     ),
   selectPresetUnit: (service, code) =>
     set((state) =>
@@ -478,7 +542,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
             : choice.packQty;
         const nextUnit: ServiceUnitSelection = { code, packQty, customName: null };
         return applyUnitChange(service, current, nextUnit, current.packSizes);
-      }),
+      }, { kind: "unit" }),
     ),
   setPackSize: (service, code, packQty) =>
     set((state) =>
@@ -486,7 +550,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
         const packSizes = { ...current.packSizes, [code]: packQty };
         const nextUnit: ServiceUnitSelection = { code, packQty, customName: null };
         return applyUnitChange(service, current, nextUnit, packSizes);
-      }),
+      }, { kind: "unit" }),
     ),
   setCustomUnit: (service, customName, packQty) =>
     set((state) =>
@@ -497,7 +561,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
           packQty,
         };
         return applyUnitChange(service, current, nextUnit, current.packSizes);
-      }),
+      }, { kind: "unit" }),
     ),
   stepMinimumOrder: (service, deltaSteps) =>
     set((state) =>
@@ -517,11 +581,11 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
           chosenMinimumPieces: next,
           unitChangedNotice,
         };
-      }),
+      }, { kind: "minimum" }),
     ),
   setReadyTime: (service, readyTime) =>
     set((state) =>
-      updateDraft(state, service, (current) => ({ ...current, readyTime })),
+      updateDraft(state, service, (current) => ({ ...current, readyTime }), { kind: "readyTime" }),
     ),
   setRowName: (service, rowKey, customName) =>
     set((state) =>
@@ -530,43 +594,62 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
         if (customName && customName.trim()) rowNames[rowKey] = customName.trim();
         else delete rowNames[rowKey];
         return { ...current, rowNames };
-      }),
+      }, { kind: "name", rowKey }),
     ),
   setActiveExtraKey: (service, extraKey) =>
     set((state) =>
       updateDraft(state, service, (current) =>
         current.activeExtraKey === extraKey ? current : { ...current, activeExtraKey: extraKey },
+        { kind: "none" },
       ),
     ),
   setExpressReadyTime: (service, ready) =>
     set((state) =>
       updateDraft(state, service, (current) =>
         current.expressReadyTime === ready ? current : { ...current, expressReadyTime: ready },
+        { kind: "readyTime" },
       ),
     ),
   setFilesMode: (mode) =>
     set((state) => {
       if (state.activeScreens === 0 || state.generation !== liveGeneration()) return state;
-      return {
-        files: { ...state.files, mode },
-        ...(state.refusal?.step === "files" ? { refusal: null } : {}),
-      };
+      if (state.files.mode === mode) return state;
+      // A refusal of the whole step is answered by any change to it; a named chip only by that chip.
+      const answered = state.refusal?.step === "files" && !state.refusal.formatCode;
+      return { files: { ...state.files, mode }, ...(answered ? { refusal: null } : {}) };
     }),
   toggleFileFormat: (code) =>
     set((state) => {
       if (state.activeScreens === 0 || state.generation !== liveGeneration()) return state;
+      const refusal = state.refusal;
+      const answered = refusal?.step === "files" && (!refusal.formatCode || refusal.formatCode === code);
       return {
         files: { ...state.files, formatCodes: toggleFormat(state.files.formatCodes, code) },
-        ...(state.refusal?.step === "files" ? { refusal: null } : {}),
+        ...(answered ? { refusal: null } : {}),
       };
     }),
   clearRefusal: () => set({ refusal: null }),
+  resolveConflict: (service, id, choice) =>
+    set((state) => {
+      const notice = state.staleNotice;
+      if (!notice || notice.serviceId !== service.id || !notice.conflicts.some((c) => c.id === id)) return state;
+      const draft = state.drafts[service.id] ?? defaultServiceDraft(service);
+      // "Keep yours" leaves the draft as typed; "Use GRIDGO's" puts GRIDGO's value back.
+      const next = choice === "theirs" ? applyField(service, draft, id, notice.latest) : draft;
+      return {
+        drafts: { ...state.drafts, [service.id]: next },
+        staleNotice: { ...notice, choices: { ...notice.choices, [id]: choice } },
+      };
+    }),
+  acknowledgeListingChange: () =>
+    set((state) => (state.staleNotice ? { staleNotice: { ...state.staleNotice, acknowledged: true } } : state)),
   saveVisit: async (expectedGeneration, sequence) => {
     const state = get();
     if (state.saving || state.completed) return "busy";
     if (expectedGeneration !== liveGeneration() || state.activeScreens === 0 || state.generation !== expectedGeneration) {
       return "stale";
     }
+    if (staleNoticeOpen(state.staleNotice)) return "blocked";
     const visitSeq = state.requestSeq;
     const isCurrent = () => {
       const now = get();
@@ -574,21 +657,34 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
     };
     set({ saving: true, refusal: null, saveError: null, staleNotice: null });
 
-    let lines = get().lines;
-    if (!lines) {
-      const read = await loadShopLines();
-      if (!isCurrent()) return "stale";
-      if (read.status !== "ok") {
-        set({ saving: false, saveError: read.status === "failed" ? read.message : null });
+    const finish = (items: SaveResultItem[]): SaveVisitResult => {
+      useAddProductsResult.setState({ generation: expectedGeneration, items });
+      set({ saving: false, completed: true, uncertain: null });
+      return "saved";
+    };
+
+    // A save whose answer was lost may have landed: read GRIDGO before writing again.
+    const pending = get().uncertain;
+    if (pending) {
+      const check = await reconcileSave(pending, sequence, isCurrent);
+      if (check === "stale") return "stale";
+      if (check === "unknown") {
+        set({ saving: false, saveError: offlineMessage("check your last save") });
         return "failed";
       }
-      lines = read.value;
-      set({ lines });
+      if (check !== "not_landed") return finish(check);
+    }
+
+    const lines = await ensureLines(isCurrent);
+    if (lines === "stale") return "stale";
+    if (!lines) {
+      set({ saving: false, saveError: offlineMessage("load your services") });
+      return "failed";
     }
 
     const built = buildSaveBody({ sequence, drafts: get().drafts, files: get().files, lines });
     if (!built.ok) {
-      set({ saving: false, refusal: { ...built.refusal } });
+      set({ saving: false, refusal: { ...built.refusal, field: null, formatCode: null } });
       return "refused";
     }
 
@@ -597,16 +693,30 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
 
     if (sent.status === "ok") {
       const items = readSaveResult(sent.value, sequence);
-      useAddProductsResult.setState({ generation: expectedGeneration, items });
-      set({ saving: false, completed: true });
-      return "saved";
+      if (items) return finish(items);
+      // GRIDGO answered, but not with a result for every service: unconfirmed, checked before any retry.
+      set({ saving: false, uncertain: built.body, saveError: offlineMessage("confirm your save") });
+      return "failed";
     }
     if (sent.status === "failed") {
-      set({ saving: false, saveError: sent.message });
+      // No answer: the save may or may not have landed.
+      set({ saving: false, uncertain: built.body, saveError: sent.message });
       return "failed";
     }
 
     const { refusal } = sent;
+    // A version refusal right after a lost answer may be that earlier save, landed: compare first.
+    const earlier = get().uncertain;
+    if (earlier && (refusal.kind === "stale" || refusal.kind === "lines_stale")) {
+      const check = await reconcileSave(earlier, sequence, isCurrent);
+      if (check === "stale") return "stale";
+      if (check === "unknown") {
+        set({ saving: false, saveError: offlineMessage("check your last save") });
+        return "failed";
+      }
+      if (check !== "not_landed") return finish(check);
+    }
+    set({ uncertain: null });
     const named = refusal.serviceIndex !== null ? (sequence[refusal.serviceIndex] ?? null) : null;
 
     if (refusal.kind === "lines_stale") {
@@ -615,7 +725,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
       set({
         saving: false,
         ...(read.status === "ok" ? { lines: read.value } : {}),
-        refusal: { serviceId: null, step: "files", optionKey: null, message: refusal.message },
+        refusal: { serviceId: null, step: "files", field: refusal.field, optionKey: null, formatCode: null, message: refusal.message },
       });
       return "refused";
     }
@@ -629,12 +739,21 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
       }
     }
 
+    if (refusal.refreshLines) {
+      // GRIDGO's line set-up changed since the visit read it: read both again, keeping every entry.
+      const refreshed = await refreshServiceLines(isCurrent);
+      if (refreshed === "stale") return "stale";
+    }
+
+    const target = refusalTarget(built.body, refusal.serviceIndex, refusal.field, refusal.optionKey);
     set({
       saving: false,
       refusal: {
         serviceId: named?.id ?? null,
         step: refusal.step,
-        optionKey: refusal.serviceIndex !== null ? refusedOptionKey(built.body, refusal.serviceIndex, refusal.field) : null,
+        field: target.field,
+        optionKey: target.optionKey,
+        formatCode: target.formatCode,
         message: refusal.message,
       },
     });
@@ -642,14 +761,99 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
   },
   reset: () => {
     inFlight = null;
+    linesInFlight = null;
     set((state) => clearDraftFields(state.requestSeq));
   },
 }));
 
+/** A stale notice still waiting on the shop: an unsettled conflict, or a gone or replaced listing not yet acknowledged. */
+export function staleNoticeOpen(notice: StaleNotice | null): boolean {
+  if (!notice) return false;
+  return (notice.listing !== null && !notice.acknowledged) || notice.conflicts.some((c) => !notice.choices[c.id]);
+}
+
+let linesInFlight: Promise<ShopServiceLine[] | null> | null = null;
+
+/** The visit's lines, joining the read the visit already started rather than sending another. */
+async function ensureLines(isCurrent: () => boolean): Promise<ShopServiceLine[] | null | "stale"> {
+  const have = useAddProducts.getState().lines;
+  if (have) return have;
+  const read = linesInFlight ?? startLinesRead();
+  const lines = await read;
+  if (!isCurrent()) return "stale";
+  return lines;
+}
+
+function startLinesRead(): Promise<ShopServiceLine[] | null> {
+  const promise = loadShopLines().then((read) => (read.status === "ok" ? read.value : null));
+  linesInFlight = promise;
+  void promise.finally(() => {
+    if (linesInFlight === promise) linesInFlight = null;
+  });
+  return promise;
+}
+
+/** Re-read the catalogue's line answers and the shop's lines; ticks, drafts and the route stay as they are. */
+async function refreshServiceLines(isCurrent: () => boolean): Promise<"ok" | "stale"> {
+  const [fresh, lines] = await Promise.all([loadAddProducts(), loadShopLines()]);
+  if (!isCurrent()) return "stale";
+  useAddProducts.setState((now) => {
+    const catalogue = now.catalogue;
+    const next: Partial<AddProductsState> = {};
+    if (lines.status === "ok") next.lines = lines.value;
+    if (catalogue && fresh.status === "ok") {
+      next.catalogue = {
+        ...catalogue,
+        services: catalogue.services.map((service) => {
+          const update = fresh.value.services.find((s) => s.id === service.id);
+          return update ? { ...service, serviceLine: update.serviceLine } : service;
+        }),
+      };
+    }
+    return next;
+  });
+  return "ok";
+}
+
 /**
- * Re-read a listing GRIDGO says moved on (or was made by a save whose answer
- * never arrived), keep every entry the shop typed, and carry GRIDGO's current
- * version so the next save updates it. Returns what changed on GRIDGO's side.
+ * Whether a save whose answer was lost landed: every service sent now has a
+ * listing whose table is exactly what was sent, and (for "Same for all my
+ * services") every line takes the set that was sent. Landed answers with the
+ * listings' current standing; any read that fails is `unknown`, and nothing
+ * is written until it is known.
+ */
+async function reconcileSave(
+  body: SaveBody,
+  sequence: AddProductsService[],
+  isCurrent: () => boolean,
+): Promise<SaveResultItem[] | "not_landed" | "unknown" | "stale"> {
+  const fresh = await loadAddProducts();
+  if (!isCurrent()) return "stale";
+  if (fresh.status !== "ok") return "unknown";
+  for (const entry of body.services) {
+    const service = sequence.find((s) => s.id === entry.addProductsServiceId);
+    const itemId = fresh.value.services.find((s) => s.id === entry.addProductsServiceId)?.addedItemIds[0];
+    if (!service || !itemId) return "not_landed";
+    const table = await loadExistingAddProductsTable(itemId);
+    if (!isCurrent()) return "stale";
+    if (table.status === "failed") return "unknown";
+    if (table.status !== "ok") return "not_landed";
+    const current = hydrateServiceDraft(service, table.value);
+    if (!current || !tableMatchesSent(service, entry, current)) return "not_landed";
+  }
+  if (body.acceptedFormats) {
+    const lines = await loadShopLines();
+    if (!isCurrent()) return "stale";
+    if (lines.status !== "ok") return "unknown";
+    if (!linesMatchSent(body, lines.value)) return "not_landed";
+  }
+  return standingResult(sequence, fresh.value) ?? "unknown";
+}
+
+/**
+ * Re-read a listing GRIDGO says moved on, rebase the shop's draft onto it
+ * (the shop's own edits kept, GRIDGO's taken for the rest) and name what both
+ * changed, for the shop to settle before the next save (review B2).
  */
 async function recoverStaleListing(
   service: AddProductsService,
@@ -659,32 +863,27 @@ async function recoverStaleListing(
   if (!isCurrent()) return "stale";
   if (fresh.status !== "ok") return null;
   const itemId = fresh.value.services.find((s) => s.id === service.id)?.addedItemIds[0] ?? null;
-  const current = useAddProducts.getState().drafts[service.id] ?? defaultServiceDraft(service);
-  if (!itemId) {
-    // The listing is gone: the next save makes it again from these entries.
-    useAddProducts.setState((now) => ({
-      drafts: { ...now.drafts, [service.id]: { ...current, existingItemId: null, existingItemVersion: null, savedPrices: [] } },
-    }));
-    return { serviceId: service.id, changes: staleChanges(service, current.savedPrices, []) };
+  let latest: ServicePriceDraft | null = null;
+  if (itemId) {
+    const table = await loadExistingAddProductsTable(itemId);
+    if (!isCurrent()) return "stale";
+    if (table.status !== "ok") return null;
+    latest = hydrateServiceDraft(service, table.value);
+    if (!latest) return null;
   }
-  const table = await loadExistingAddProductsTable(itemId);
-  if (!isCurrent()) return "stale";
-  if (table.status !== "ok") return null;
-  const hydrated = hydrateServiceDraft(service, table.value);
-  if (!hydrated) return null;
-  const latest = useAddProducts.getState().drafts[service.id] ?? current;
-  useAddProducts.setState((now) => ({
-    drafts: {
-      ...now.drafts,
-      [service.id]: {
-        ...latest,
-        existingItemId: hydrated.existingItemId,
-        existingItemVersion: hydrated.existingItemVersion,
-        savedPrices: hydrated.savedPrices,
-      },
-    },
-  }));
-  return { serviceId: service.id, changes: staleChanges(service, current.savedPrices, hydrated.savedPrices) };
+  const state = useAddProducts.getState();
+  const draft = state.drafts[service.id] ?? defaultServiceDraft(service);
+  const rebase = rebaseDraft(service, draft, latest, state.catalogue?.readyTimes ?? []);
+  useAddProducts.setState((now) => ({ drafts: { ...now.drafts, [service.id]: rebase.draft } }));
+  return {
+    serviceId: service.id,
+    taken: rebase.taken,
+    conflicts: rebase.conflicts,
+    choices: {},
+    listing: rebase.listing,
+    acknowledged: rebase.listing === null,
+    latest: rebase.latest,
+  };
 }
 
 /**

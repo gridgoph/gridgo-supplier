@@ -964,6 +964,10 @@ export type AddProductsRefusal = {
   step: "services" | "files" | "ready_time" | "prices";
   /** `services[i].<field>` with the service prefix removed, or `acceptedFormats.<field>`. */
   field: string | null;
+  /** The box or renamed row GRIDGO named beside the field (`rowNames` refusals carry one). */
+  optionKey: string | null;
+  /** GRIDGO's service line configuration changed: the catalogue and lines must be read again. */
+  refreshLines: boolean;
   message: string;
 };
 
@@ -982,17 +986,27 @@ export function addProductsRefusal(error: unknown): AddProductsRefusal | null {
     ? (body.step as AddProductsRefusal["step"])
     : "prices";
   const serverMessage = typeof body.message === "string" ? body.message.trim() : "";
+  // GRIDGO's own sentence is written for this flow; one that leaks a code or a field name is not shown.
   const message =
-    code === "template_service_required"
-      ? SERVICE_LINE_MISSING_MESSAGE
-      : serverMessage && !/[a-z]+_[a-z_]+|\b[a-z]+[A-Z][A-Za-z]*\b/.test(serverMessage)
-        ? serverMessage
+    serverMessage && !/[a-z]+_[a-z_]+|\b[a-z]+[A-Z][A-Za-z]*\b/.test(serverMessage)
+      ? serverMessage
+      : code === "template_service_required"
+        ? SERVICE_LINE_MISSING_MESSAGE
         : humanizeApiError(error, "GRIDGO would not save these products, and nothing was changed.");
+  const optionKey = typeof body.optionKey === "string" && body.optionKey ? body.optionKey : null;
   const kind =
     code === "catalog_item_stale" || code === "expected_version_required" || code === "add_products_service_already_added"
       ? "stale"
       : code === "supplier_services_stale"
         ? "lines_stale"
         : "refused";
-  return { kind, serviceIndex, step, field, message };
+  return {
+    kind,
+    serviceIndex,
+    step,
+    field,
+    optionKey,
+    refreshLines: code === "template_service_required",
+    message,
+  };
 }

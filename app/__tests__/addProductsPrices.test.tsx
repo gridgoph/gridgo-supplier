@@ -15,6 +15,13 @@ import * as api from "@/lib/api";
 import { liveGeneration, setLiveOwner } from "@/lib/live";
 import { useAddProducts } from "@/store/addProducts";
 
+const mockPreventRemove: { prevent: boolean; callback: ((options: { data: { action: unknown } }) => void) | null }[] = [];
+jest.mock("expo-router/react-navigation", () => ({
+  usePreventRemove: (prevent: boolean, callback: (options: { data: { action: unknown } }) => void) => {
+    mockPreventRemove.push({ prevent, callback });
+  },
+}));
+
 jest.mock("expo-router", () => ({
   router: {
     push: jest.fn(),

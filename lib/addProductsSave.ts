@@ -14,8 +14,12 @@
 import {
   ADD_PRODUCTS_COPY as COPY,
   lineChoiceFor,
+  listingStanding,
+  standingReasons,
+  type AddProductsCatalogue,
   type AddProductsReadyTime,
   type AddProductsService,
+  type ListingStanding,
   type ShopServiceLine,
 } from "@/lib/addProducts";
 import {
@@ -24,7 +28,6 @@ import {
   optionKeyFor,
   readyChipLabel,
   serviceShortName,
-  type PricedOption,
   type ServicePriceDraft,
 } from "@/lib/addProductsPricing";
 import { SERVICE_LINE_MISSING_MESSAGE } from "@/lib/apiErrors";
@@ -268,7 +271,7 @@ export function refusedOptionKey(body: SaveBody, serviceIndex: number, field: st
 /* The result                                                          */
 /* ------------------------------------------------------------------ */
 
-export type SaveOutcome = "live" | "in_review" | "held";
+export type SaveOutcome = ListingStanding;
 
 export type SaveResultItem = {
   serviceId: string;
@@ -281,34 +284,169 @@ export type SaveResultItem = {
 const record = (value: unknown): Record<string, unknown> | null =>
   value && typeof value === "object" && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 
-const sentence = (value: unknown): string | null =>
-  typeof value === "string" && value.trim() ? value.trim() : null;
-
-/** `200 {items: [{addProductsServiceId, status, holds, review?}]}`, named the way Review named them. */
-export function readSaveResult(body: unknown, sequence: AddProductsService[]): SaveResultItem[] {
+/**
+ * `200 {items: [{addProductsServiceId, status, holds, review?}]}`, named the
+ * way Review named them. Null unless GRIDGO answered once for every service
+ * sent, each with one of its three standings: anything less is not a
+ * confirmed save, and the visit is kept and checked (review B6).
+ */
+export function readSaveResult(body: unknown, sequence: AddProductsService[]): SaveResultItem[] | null {
   const items = record(body)?.items;
-  if (!Array.isArray(items)) return [];
-  const out: SaveResultItem[] = [];
+  if (!Array.isArray(items) || items.length !== sequence.length) return null;
+  const byId = new Map<string, SaveResultItem>();
   for (const entry of items) {
     const row = record(entry);
-    const serviceId = sentence(row?.addProductsServiceId);
-    if (!row || !serviceId) continue;
-    const service = sequence.find((s) => s.id === serviceId);
-    const status: SaveOutcome = row.status === "live" ? "live" : row.status === "held" ? "held" : "in_review";
-    const reasons: string[] = [];
-    if (status === "held" && Array.isArray(row.holds)) {
-      for (const hold of row.holds) {
-        const message = sentence(record(hold)?.message);
-        if (message) reasons.push(message);
-      }
-    }
-    if (status === "in_review") {
-      const message = sentence(record(row.review)?.message);
-      if (message) reasons.push(message);
-    }
-    out.push({ serviceId, name: service ? serviceShortName(service) : serviceId, status, reasons });
+    const serviceId = typeof row?.addProductsServiceId === "string" ? row.addProductsServiceId : null;
+    const service = serviceId ? sequence.find((s) => s.id === serviceId) : undefined;
+    const status = listingStanding(row?.status);
+    if (!row || !service || !status || byId.has(service.id)) return null;
+    byId.set(service.id, { serviceId: service.id, name: serviceShortName(service), status, reasons: standingReasons(row, status) });
+  }
+  return sequence.map((service) => byId.get(service.id)!);
+}
+
+/* ------------------------------------------------------------------ */
+/* A save whose answer never arrived (review B1)                       */
+/* ------------------------------------------------------------------ */
+
+const sameSet = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && [...a].sort().join("|") === [...b].sort().join("|");
+
+/**
+ * Whether GRIDGO's current table is exactly what this visit sent for one
+ * service: every box and price, the unit, minimum, row names and ready time.
+ * `current` is the table as `GET /me/template-products/:id` reads it.
+ */
+export function tableMatchesSent(service: AddProductsService, sent: Record<string, unknown>, current: ServicePriceDraft): boolean {
+  const sentPrices = Array.isArray(sent.prices) ? (sent.prices as { optionKey: string; priceMinor: number }[]) : [];
+  const now = new Map(current.savedPrices.map((p) => [p.optionKey, p.priceMinor]));
+  if (sentPrices.length !== now.size || sentPrices.some((p) => now.get(p.optionKey) !== p.priceMinor)) return false;
+  const ready = service.express ? current.expressReadyTime : current.readyTime;
+  if (sent.readyTime !== undefined && sent.readyTime !== ready) return false;
+  const unit = record(sent.unit);
+  if (unit && service.units && !service.units.fixed) {
+    const code = unit.code === "other" ? "custom" : unit.code;
+    if (code !== current.unit.code) return false;
+    if (typeof unit.packQty === "number" && unit.packQty !== current.unit.packQty) return false;
+    if (typeof unit.customName === "string" && unit.customName !== (current.unit.customName ?? "")) return false;
+  }
+  const minimum = record(sent.minimumOrder);
+  if (minimum && minimum.pieces !== current.chosenMinimumPieces) return false;
+  const names = record(sent.rowNames);
+  if (names) {
+    for (const [key, name] of Object.entries(names)) if ((name ?? null) !== (current.rowNames[key] ?? null)) return false;
+  }
+  return true;
+}
+
+/** Whether the shop's lines now take exactly the "Same for all my services" set that was sent. */
+export function linesMatchSent(body: SaveBody, lines: ShopServiceLine[]): boolean {
+  const sent = body.acceptedFormats;
+  if (!sent) return true;
+  return lines.length > 0 && lines.every((line) => sameSet(line.acceptedFormats, sent.formatCodes));
+}
+
+/** The result screen from listings as GRIDGO stands them now (a save that landed but whose answer was lost). */
+export function standingResult(sequence: AddProductsService[], catalogue: AddProductsCatalogue): SaveResultItem[] | null {
+  const out: SaveResultItem[] = [];
+  for (const service of sequence) {
+    const listing = catalogue.services.find((s) => s.id === service.id)?.added[0];
+    if (!listing?.status) return null;
+    out.push({ serviceId: service.id, name: serviceShortName(service), status: listing.status, reasons: listing.reasons });
   }
   return out;
+}
+
+/* ------------------------------------------------------------------ */
+/* What Review may promise (review B5)                                 */
+/* ------------------------------------------------------------------ */
+
+/**
+ * "Students can order as soon as you save." is drawn, and said only where
+ * GRIDGO's own state supports it for every Express service in the save:
+ * auto-approve on, the service approved at save, its line live, and either
+ * its listing live now with nothing held, or (a new listing) another of the
+ * shop's listings live with nothing held, so no shop-wide hold is waiting.
+ * A shop with no live listing yet gets no promise (issue question 4).
+ */
+export function expressGoesLiveAtSave(input: {
+  sequence: AddProductsService[];
+  catalogue: AddProductsCatalogue;
+  lines: ShopServiceLine[] | null;
+  autoApprove: boolean;
+}): boolean {
+  const express = input.sequence.filter((s) => s.express);
+  if (!input.autoApprove || !express.length || !input.lines) return false;
+  const allAdded = input.catalogue.services.flatMap((s) => s.added);
+  if (allAdded.some((listing) => listing.status === "held")) return false;
+  const shopClear = allAdded.some((listing) => listing.status === "live");
+  return express.every((service) => {
+    if (service.goLive !== "auto") return false;
+    const choice = lineChoiceFor(service, input.lines);
+    if (!choice.ok) return false;
+    const lineIds = choice.supplierServiceId ? [choice.supplierServiceId] : (service.serviceLine?.supplierServiceIds ?? []);
+    const lines = input.lines!.filter((line) => lineIds.includes(line.id));
+    if (!lines.length || lines.some((line) => line.state !== "live")) return false;
+    const own = service.added[0];
+    return own ? own.status === "live" : shopClear;
+  });
+}
+
+/** Non-Express services on Review, one card per kind of work, headed with GRIDGO's category name (issue question 3). */
+export function regularCards(
+  sequence: AddProductsService[],
+  catalogue: AddProductsCatalogue,
+  rows: SummaryRow[],
+): { categoryCode: string; heading: string; rows: SummaryRow[] }[] {
+  const cards: { categoryCode: string; heading: string; rows: SummaryRow[] }[] = [];
+  for (const service of sequence) {
+    if (service.express) continue;
+    const row = rows.find((r) => r.serviceId === service.id);
+    if (!row) continue;
+    let card = cards.find((c) => c.categoryCode === service.categoryCode);
+    if (!card) {
+      const name = catalogue.categories.find((c) => c.code === service.categoryCode)?.name ?? service.categoryCode;
+      card = { categoryCode: service.categoryCode, heading: name.toUpperCase(), rows: [] };
+      cards.push(card);
+    }
+    card.rows.push(row);
+  }
+  return cards;
+}
+
+/* ------------------------------------------------------------------ */
+/* What a refusal names (review B4)                                    */
+/* ------------------------------------------------------------------ */
+
+export type RefusalTarget = {
+  /** The box GRIDGO named, or the box beside a renamed row. */
+  optionKey: string | null;
+  /** The file or link chip GRIDGO named. */
+  formatCode: string | null;
+  /** `unit`, `minimumOrder`, `readyTime`, `rowNames.<key>` or `prices`: the control to mark. */
+  field: string | null;
+};
+
+/** Read the control a refusal names back from the body that was sent. */
+export function refusalTarget(
+  body: SaveBody,
+  serviceIndex: number | null,
+  field: string | null,
+  optionKey: string | null,
+): RefusalTarget {
+  const target: RefusalTarget = { optionKey, formatCode: null, field };
+  if (!field) return target;
+  const formats = /^(acceptedFormats|files)\.formatCodes\[(\d+)\]/.exec(field);
+  if (formats) {
+    const list =
+      formats[1] === "acceptedFormats"
+        ? body.acceptedFormats?.formatCodes
+        : (record(serviceIndex !== null ? body.services[serviceIndex]?.files : null)?.formatCodes as string[] | undefined);
+    target.formatCode = Array.isArray(list) ? (list[Number(formats[2])] ?? null) : null;
+    return target;
+  }
+  if (serviceIndex !== null && /^prices\[\d+\]/.test(field)) target.optionKey = refusedOptionKey(body, serviceIndex, field) ?? optionKey;
+  return target;
 }
 
 /* ------------------------------------------------------------------ */
@@ -323,27 +461,6 @@ export function boxLabel(service: AddProductsService, optionKey: string): string
   const col = table?.columns.find((c) => c.key === colKey)?.label ?? colKey;
   const extra = extraKey ? (table?.extraAxis?.values.find((v) => v.key === extraKey)?.label ?? extraKey) : null;
   return [extra, row, col].filter(Boolean).join(" / ");
-}
-
-/**
- * What GRIDGO now holds that differs from what this visit read: one line per
- * box ("Blue paper / A1: ₱60 → ₱70", "… now empty", "… now ₱70").
- */
-export function staleChanges(service: AddProductsService, before: PricedOption[], now: PricedOption[]): string[] {
-  const was = new Map(before.map((p) => [p.optionKey, p.priceMinor]));
-  const is = new Map(now.map((p) => [p.optionKey, p.priceMinor]));
-  const keys = [...new Set([...before.map((p) => p.optionKey), ...now.map((p) => p.optionKey)])];
-  const out: string[] = [];
-  for (const key of keys) {
-    const a = was.get(key);
-    const b = is.get(key);
-    if (a === b) continue;
-    const label = boxLabel(service, key);
-    if (a !== undefined && b !== undefined) out.push(`${label}: ${formatPhpShort(a)} → ${formatPhpShort(b)}`);
-    else if (b !== undefined) out.push(`${label}: now ${formatPhpShort(b)}`);
-    else out.push(`${label}: now empty`);
-  }
-  return out;
 }
 
 /* ------------------------------------------------------------------ */

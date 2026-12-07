@@ -1,10 +1,11 @@
 import { useEffect, useRef } from "react";
+import { usePreventRemove } from "expo-router/react-navigation";
 import { ScrollView, Text, View } from "react-native";
-import { router, useLocalSearchParams, type Href } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddProductsProgress } from "@/components/addProducts/AddProductsProgress";
-import { ExpressReadyChips, ReviewSummaryCard } from "@/components/addProducts/ReviewControls";
+import { ExpressReadyChips, ReviewSummaryCard, StaleListingPanel } from "@/components/addProducts/ReviewControls";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
@@ -14,14 +15,17 @@ import { ADD_PRODUCTS_COPY, resolvePriceSequence } from "@/lib/addProducts";
 import { defaultServiceDraft, serviceShortName } from "@/lib/addProductsPricing";
 import {
   chosenExpressReady,
+  expressGoesLiveAtSave,
   expressReadyChoices,
   refusalDismissCount,
+  regularCards,
   staleHeadline,
   summaryRow,
 } from "@/lib/addProductsSave";
-import { useAddProducts, useAllPicked, useVisitField } from "@/store/addProducts";
+import { staleNoticeOpen, useAddProducts, useAllPicked, useVisitField } from "@/store/addProducts";
 
 const COPY = ADD_PRODUCTS_COPY.review;
+const STALE = ADD_PRODUCTS_COPY.stale;
 const NO_DRAFTS = {};
 
 /**
@@ -38,11 +42,14 @@ export default function AddProductsReviewScreen() {
   const allPicked = useAllPicked();
   const drafts = useVisitField((s) => s.drafts, NO_DRAFTS);
   const autoApprove = useVisitField((s) => s.autoApprove, false);
+  const lines = useVisitField((s) => s.lines, null);
   const saving = useVisitField((s) => s.saving, false);
   const saveError = useVisitField((s) => s.saveError, null);
   const refusal = useVisitField((s) => s.refusal, null);
   const staleNotice = useVisitField((s) => s.staleNotice, null);
   const setExpressReadyTime = useAddProducts((s) => s.setExpressReadyTime);
+  // Nothing leaves Review while the save is out: its answer routes from here.
+  usePreventRemove(saving, () => undefined);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
@@ -68,22 +75,17 @@ export default function AddProductsReviewScreen() {
   const express = sequence.filter((service) => service.express && expressReadyChoices(service).length);
   const rows = sequence.map((service) => summaryRow(service, draftOf(service.id), catalogue?.readyTimes ?? []));
   const expressRows = rows.filter((row) => row.express);
-  const regularRows = rows.filter((row) => !row.express);
-  // Drawn only where it is true: GRIDGO approves Document printing and Plans at save.
+  const cards = catalogue ? regularCards(sequence, catalogue, rows) : [];
+  // The drawn promise, only where GRIDGO's own state supports it for every Express service (review B5).
   const liveAtSave =
-    autoApprove && sequence.filter((s) => s.express).every((s) => s.goLive === "auto") ? COPY.liveOnSave : null;
+    catalogue && expressGoesLiveAtSave({ sequence, catalogue, lines, autoApprove }) ? COPY.liveOnSave : null;
   const staleService = staleNotice ? sequence.find((s) => s.id === staleNotice.serviceId) : null;
+  const blocked = staleNoticeOpen(staleNotice);
 
   async function save() {
+    // A confirmed save is routed by the flow's first screen, whether or not Review is still up (review B3).
     const outcome = await useAddProducts.getState().saveVisit(liveGen, sequence);
-    if (!mounted.current) return;
-    if (outcome === "saved") {
-      // The finished flow leaves the stack: back from the result goes where the shop came from.
-      router.dismissTo("/shop/add-products" as Href);
-      router.replace("/shop/add-products/result" as Href);
-      return;
-    }
-    if (outcome !== "refused") return;
+    if (!mounted.current || outcome !== "refused") return;
     const named = useAddProducts.getState().refusal;
     if (!named) return;
     const index = named.serviceId ? sequence.findIndex((s) => s.id === named.serviceId) : -1;
@@ -99,8 +101,16 @@ export default function AddProductsReviewScreen() {
   return (
     <View className="gg-screen">
       <ScrollView contentContainerStyle={{ paddingBottom: spacing.lg }}>
-        <View className="gg-page gap-5 pt-4">
-          <AddProductsProgress step={3} label={COPY.progress} />
+        <View className="gg-page gap-4 pt-4">
+          <View className="gap-2">
+            <AddProductsProgress step={3} label={COPY.progress} />
+            {ready && express.length ? (
+              <View className="gap-1">
+                <Text className="text-h1 text-text-primary">{COPY.title}</Text>
+                <Text className="text-body text-text-secondary">{COPY.lede}</Text>
+              </View>
+            ) : null}
+          </View>
 
           {!ready && loadStatus !== "failed" ? (
             <View className="gap-3" testID="add-products-loading">
@@ -108,13 +118,6 @@ export default function AddProductsReviewScreen() {
             </View>
           ) : null}
           {!ready && loadStatus === "failed" && loadError ? <ErrorNotice message={loadError} onRetry={retry} /> : null}
-
-          {ready && express.length ? (
-            <View className="gap-1.5">
-              <Text className="text-h1 text-text-primary">{COPY.title}</Text>
-              <Text className="text-body text-text-secondary">{COPY.lede}</Text>
-            </View>
-          ) : null}
 
           {express.map((service) => (
             <ExpressReadyChips
@@ -129,16 +132,22 @@ export default function AddProductsReviewScreen() {
           ))}
 
           {staleNotice && staleService ? (
-            <View className="gap-2 rounded-field border border-warning bg-surface p-3" testID="review-stale">
-              <Text className="text-body font-bold text-text-primary" accessibilityRole="alert">
-                {staleHeadline(serviceShortName(staleService))}
-              </Text>
-              {staleNotice.changes.map((line) => (
-                <Text key={line} className="text-body text-text-secondary">
-                  {line}
-                </Text>
-              ))}
-            </View>
+            <StaleListingPanel
+              headline={staleHeadline(serviceShortName(staleService))}
+              taken={staleNotice.taken}
+              listingLine={
+                staleNotice.listing === "gone" ? STALE.gone : staleNotice.listing === "replaced" ? STALE.replaced : null
+              }
+              acknowledged={staleNotice.acknowledged}
+              acknowledgeLabel={STALE.acknowledge}
+              onAcknowledge={() => useAddProducts.getState().acknowledgeListingChange()}
+              conflictsLead={STALE.conflictsLead}
+              conflicts={staleNotice.conflicts}
+              choices={staleNotice.choices}
+              keepLabel={STALE.keepMine}
+              takeLabel={STALE.takeTheirs}
+              onChoose={(id, choice) => useAddProducts.getState().resolveConflict(staleService, id, choice)}
+            />
           ) : null}
 
           {saveError ? <ErrorNotice message={saveError} announce /> : null}
@@ -147,15 +156,31 @@ export default function AddProductsReviewScreen() {
           ) : null}
 
           {ready && expressRows.length ? (
-            <ReviewSummaryCard heading={COPY.expressCard} rows={expressRows} checkLine={liveAtSave} testID="review-express" />
+            <ReviewSummaryCard
+              heading={COPY.expressCard}
+              rows={expressRows}
+              promise={liveAtSave}
+              footnote={COPY.editLater}
+              testID="review-express"
+            />
           ) : null}
-          {ready && regularRows.length ? (
-            <ReviewSummaryCard heading={COPY.regularCard} rows={regularRows} checkLine={null} testID="review-regular" />
-          ) : null}
+          {ready
+            ? cards.map((card) => (
+                <ReviewSummaryCard
+                  key={card.categoryCode}
+                  heading={card.heading}
+                  rows={card.rows}
+                  promise={null}
+                  footnote={null}
+                  testID={`review-regular-${card.categoryCode}`}
+                />
+              ))
+            : null}
         </View>
       </ScrollView>
 
-      {ready && sequence.length ? (
+      {/* Settle what changed on GRIDGO first: there is no save to draw until then. */}
+      {ready && sequence.length && !blocked ? (
         <View
           className="border-t border-outline-subtle bg-surface px-4 pt-3"
           style={{ paddingBottom: insets.bottom + spacing.md }}

@@ -14,6 +14,13 @@ import { liveGeneration, setLiveOwner } from "@/lib/live";
 import { useAddProducts, useAddProductsResult } from "@/store/addProducts";
 import { askConfirm } from "@/store/sheets";
 
+const mockPreventRemove: { prevent: boolean; callback: ((options: { data: { action: unknown } }) => void) | null }[] = [];
+jest.mock("expo-router/react-navigation", () => ({
+  usePreventRemove: (prevent: boolean, callback: (options: { data: { action: unknown } }) => void) => {
+    mockPreventRemove.push({ prevent, callback });
+  },
+}));
+
 jest.mock("expo-router", () => ({
   router: {
     push: jest.fn(),
@@ -71,6 +78,7 @@ async function openPairVisit() {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockPreventRemove.length = 0;
   (useNavigation as jest.Mock).mockReturnValue(navigation);
   (useLocalSearchParams as jest.Mock).mockReturnValue({});
   setLiveOwner("shop_1|open|||");
@@ -125,7 +133,7 @@ describe("Files you accept", () => {
 });
 
 describe("Review and go live", () => {
-  it("shows Express ready times, the summary from what will be sent, and the auto-live line", async () => {
+  it("shows Express ready times, the summary from what will be sent, and the drawn Home line", async () => {
     await openPairVisit();
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
     const view = await render(<AddProductsReviewScreen />);
@@ -140,9 +148,8 @@ describe("Review and go live", () => {
 
     await fireEvent.press(screen.getByTestId("review-ready-ap_plans-same_day"));
     expect(screen.getByTestId("review-summary-ap_plans").props.children).toBe("1 price · from ₱20 · Same day");
-    expect(screen.getByTestId("review-express-check").props.children).toBe(
-      "Students can order as soon as you save. Change prices or times anytime from Home.",
-    );
+    // No listing of this shop is live yet, so nothing shows going live at save is true: no promise.
+    expect(screen.getByTestId("review-express-check").props.children).toBe("Change prices or times anytime from Home.");
     expect(api.saveAddProducts).not.toHaveBeenCalled();
     await view.unmount();
   });
@@ -157,13 +164,14 @@ describe("Review and go live", () => {
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
     const view = await render(<AddProductsReviewScreen />);
     expect(screen.queryByText("How fast is it ready?")).toBeNull();
-    expect(screen.getByText("GOES LIVE ON GRIDGO")).toBeTruthy();
+    expect(screen.queryByText("GOES LIVE ON GRIDGO")).toBeNull();
+    expect(screen.getByText("MARKETING & PROMOTIONAL")).toBeTruthy();
     expect(screen.getByTestId("review-summary-ap_flyers").props.children).toBe("1 price · from ₱450 · 2–3 days");
     expect(screen.queryByTestId("review-express-check")).toBeNull();
     await view.unmount();
   });
 
-  it("saves once, from the route only, and leaves the finished flow for the result", async () => {
+  it("saves once, from the route only, and records the finished flow for the result", async () => {
     const { plans } = await openPairVisit();
     // Untick the pair: the Plans draft stays in the store but must not be saved.
     useAddProducts.getState().togglePairWithPlans();
@@ -188,8 +196,8 @@ describe("Review and go live", () => {
     await act(async () => {
       answer({ items: [{ addProductsServiceId: "ap_document_printing", status: "live", holds: [] }], acceptedFormats: null });
     });
-    expect(router.dismissTo).toHaveBeenCalledWith("/shop/add-products");
-    expect(router.replace).toHaveBeenCalledWith("/shop/add-products/result");
+    // The flow's first screen routes to the result (review B3), not Review.
+    expect(router.dismissTo).not.toHaveBeenCalled();
     expect(useAddProducts.getState().completed).toBe(true);
     expect(useAddProductsResult.getState().items).toEqual([
       { serviceId: "ap_document_printing", name: "Documents", status: "live", reasons: [] },
@@ -234,7 +242,9 @@ describe("Review and go live", () => {
     expect(useAddProducts.getState().refusal).toEqual({
       serviceId: "ap_plans",
       step: "prices",
+      field: "prices[0].priceMinor",
       optionKey: "whiteprint_bw.a0",
+      formatCode: null,
       message: "Enter a price greater than zero, or leave the box empty.",
     });
     await review.unmount();
@@ -267,7 +277,7 @@ describe("Review and go live", () => {
     await files.unmount();
   });
 
-  it("re-reads a listing that moved on, shows what changed, keeps the entries and saves with the new version", async () => {
+  it("re-reads a listing that moved on: takes GRIDGO's untouched ready time, asks about the box both changed, then saves with the new version", async () => {
     (api.getAddProducts as jest.Mock).mockResolvedValue(
       catalogueWith((s) => (s.id === "ap_plans" ? { addedItemIds: ["sci_plans_1"] } : {})),
     );
@@ -293,18 +303,23 @@ describe("Review and go live", () => {
       prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2500 }],
     });
     const view = await render(<AddProductsReviewScreen />);
-    expect(screen.getByTestId("review-ready-ap_plans-same_day").props.accessibilityState).toMatchObject({ selected: true });
-    expect(screen.getByTestId("review-save")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("review-save"));
     expect(await screen.findByText("Plans changed since you opened it. Check what changed, then save again.")).toBeTruthy();
-    expect(screen.getByText("Whiteprint / A0: ₱20 → ₱25")).toBeTruthy();
-    expect(useAddProducts.getState().drafts.ap_plans.cellInputs["whiteprint_bw.a0"]).toBe("22");
+    // The ready time was GRIDGO's change alone: taken, and said.
+    expect(screen.getByText("Ready in: Same day → 1 hour")).toBeTruthy();
+    expect(screen.getByTestId("review-ready-ap_plans-60").props.accessibilityState).toMatchObject({ selected: true });
+    // The box both changed waits on the shop; there is no Save until it chooses.
+    expect(screen.getByTestId("review-conflict-cell:whiteprint_bw.a0")).toBeTruthy();
+    expect(screen.queryByTestId("review-save")).toBeNull();
     expect(router.dismiss).not.toHaveBeenCalled();
 
-    (api.saveAddProducts as jest.Mock).mockResolvedValueOnce({ items: [] });
+    await fireEvent.press(screen.getByTestId("review-conflict-cell:whiteprint_bw.a0-mine"));
+    (api.saveAddProducts as jest.Mock).mockResolvedValueOnce({
+      items: [{ addProductsServiceId: "ap_plans", status: "live", holds: [] }],
+    });
     await fireEvent.press(screen.getByTestId("review-save"));
     const second = (api.saveAddProducts as jest.Mock).mock.calls[1][0];
-    expect(second.services[0]).toMatchObject({ expectedVersion: 4, readyTime: "same_day", prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2200 }] });
+    expect(second.services[0]).toMatchObject({ expectedVersion: 4, readyTime: 60, prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2200 }] });
     await view.unmount();
   });
 });
@@ -322,7 +337,9 @@ describe("the result", () => {
     const view = await render(<AddProductsResultScreen />);
     expect(screen.getByText("Live")).toBeTruthy();
     expect(screen.getByText("Pending review")).toBeTruthy();
-    expect(screen.getByText("On hold")).toBeTruthy();
+    // Light warning ink is 2.65:1 on white: "On hold" reads in primary ink, the tone stays on border and icon (review B8).
+    expect(screen.getByText("On hold").props.className).toMatch(/text-text-primary/);
+    expect(screen.getByText("Live").props.className).toMatch(/text-success/);
     expect(screen.getByText("Add your payout QR. It goes on sale then.")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("result-home"));
     expect(router.dismissTo).toHaveBeenCalledWith("/(tabs)/home");
@@ -427,22 +444,17 @@ describe("navigation", () => {
   it("asks once before leaving the flow with entries, and not at all without", async () => {
     (askConfirm as jest.Mock).mockResolvedValue(true);
     const view = await render(<AddProductsCategoryScreen />);
-    const listener = (navigation.addListener as jest.Mock).mock.calls.find(([name]) => name === "beforeRemove")![1];
-    const quiet = { preventDefault: jest.fn(), data: { action: { type: "POP" } } };
-    listener(quiet);
-    expect(quiet.preventDefault).not.toHaveBeenCalled();
+    expect(mockPreventRemove.at(-1)?.prevent).toBe(false);
 
     await waitFor(() => expect(useAddProducts.getState().catalogue).not.toBeNull());
-    useAddProducts.getState().toggle("marketing_collateral", "ap_flyers");
-    const leaving = { preventDefault: jest.fn(), data: { action: { type: "POP" } } };
-    await act(async () => listener(leaving));
-    expect(leaving.preventDefault).toHaveBeenCalled();
+    await act(async () => useAddProducts.getState().toggle("marketing_collateral", "ap_flyers"));
+    const guard = mockPreventRemove.at(-1)!;
+    expect(guard.prevent).toBe(true);
+    await act(async () => guard.callback!({ data: { action: { type: "POP" } } }));
     expect(askConfirm).toHaveBeenCalledTimes(1);
+    // The guard stands down before the same removal goes through.
     await waitFor(() => expect(navigation.dispatch).toHaveBeenCalledWith({ type: "POP" }));
-    // The dispatched pop passes through without a second question.
-    const again = { preventDefault: jest.fn(), data: { action: { type: "POP" } } };
-    listener(again);
-    expect(again.preventDefault).not.toHaveBeenCalled();
+    expect(mockPreventRemove.at(-1)?.prevent).toBe(false);
     await view.unmount();
   });
 });

@@ -1,11 +1,11 @@
-import { Check, Link2, Upload, type LucideIcon } from "lucide-react-native";
+import { Check, Link, Upload, type LucideIcon } from "lucide-react-native";
 import { Text, View } from "react-native";
 
 import { Pressable } from "@/components/Pressable";
-import { useThemeColors } from "@/hooks/useTheme";
+import { useThemeColors, useThemeName } from "@/hooks/useTheme";
 import type { FormatChip } from "@/lib/addProductsSave";
 
-const ICONS = { upload: Upload, link: Link2 } satisfies Record<string, LucideIcon>;
+const ICONS = { upload: Upload, link: Link } satisfies Record<string, LucideIcon>;
 
 /**
  * One card of "Files you accept" (reference image 5): a symbol, a title and
@@ -18,6 +18,7 @@ export function FormatChipCard({
   hint,
   chips,
   ticked,
+  refusedCode = null,
   onToggle,
   testID,
 }: {
@@ -26,6 +27,8 @@ export function FormatChipCard({
   hint: string;
   chips: readonly FormatChip[];
   ticked: string[];
+  /** The chip GRIDGO refused, marked until the shop changes it. */
+  refusedCode?: string | null;
   onToggle: (code: string) => void;
   testID: string;
 }) {
@@ -55,12 +58,16 @@ export function FormatChipCard({
               testID={`files-chip-${chip.code}`}
               className={
                 on
-                  ? "gg-touch flex-row items-center justify-center gap-1.5 rounded-pill bg-action-yellow px-3"
-                  : "gg-touch items-center justify-center rounded-pill border border-outline bg-surface px-3"
+                  ? refusedCode === chip.code
+                    ? "gg-touch flex-row items-center justify-center gap-1 rounded-pill border-2 border-error bg-action-yellow px-3"
+                    : "gg-touch flex-row items-center justify-center gap-1 rounded-pill bg-action-yellow px-3"
+                  : refusedCode === chip.code
+                    ? "gg-touch items-center justify-center rounded-pill border-2 border-error px-3"
+                    : "gg-touch items-center justify-center rounded-pill border border-outline px-3"
               }
               style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
             >
-              {on ? <Check size={15} color={colors.actionYellowOn} strokeWidth={3} aria-hidden /> : null}
+              {on ? <Check size={13} color={colors.actionYellowOn} strokeWidth={3} aria-hidden /> : null}
               <Text className={on ? "text-body font-bold text-action-yellow-on" : "text-body text-text-primary"}>
                 {chip.label}
               </Text>
@@ -68,6 +75,61 @@ export function FormatChipCard({
           );
         })}
       </View>
+    </View>
+  );
+}
+
+/**
+ * "Same for all my services" / "Just this service", as drawn: both labels
+ * bold on one line at 390pt (a narrower screen or larger text wraps, never
+ * cuts), the chosen one on a raised panel (near-white with dark ink in Dark,
+ * white in Light, where a black slab is not used). Each half stays at least
+ * 44 tall.
+ */
+export function FilesScopeChoice<T extends string>({
+  options,
+  value,
+  onChange,
+  accessibilityLabel,
+}: {
+  options: readonly { value: T; label: string }[];
+  value: T;
+  onChange: (value: T) => void;
+  accessibilityLabel: string;
+}) {
+  const colors = useThemeColors();
+  const dark = useThemeName() === "dark";
+  return (
+    <View
+      className="flex-row gap-1 rounded-card border border-outline bg-surface-variant p-1"
+      accessibilityRole="radiogroup"
+      accessibilityLabel={accessibilityLabel}
+    >
+      {options.map((option) => {
+        const on = option.value === value;
+        return (
+          <Pressable
+            key={option.value}
+            onPress={() => onChange(option.value)}
+            accessibilityRole="radio"
+            accessibilityState={{ selected: on }}
+            accessibilityLabel={option.label}
+            className="gg-touch min-w-0 flex-1 items-center justify-center rounded-field px-1 py-1"
+            style={
+              on
+                ? { backgroundColor: dark ? colors.accent : colors.surface }
+                : undefined
+            }
+          >
+            <Text
+              className="text-center text-body font-bold"
+              style={{ color: on && dark ? colors.accentOn : colors.textPrimary }}
+            >
+              {option.label}
+            </Text>
+          </Pressable>
+        );
+      })}
     </View>
   );
 }

@@ -119,6 +119,12 @@ export default function AddProductsPricesScreen() {
     null,
   );
   const refusedExtra = refusal?.optionKey?.split(".")[2] ?? null;
+  // The control GRIDGO named, marked until the shop edits it (review B4).
+  const refusedField = refusal?.field ?? "";
+  const refusedRowKey = refusedField.startsWith("rowNames")
+    ? (refusedField.split(".")[1] ?? refusal?.optionKey?.split(".")[0] ?? null)
+    : null;
+  const mark = (on: boolean) => (on ? "rounded-card border-2 border-error p-1" : undefined);
 
   useEffect(() => {
     if (service && refusedExtra) setActiveExtraKey(service, refusedExtra);
@@ -253,13 +259,15 @@ export default function AddProductsPricesScreen() {
         {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
 
         {showUnitBar ? (
-          <PriceUnitBar
-            units={units}
-            draft={draft}
-            onSelectPreset={(choice) => selectPresetUnit(activeService, choice.code)}
-            onEditPack={openPackSheet}
-            onOpenCustom={openCustomUnitSheet}
-          />
+          <View className={mark(refusedField.startsWith("unit"))} testID="price-unit-mark">
+            <PriceUnitBar
+              units={units}
+              draft={draft}
+              onSelectPreset={(choice) => selectPresetUnit(activeService, choice.code)}
+              onEditPack={openPackSheet}
+              onOpenCustom={openCustomUnitSheet}
+            />
+          </View>
         ) : null}
 
         <PriceGrid
@@ -271,24 +279,29 @@ export default function AddProductsPricesScreen() {
           onChangeCell={(key, raw) => setCellPrice(activeService, key, raw)}
           onSelectExtra={(extraKey) => setActiveExtraKey(activeService, extraKey)}
           onRenameRow={openRenameRowSheet}
-          refusedKey={refusal?.optionKey ?? null}
+          refusedKey={refusedRowKey ? null : (refusal?.optionKey ?? null)}
+          refusedRowKey={refusedRowKey}
         />
 
         {activeService.minimumOrder ? (
-          <MinimumOrderCard
-            minimumOrder={activeService.minimumOrder}
-            draft={draft}
-            onStep={(delta) => stepMinimumOrder(activeService, delta)}
-          />
+          <View className={mark(refusedField.startsWith("minimumOrder"))} testID="price-minimum-mark">
+            <MinimumOrderCard
+              minimumOrder={activeService.minimumOrder}
+              draft={draft}
+              onStep={(delta) => stepMinimumOrder(activeService, delta)}
+            />
+          </View>
         ) : null}
 
         {showReadyChips && activeService.readyChips ? (
-          <ReadyInChips
-            readyChips={activeService.readyChips}
-            readyTimes={catalogue?.readyTimes ?? []}
-            selected={draft.readyTime}
-            onSelect={(code) => setReadyTime(activeService, code)}
-          />
+          <View className={mark(refusal?.step === "ready_time" || refusedField === "readyTime")} testID="price-ready-mark">
+            <ReadyInChips
+              readyChips={activeService.readyChips}
+              readyTimes={catalogue?.readyTimes ?? []}
+              selected={draft.readyTime}
+              onSelect={(code) => setReadyTime(activeService, code)}
+            />
+          </View>
         ) : null}
       </FormScrollView>
 

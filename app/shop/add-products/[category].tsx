@@ -121,7 +121,13 @@ export default function AddProductsServicesScreen() {
                         : null
                     : null;
                 return (
-                  <View key={service.id} className="gap-2">
+                  <View
+                    key={service.id}
+                    className={
+                      refusal?.serviceId === service.id ? "gap-2 rounded-card border-2 border-error p-1" : "gap-2"
+                    }
+                    testID={`add-products-row-${service.id}`}
+                  >
                     <ServiceRow
                       service={service}
                       ticked={ticked}

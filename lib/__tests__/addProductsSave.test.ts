@@ -11,7 +11,6 @@ import {
   readSaveResult,
   refusalDismissCount,
   refusedOptionKey,
-  staleChanges,
   summaryRow,
   toggleFormat,
   type SaveBody,
@@ -21,9 +20,9 @@ import { ApiError, SERVICE_LINE_MISSING_MESSAGE, addProductsRefusal } from "@/li
 const catalogue = normalizeAddProducts(SAMPLE_ADD_PRODUCTS_PAYLOAD);
 const svc = (id: string): AddProductsService => catalogue.services.find((s) => s.id === id)!;
 const LINES = [
-  { id: "svc_document_publication", categoryCode: "document_publication", state: "live", version: 3 },
-  { id: "svc_specialized_prototyping", categoryCode: "specialized_prototyping", state: "live", version: 1 },
-  { id: "svc_marketing_collateral", categoryCode: "marketing_collateral", state: "live", version: 7 },
+  { id: "svc_document_publication", categoryCode: "document_publication", state: "live", version: 3, acceptedFormats: [] },
+  { id: "svc_specialized_prototyping", categoryCode: "specialized_prototyping", state: "live", version: 1, acceptedFormats: [] },
+  { id: "svc_marketing_collateral", categoryCode: "marketing_collateral", state: "live", version: 7, acceptedFormats: [] },
 ];
 
 function draftWith(service: AddProductsService, cells: Record<string, string>, extra: Partial<ServicePriceDraft> = {}) {
@@ -187,14 +186,14 @@ describe("the save body", () => {
     });
   });
 
-  it("saves under the live line of two (CEO Q4) and stops where that cannot be decided", () => {
+  it("saves under the live line of two (CEO Q4), stops at more than one live, and lets GRIDGO answer none live", () => {
     const flyers = {
       ...svc("ap_flyers"),
       serviceLine: { status: "choose" as const, supplierServiceIds: ["svc_a", "svc_b"] },
     };
     const lines = [
-      { id: "svc_a", categoryCode: "marketing_collateral", state: "draft", version: 1 },
-      { id: "svc_b", categoryCode: "marketing_collateral", state: "live", version: 2 },
+      { id: "svc_a", categoryCode: "marketing_collateral", state: "draft", version: 1, acceptedFormats: [] },
+      { id: "svc_b", categoryCode: "marketing_collateral", state: "live", version: 2, acceptedFormats: [] },
     ];
     expect(lineChoiceFor(flyers, lines)).toEqual({ ok: true, supplierServiceId: "svc_b" });
     const drafts = { ap_flyers: draftWith(flyers, { "a5.one_side": "450" }) };
@@ -208,6 +207,14 @@ describe("the save body", () => {
     if (refused.ok) return;
     expect(refused.refusal.step).toBe("services");
     expect(refused.refusal.message).toMatch(/Contact Operations/);
+
+    expect(refused.refusal.message).toBe(
+      "You have more than one service line for this kind of work. Contact Operations to choose one.",
+    );
+    // None live: no line is named, so GRIDGO answers with its own reason.
+    const noneLive = lines.map((l) => ({ ...l, state: "suspended" }));
+    const sentAnyway = buildSaveBody({ sequence: [flyers], drafts, files: DEFAULT_FILES_CHOICE, lines: noneLive });
+    expect(sentAnyway.ok && sentAnyway.body.services[0].supplierServiceId).toBeUndefined();
 
     const missing = { ...flyers, serviceLine: { status: "missing" as const, supplierServiceIds: [] } };
     const none = buildSaveBody({ sequence: [missing], drafts, files: DEFAULT_FILES_CHOICE, lines });
@@ -241,18 +248,21 @@ describe("a refused save", () => {
       serviceIndex: 1,
       step: "prices",
       field: "prices[0].priceMinor",
+      optionKey: null,
+      refreshLines: false,
       message: "Use whole pesos.",
     });
   });
 
-  it("keeps the app's words for a missing line and never shows a code", () => {
+  it("shows GRIDGO's own reason for a line it refused, asks for the lines again, and never shows a code", () => {
     const missing = new ApiError(400, {
       error: "template_service_required",
       message: "Choose your service line for this category.",
       serviceIndex: 0,
       step: "services",
     });
-    expect(addProductsRefusal(missing)?.message).toBe(SERVICE_LINE_MISSING_MESSAGE);
+    expect(addProductsRefusal(missing)?.message).toBe("Choose your service line for this category.");
+    expect(addProductsRefusal(missing)?.refreshLines).toBe(true);
     const coded = new ApiError(400, { error: "expected_version_required", message: "Send expectedVersion so GRIDGO can reject a stale edit." });
     expect(addProductsRefusal(coded)?.kind).toBe("stale");
     expect(addProductsRefusal(coded)?.message).not.toMatch(/expectedVersion/);
@@ -300,19 +310,6 @@ describe("the result and a listing that moved on", () => {
       { serviceId: "ap_plans", name: "Plans", status: "in_review", reasons: ["Your prices go live after GRIDGO's price check."] },
       { serviceId: "ap_flyers", name: "Flyers", status: "held", reasons: ["Add your payout QR. It goes on sale then."] },
     ]);
-  });
-
-  it("says box by box what GRIDGO now holds", () => {
-    const plans = svc("ap_plans");
-    const lines = staleChanges(
-      plans,
-      [{ optionKey: "blue_paper.a1_24x36", priceMinor: 6000 }, { optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
-      [{ optionKey: "blue_paper.a1_24x36", priceMinor: 7000 }, { optionKey: "blue_ink.a2_20x30", priceMinor: 3000 }],
-    );
-    expect(lines).toHaveLength(3);
-    expect(lines[0]).toMatch(/: ₱60 → ₱70$/);
-    expect(lines.some((line) => line.endsWith("now empty"))).toBe(true);
-    expect(lines.some((line) => line.endsWith("now ₱30"))).toBe(true);
   });
 
   it("keeps a saved Plans ready time (minutes or Same day) and what was saved", () => {

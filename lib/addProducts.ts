@@ -152,6 +152,8 @@ export type AddProductsService = {
   goLive: AddProductsGoLive;
   /** The shop's own listings already made from this service. */
   addedItemIds: string[];
+  /** Each of those listings as GRIDGO stands it now: live, in review or held, with GRIDGO's reasons. */
+  added: AddedListing[];
   /** The shop's service lines for this service's category; null from a GRIDGO that does not say. */
   serviceLine: AddProductsServiceLine | null;
   /** Raw wire object retained for forward compatibility with later steps. */
@@ -188,7 +190,7 @@ export const ADD_PRODUCTS_COPY = {
      * CEO Q4 (6 Dec 2026): with two live lines in one kind of work the shop is
      * told to contact Operations. Wording not drawn; listed in the PR.
      */
-    lineChooseHint: "You have two live service lines for this kind of work. Contact Operations to choose one.",
+    lineChooseHint: "You have more than one service line for this kind of work. Contact Operations to choose one.",
     next: "Next: Prices",
     nextLocal: "Sunod",
   },
@@ -227,9 +229,10 @@ export const ADD_PRODUCTS_COPY = {
     title: "How fast is it ready?",
     lede: "Counted from when you accept an Express order, during your opening hours.",
     expressCard: "GOES LIVE ON THE EXPRESS MAP",
-    /** Plan default B12: non-Express services in the same visit. Not drawn; listed in the PR. */
-    regularCard: "GOES LIVE ON GRIDGO",
-    liveOnSave: "Students can order as soon as you save. Change prices or times anytime from Home.",
+    /** Drawn, and said only where GRIDGO's own state supports it (issue question 4, built as B). */
+    liveOnSave: "Students can order as soon as you save.",
+    /** Drawn; kept as drawn (issue question 5). */
+    editLater: "Change prices or times anytime from Home.",
     sameDay: "Same day",
     save: "Save and go live",
     saveLocal: "I-save",
@@ -243,10 +246,22 @@ export const ADD_PRODUCTS_COPY = {
     home: "Go to Home",
     homeLocal: "Adto sa Home",
   },
+  /** A listing that changed on GRIDGO while the shop worked (not drawn; issue question 7 and the PR). */
+  stale: {
+    gone: "It is no longer on GRIDGO. Saving adds it again.",
+    replaced: "It was replaced on GRIDGO. Saving updates the new one.",
+    acknowledge: "Got it",
+    keepMine: "Keep yours",
+    takeTheirs: "Use GRIDGO's",
+    conflictsLead: "You and GRIDGO both changed these. Choose one for each:",
+    readyTime: "Ready in",
+    unit: "Unit",
+    minimum: "Minimum order",
+  },
   /** Leaving the flow before saving (not drawn; listed in the PR). */
   leave: {
     question: "Leave Add products?",
-    consequence: "The prices you typed here are not saved yet.",
+    consequence: "What you entered here is not saved yet.",
     confirm: "Leave",
     cancel: "Keep editing",
   },
@@ -475,6 +490,7 @@ function normalizeService(value: unknown): AddProductsService | null {
     addedItemIds: Array.isArray(row.addedItemIds)
       ? row.addedItemIds.filter((itemId): itemId is string => typeof itemId === "string" && itemId !== "")
       : [],
+    added: normalizeAdded(row.added),
     serviceLine: normalizeServiceLine(row.serviceLine),
     raw: row,
   };
@@ -513,12 +529,59 @@ export function canTick(service: AddProductsService): boolean {
   return service.status === "open" && (service.addedItemIds.length === 0 || editableWhenAdded(service));
 }
 
+/** A listing's standing as GRIDGO reports it (`added[]` on `GET /me/add-products`, `items[]` on the save). */
+export type ListingStanding = "live" | "in_review" | "held";
+
+export type AddedListing = {
+  id: string;
+  version: number | null;
+  /** Null from a GRIDGO that does not say. */
+  status: ListingStanding | null;
+  /** GRIDGO's own sentences: each hold, or why it waits for review. */
+  reasons: string[];
+};
+
+/** The reasons GRIDGO gives for a standing: each hold's message, or the review's. */
+export function standingReasons(row: Record<string, unknown>, status: ListingStanding | null): string[] {
+  const out: string[] = [];
+  if (status === "held" && Array.isArray(row.holds)) {
+    for (const hold of row.holds) {
+      const message = text(record(hold)?.message);
+      if (message) out.push(message);
+    }
+  }
+  if (status === "in_review") {
+    const message = text(record(row.review)?.message);
+    if (message) out.push(message);
+  }
+  return out;
+}
+
+export function listingStanding(value: unknown): ListingStanding | null {
+  return value === "live" || value === "in_review" || value === "held" ? value : null;
+}
+
+function normalizeAdded(value: unknown): AddedListing[] {
+  if (!Array.isArray(value)) return [];
+  const out: AddedListing[] = [];
+  for (const entry of value) {
+    const row = record(entry);
+    const id = text(row?.id);
+    if (!row || !id) continue;
+    const status = listingStanding(row.status);
+    out.push({ id, version: positiveInt(row.version), status, reasons: standingReasons(row, status) });
+  }
+  return out;
+}
+
 /** One of the shop's service lines as `GET /me/supplier-services` sends it. */
 export type ShopServiceLine = {
   id: string;
   categoryCode: string | null;
   state: string;
   version: number;
+  /** The files and links this line takes, as GRIDGO's codes. */
+  acceptedFormats: string[];
 };
 
 export function normalizeShopLines(body: unknown): ShopServiceLine[] {
@@ -534,6 +597,9 @@ export function normalizeShopLines(body: unknown): ShopServiceLine[] {
       categoryCode: text(row.categoryCode),
       state: text(row.state) ?? "",
       version: positiveInt(row.version) ?? 1,
+      acceptedFormats: Array.isArray(row.acceptedFormats)
+        ? row.acceptedFormats.filter((code): code is string => typeof code === "string" && code !== "")
+        : [],
     });
   }
   return out;
@@ -557,7 +623,10 @@ export function lineChoiceFor(service: AddProductsService, lines: ShopServiceLin
   if (line.status === "missing") return { ok: false, reason: "missing" };
   if (!lines) return { ok: false, reason: "unknown" };
   const live = line.supplierServiceIds.filter((id) => lines.some((row) => row.id === id && row.state === "live"));
-  return live.length === 1 ? { ok: true, supplierServiceId: live[0] } : { ok: false, reason: "contact_operations" };
+  if (live.length === 1) return { ok: true, supplierServiceId: live[0] };
+  // More than one live line: the shop cannot pick here (CEO Q4). None live:
+  // GRIDGO answers with its own reason, so the save goes out without a line.
+  return live.length > 1 ? { ok: false, reason: "contact_operations" } : { ok: true, supplierServiceId: null };
 }
 
 /**
