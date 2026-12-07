@@ -12,6 +12,7 @@ import { useAddProductsStep } from "@/hooks/useAddProductsStep";
 import { ADD_PRODUCTS_COPY, resolvePriceSequence } from "@/lib/addProducts";
 import { serviceShortName } from "@/lib/addProductsPricing";
 import { FILE_CHIPS, LINK_CHIPS, filesClientsSee, type FilesMode } from "@/lib/addProductsSave";
+import { offlineMessage } from "@/lib/apiErrors";
 import { useAddProducts, useAllPicked, useShownFiles, useVisitField } from "@/store/addProducts";
 
 const COPY = ADD_PRODUCTS_COPY.files;
@@ -32,12 +33,17 @@ const MODES = [
 export default function AddProductsFilesScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ category?: string; services?: string }>();
-  const { ready, catalogue, loadStatus, loadError, retry } = useAddProductsStep();
+  const { ready, liveGen, catalogue, loadStatus, loadError, retry } = useAddProductsStep();
   const allPicked = useAllPicked();
   const editSaved = useVisitField((s) => s.editSaved, false);
   const refusal = useVisitField((s) => (s.refusal?.step === "files" ? s.refusal : null), null);
   const setFilesMode = useAddProducts((s) => s.setFilesMode);
   const toggleFileFormat = useAddProducts((s) => s.toggleFileFormat);
+  // The shop's current files come from its service lines: nothing here can change until they are read,
+  // so the first change and the save are measured against the same baseline (review of #364, 2).
+  const linesKnown = useVisitField((s) => s.lines !== null, false);
+  const linesFailed = useVisitField((s) => s.linesFailed, false);
+  const checking = useVisitField((s) => s.checking, false);
 
   // "Just this service" covers every service saved in this visit: with more than one, they are named (review B7).
   const sequence = ready
@@ -84,12 +90,20 @@ export default function AddProductsFilesScreen() {
           {ready ? (
             <>
               {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
+              {!linesKnown && linesFailed ? (
+                <ErrorNotice
+                  message={offlineMessage("load your services")}
+                  onRetry={checking ? undefined : () => void useAddProducts.getState().recheckLines(liveGen)}
+                  retryLabel={ADD_PRODUCTS_COPY.review.checkLinesAgain}
+                />
+              ) : null}
               <View className="gap-2">
                 <FilesScopeChoice<FilesMode>
                   options={MODES}
                   value={files.mode}
                   onChange={(mode) => setFilesMode(mode, files)}
                   accessibilityLabel={COPY.title}
+                  disabled={!linesKnown}
                 />
                 {scopeNames ? (
                   <Text className="text-body text-text-secondary" testID="files-scope-names">
@@ -105,6 +119,7 @@ export default function AddProductsFilesScreen() {
                 ticked={files.formatCodes}
                 refusedCode={refusal?.formatCode ?? null}
                 onToggle={(code) => toggleFileFormat(code, files)}
+                disabled={!linesKnown}
                 testID="files-upload-card"
               />
               <FormatChipCard
@@ -115,6 +130,7 @@ export default function AddProductsFilesScreen() {
                 ticked={files.formatCodes}
                 refusedCode={refusal?.formatCode ?? null}
                 onToggle={(code) => toggleFileFormat(code, files)}
+                disabled={!linesKnown}
                 testID="files-links-card"
               />
               <Text className="text-body text-text-muted">{COPY.helper}</Text>

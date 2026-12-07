@@ -147,12 +147,20 @@ type AddProductsState = {
   autoApprove: boolean;
   /** The shop's service lines (`GET /me/supplier-services`), read once per visit beside the catalogue. */
   lines: ShopServiceLine[] | null;
+  /** The lines read failed and none are held: Files waits, with Check again (review of #364, 2). */
+  linesFailed: boolean;
   /**
    * The Files step's choice, kept for the whole visit. Null until the shop
    * changes something there: the step then shows, and the save keeps, the
    * shop's current files (`currentFilesChoice`, CEO answer of 7 December 2026, Q1).
    */
   files: FilesChoice | null;
+  /**
+   * What Files showed when the shop first changed it: the save compares the
+   * final choice with this same baseline, never one recomputed later from a
+   * newer read (review of #364, 2). Null while `files` is.
+   */
+  filesBaseline: FilesChoice | null;
   /**
    * Opened from Home's "Change prices or times" (CEO answer of 7 December
    * 2026, Q5): services the shop already saved tick again and open with their
@@ -257,7 +265,9 @@ function clearDraftFields(requestSeq: number) {
     prefills: {},
     autoApprove: false,
     lines: null,
+    linesFailed: false,
     files: null,
+    filesBaseline: null,
     editSaved: false,
     saving: false,
     refusal: null,
@@ -414,7 +424,9 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
   prefills: {},
   autoApprove: false,
   lines: null,
+  linesFailed: false,
   files: null,
+  filesBaseline: null,
   editSaved: false,
   saving: false,
   refusal: null,
@@ -484,7 +496,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
       // The shop's lines are read beside the catalogue, never after it: the
       // pair choice and the save both need them, and the catalogue never waits.
       void startLinesRead().then((lines) => {
-        if (isCurrent() && lines) set({ lines });
+        if (isCurrent()) set(lines ? { lines, linesFailed: false } : { linesFailed: !get().lines });
       });
       const result = await loadAddProducts();
       if (!isCurrent()) return "stale";
@@ -722,7 +734,12 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
       if (base.mode === mode) return state;
       // A refusal of the whole step is answered by any change to it; a named chip only by that chip.
       const answered = state.refusal?.step === "files" && !state.refusal.formatCode;
-      return { files: { mode, formatCodes: [...base.formatCodes] }, ...NEW_ATTEMPT, ...(answered ? { refusal: null } : {}) };
+      return {
+        files: { mode, formatCodes: [...base.formatCodes] },
+        filesBaseline: state.files ? state.filesBaseline : (from ?? null),
+        ...NEW_ATTEMPT,
+        ...(answered ? { refusal: null } : {}),
+      };
     }),
   toggleFileFormat: (code, from) =>
     set((state) => {
@@ -732,6 +749,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
       const answered = refusal?.step === "files" && (!refusal.formatCode || refusal.formatCode === code);
       return {
         files: { mode: base.mode, formatCodes: toggleFormat(base.formatCodes, code) },
+        filesBaseline: state.files ? state.filesBaseline : (from ?? null),
         ...NEW_ATTEMPT,
         ...(answered ? { refusal: null } : {}),
       };
@@ -786,7 +804,8 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
 
     const drafts = get().drafts;
     // Files are judged against where the step started for the whole route, as Files showed them.
-    const files = resolveFilesChoice(get().files, currentFilesChoice({ sequence: route, drafts, lines }));
+    const now = get();
+    const files = resolveFilesChoice(now.files, now.filesBaseline ?? currentFilesChoice({ sequence: route, drafts, lines }));
     const built = buildSaveBody({ sequence, drafts, files, lines });
     if (!built.ok) {
       const { recheckLines, ...local } = built.refusal;
@@ -965,7 +984,10 @@ async function refreshServiceLines(isCurrent: () => boolean): Promise<"ok" | "st
   useAddProducts.setState((now) => {
     const catalogue = now.catalogue;
     const next: Partial<AddProductsState> = {};
-    if (lines.status === "ok") next.lines = lines.value;
+    if (lines.status === "ok") {
+      next.lines = lines.value;
+      next.linesFailed = false;
+    } else if (!now.lines) next.linesFailed = true;
     if (catalogue && fresh.status === "ok") {
       next.catalogue = {
         ...catalogue,
@@ -1104,7 +1126,12 @@ function noticeFor(service: AddProductsService, latest: ServicePriceDraft | null
   const state = useAddProducts.getState();
   const draft = state.drafts[service.id] ?? defaultServiceDraft(service);
   const rebase = rebaseDraft(service, draft, latest, state.catalogue?.readyTimes ?? []);
-  useAddProducts.setState((now) => ({ drafts: { ...now.drafts, [service.id]: rebase.draft } }));
+  // GRIDGO's latest table may hold saved prices the visit's table cannot show: the same rule as the
+  // first load holds the service out of the save (review of #364, 3).
+  const { unshownPrices: _before, ...rebased } = rebase.draft;
+  const unshown = latest?.unshownPrices ?? [];
+  const next = unshown.length ? { ...rebased, unshownPrices: unshown } : rebased;
+  useAddProducts.setState((now) => ({ drafts: { ...now.drafts, [service.id]: next } }));
   return {
     serviceId: service.id,
     taken: rebase.taken,
@@ -1182,6 +1209,15 @@ async function refreshServiceTable(
     const after = boxLabel(now, key);
     if (before !== after) renamed.push(`${before} → ${after}`);
   }
+  // A price GRIDGO holds for this listing in a box the new table no longer has is never saved over:
+  // the same rule as the first load holds the service out of the save (review of #364, 3).
+  const unshown = [...(draft.unshownPrices ?? [])];
+  for (const saved of draft.savedPrices) {
+    if (keys.has(saved.optionKey)) continue;
+    const pesos = saved.priceMinor % 100 === 0 ? String(saved.priceMinor / 100) : (saved.priceMinor / 100).toFixed(2);
+    const label = `${boxLabel(service, saved.optionKey)} (₱${pesos})`;
+    if (!unshown.includes(label)) unshown.push(label);
+  }
   const COPY = ADD_PRODUCTS_COPY.optionsChanged;
   useAddProducts.setState((current) => ({
     catalogue: current.catalogue
@@ -1189,7 +1225,12 @@ async function refreshServiceTable(
       : current.catalogue,
     drafts: {
       ...current.drafts,
-      [service.id]: { ...draft, cellInputs, prices: derivePricedOptions(now, cellInputs) },
+      [service.id]: {
+        ...draft,
+        cellInputs,
+        prices: derivePricedOptions(now, cellInputs),
+        ...(unshown.length ? { unshownPrices: unshown } : {}),
+      },
     },
   }));
   return {
@@ -1278,7 +1319,8 @@ export function useShownFiles(sequence: AddProductsService[]): FilesChoice {
   const files = useVisitField((s) => s.files, null);
   const drafts = useVisitField((s) => s.drafts, NO_DRAFTS);
   const lines = useVisitField((s) => s.lines, null);
-  return resolveFilesChoice(files, currentFilesChoice({ sequence, drafts, lines }));
+  const baseline = useVisitField((s) => s.filesBaseline, null);
+  return resolveFilesChoice(files, baseline ?? currentFilesChoice({ sequence, drafts, lines }));
 }
 
 /** Active price draft for one service, falling back to its clean server-derived defaults. */

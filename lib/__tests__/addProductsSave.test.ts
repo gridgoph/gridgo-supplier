@@ -525,6 +525,19 @@ describe("Q4: Review says the drawn promise only when every listing will go live
     expect(visitGoesLiveAtSave({ ...changed, files: { mode: "same_for_all", formatCodes: ["pdf", "png"] } })).toBe(false);
   });
 
+  it("is false when the standing is for another version than the table read, or no version (review of #364, 4)", () => {
+    const moved = input(catalogueWith(() => undefined), ["ap_document_printing"]);
+    moved.catalogue.services.find((s) => s.id === "ap_document_printing")!.added = [
+      { id: "itm_ap_document_printing", version: 5, status: "live", reasons: [] },
+    ];
+    expect(visitGoesLiveAtSave(moved)).toBe(false);
+    const unversioned = input(catalogueWith(() => undefined), ["ap_document_printing"]);
+    unversioned.catalogue.services.find((s) => s.id === "ap_document_printing")!.added = [
+      { id: "itm_ap_document_printing", version: null, status: "live", reasons: [] },
+    ];
+    expect(visitGoesLiveAtSave(unversioned)).toBe(false);
+  });
+
   it("is false for a new listing: nothing of GRIDGO's says what it will take", () => {
     const fresh = input(catalogueWith(() => undefined), ["ap_document_printing"]);
     const docs = fresh.drafts.ap_document_printing;

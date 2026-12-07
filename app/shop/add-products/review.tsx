@@ -123,15 +123,16 @@ export default function AddProductsReviewScreen() {
   );
   const liveAtSave = goLiveLine === COPY.liveOnSave;
   // Only listings in this route speak or hold the save; an unticked one's notice waits for it (review C2).
-  const notices = staleNotices.filter((notice) => sequence.some((s) => s.id === notice.serviceId));
-  const unpriced = servicesWithoutPrices(sequence, drafts as Record<string, ReturnType<typeof defaultServiceDraft>>);
   // Saved prices the table can no longer show: that service waits for GRIDGO support, the rest still save (review of #364, 3).
+  // Save is decided from the services that will be sent, so one held out never hides it for the others.
   const savable = savableSequence(sequence, drafts as Record<string, ReturnType<typeof defaultServiceDraft>>);
+  const notices = staleNotices.filter((notice) => savable.some((s) => s.id === notice.serviceId));
+  const unpriced = servicesWithoutPrices(savable, drafts as Record<string, ReturnType<typeof defaultServiceDraft>>);
   const unshown = sequence.flatMap((service) => {
     const line = unshownPricesLine(service, draftOf(service.id));
     return line ? [{ id: service.id, line }] : [];
   });
-  const blocked = staleNoticeOpen(staleNotices, sequence) || unpriced.length > 0 || uncertain || !savable.length;
+  const blocked = staleNoticeOpen(staleNotices, savable) || unpriced.length > 0 || uncertain || !savable.length;
 
   /** Back to one service's own prices page. */
   function openPrices(serviceId: string) {

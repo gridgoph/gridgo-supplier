@@ -652,6 +652,10 @@ export function visitGoesLiveAtSave(input: {
     if (service.express && !active.some((code) => UPLOAD_CODES.has(code))) return false;
     const line = lineOf(service, input.lines, draft);
     if (line?.state !== "live") return false;
+    // The standing must be for the table this visit read: a listing that moved on between the two reads
+    // (a photo change, say) can be put into review by the save (review of #364, 4).
+    const standing = service.added.find((listing) => listing.id === draft.existingItemId);
+    if (!standing || typeof standing.version !== "number" || standing.version !== draft.existingItemVersion) return false;
     if (service.added.some((listing) => listing.status !== "live")) return false;
     return service.added.length ? true : shopClear;
   });

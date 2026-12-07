@@ -2,7 +2,8 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
 import HomeScreen from "@/app/(tabs)/home";
 import { router } from "expo-router";
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
-import { getAddProducts, getSettings, type User } from "@/lib/api";
+import { ADD_PRODUCTS_COPY } from "@/lib/addProducts";
+import { getAddProducts, getExpressSettings, getSettings, type User } from "@/lib/api";
 import type { Listing } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
 import { useSession } from "@/store/session";
@@ -210,11 +211,38 @@ describe("Home's Change prices or times", () => {
     expect(getAddProducts).not.toHaveBeenCalled();
   });
 
+  it("gives a shop with Operations the entry Review promised, from one settings read once its board shows a saved service", async () => {
+    // A shop still with Operations can save a held listing; Review then says "Change prices or times anytime from Home."
+    expect(ADD_PRODUCTS_COPY.review.editLater).toContain(ADD_PRODUCTS_COPY.home.entry);
+    switchOn(true);
+    board([custom, saved]);
+    useSession.setState({ user: { ...owner, verificationStatus: "pending" } });
+    await render(<HomeScreen />);
+    expect(await screen.findByTestId("home-change-prices")).toBeTruthy();
+    expect(screen.getByText(ADD_PRODUCTS_COPY.home.entry)).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("home-change-prices"));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add-products", params: { from: "home" } });
+    expect(getSettings).toHaveBeenCalledTimes(1);
+    expect(getExpressSettings).not.toHaveBeenCalled();
+    expect(getAddProducts).not.toHaveBeenCalled();
+  });
+
+  it("draws nothing for a shop with Operations while the switch is off, after that one read", async () => {
+    switchOn(false);
+    board([custom, saved]);
+    useSession.setState({ user: { ...owner, verificationStatus: "pending" } });
+    await render(<HomeScreen />);
+    await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(1));
+    await screen.findByText("Sample Print Hub");
+    expect(screen.queryByTestId("home-change-prices")).toBeNull();
+    expect(getAddProducts).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])(
-    "makes no request for the entry for a shop with Operations, and draws none (switch on: %s)",
+    "makes no request at all for a shop with Operations whose board shows no Add products listing (switch on: %s)",
     async (enabled) => {
       switchOn(enabled);
-      board([custom, saved]);
+      board([custom]);
       useSession.setState({ user: { ...owner, verificationStatus: "pending" } });
       await render(<HomeScreen />);
       await waitFor(() => expect(loadBoard).toHaveBeenCalled());

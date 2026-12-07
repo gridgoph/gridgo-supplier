@@ -563,6 +563,61 @@ describe("Files you accept, CEO answer of 7 December 2026 (Q1)", () => {
     await view.unmount();
   });
 
+  it("keeps Files still until the lines that set its baseline are read (review of #364, 2)", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    (api.listMyCatalogServices as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    useAddProducts.getState().enterFlow();
+    await useAddProducts.getState().loadForVisit(liveGeneration());
+    useAddProducts.getState().toggle("document_publication", "ap_document_printing");
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsFilesScreen />);
+    // The drawn ticks show, but nothing can change them yet: no full-screen spinner, just still controls.
+    expect(screen.getByTestId("files-chip-pdf").props.accessibilityState).toMatchObject({ checked: true, disabled: true });
+    expect(screen.getByLabelText("Just this service").props.accessibilityState).toMatchObject({ disabled: true });
+    await fireEvent.press(screen.getByTestId("files-chip-webp"));
+    await fireEvent.press(screen.getByText("Just this service"));
+    expect(useAddProducts.getState().files).toBeNull();
+    // The lines answer: the shop's own files show and can be changed.
+    await act(async () => answer({ services: [{ ...LINES.services[0], acceptedFormats: ["pdf"] }, LINES.services[1], LINES.services[2]] }));
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("PDF");
+    expect(screen.getByTestId("files-chip-pdf").props.accessibilityState).toMatchObject({ disabled: false });
+    await view.unmount();
+  });
+
+  it("keeps Files still after a failed lines read, with Check again (review of #364, 2)", async () => {
+    (api.listMyCatalogServices as jest.Mock).mockRejectedValue(new ApiError(503, { error: "unavailable" }));
+    useAddProducts.getState().enterFlow();
+    await useAddProducts.getState().loadForVisit(liveGeneration());
+    await waitFor(() => expect(useAddProducts.getState().linesFailed).toBe(true));
+    useAddProducts.getState().toggle("document_publication", "ap_document_printing");
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsFilesScreen />);
+    expect(screen.getByTestId("files-chip-pdf").props.accessibilityState).toMatchObject({ disabled: true });
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue(LINES);
+    await fireEvent.press(screen.getByLabelText("Check again"));
+    await waitFor(() => expect(screen.getByTestId("files-chip-pdf").props.accessibilityState).toMatchObject({ disabled: false }));
+    expect(screen.queryByLabelText("Check again")).toBeNull();
+    await view.unmount();
+  });
+
+  it("measures the save against the files the shop first changed, not a later read (review of #364, 2)", async () => {
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue(FILED);
+    const { docs, plans } = await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsFilesScreen />);
+    await fireEvent.press(screen.getByTestId("files-chip-webp"));
+    await fireEvent.press(screen.getByTestId("files-chip-webp"));
+    await view.unmount();
+    // The lines are read again meanwhile (another screen's Check again): Documents now takes PDF only.
+    useAddProducts.setState({ lines: [{ ...useAddProducts.getState().lines![0], acceptedFormats: ["pdf"] }, ...useAddProducts.getState().lines!.slice(1)] });
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
+    await useAddProducts.getState().saveVisit(liveGeneration(), [docs, plans]);
+    const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0];
+    // Put back where it started: nothing about files is sent, so PDF and PNG are not pushed shop-wide.
+    expect(sent.acceptedFormats).toBeUndefined();
+    expect(sent.services.map((x: { files?: unknown }) => x.files)).toEqual([undefined, undefined]);
+  });
+
   it("names every service of the visit under Just this service (Q2)", async () => {
     await openPairVisit();
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
@@ -718,6 +773,65 @@ describe("Opened from Home to change prices or times (CEO answer of 7 December 2
     await useAddProducts.getState().saveVisit(liveGeneration(), [docs, flyers]);
     const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0];
     expect(sent.services.map((s: { addProductsServiceId: string }) => s.addProductsServiceId)).toEqual(["ap_flyers"]);
+    await category.unmount();
+  });
+
+  it("holds a service out after GRIDGO refuses a box its table no longer has, never re-saving it without that box (review of #364, 3)", async () => {
+    const category = await openFromHome();
+    const services = useAddProducts.getState().catalogue!.services;
+    const docs = services.find((s) => s.id === "ap_document_printing")!;
+    const flyers = services.find((s) => s.id === "ap_flyers")!;
+    await act(async () => {
+      useAddProducts.getState().toggle("document_publication", docs.id);
+      await useAddProducts.getState().prefillExistingService(liveGeneration(), docs);
+    });
+    // GRIDGO took the Full colour row off after the visit opened: the save is refused and the table read again.
+    const changed = catalogueOf(AFTER.addProducts) as unknown as { services: { id: string; table: { rows: { key: string }[] } }[] };
+    const row = changed.services.find((x) => x.id === "ap_document_printing")!;
+    row.table = { ...row.table, rows: row.table.rows.filter((r) => r.key !== "full") };
+    (api.getAddProducts as jest.Mock).mockResolvedValue(changed);
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
+      new ApiError(400, { error: "invalid_template_options", message: "Choose options from the table.", serviceIndex: 0, field: "prices[1]" }),
+    );
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [docs])).toBe("refused");
+    expect(useAddProducts.getState().drafts[docs.id].unshownPrices).toEqual(["Full colour / A4 (₱15)"]);
+    // Alone it is not sent again.
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [docs])).toBe("blocked");
+    expect(api.saveAddProducts).toHaveBeenCalledTimes(1);
+    // Beside another service, only that one goes.
+    const fresh = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!;
+    await act(async () => {
+      useAddProducts.getState().toggle("marketing_collateral", flyers.id);
+      useAddProducts.getState().setCellPrice(flyers, `${flyers.table!.rows[0].key}.${flyers.table!.columns[0].key}`, "450");
+    });
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
+    await useAddProducts.getState().saveVisit(liveGeneration(), [fresh, flyers]);
+    const sent = (api.saveAddProducts as jest.Mock).mock.calls[1][0];
+    expect(sent.services.map((x: { addProductsServiceId: string }) => x.addProductsServiceId)).toEqual(["ap_flyers"]);
+    await category.unmount();
+  });
+
+  it("offers Save for the other services when every saved box of one is gone from its table (review of #364, 3)", async () => {
+    const category = await openFromHome((reads) => {
+      const docs = reads.addProducts.services.find((s) => s.id === "ap_document_printing")! as { table: { rows: { key: string }[] } };
+      docs.table = { ...docs.table, rows: docs.table.rows.filter((row) => row.key !== "full" && row.key !== "bw") };
+    });
+    const services = useAddProducts.getState().catalogue!.services;
+    const docs = services.find((s) => s.id === "ap_document_printing")!;
+    const flyers = services.find((s) => s.id === "ap_flyers")!;
+    await act(async () => {
+      useAddProducts.getState().toggle("document_publication", docs.id);
+      await useAddProducts.getState().prefillExistingService(liveGeneration(), docs);
+      useAddProducts.getState().toggle("marketing_collateral", flyers.id);
+      useAddProducts.getState().setCellPrice(flyers, `${flyers.table!.rows[0].key}.${flyers.table!.columns[0].key}`, "450");
+    });
+    expect(useAddProducts.getState().drafts[docs.id].prices).toEqual([]);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: `${docs.id},${flyers.id}` });
+    const view = await render(<AddProductsReviewScreen />);
+    expect(screen.queryByText("Documents: Fill at least one price box.")).toBeNull();
+    expect(screen.getByTestId("review-unshown-ap_document_printing")).toBeTruthy();
+    expect(screen.getByTestId("review-save")).toBeTruthy();
+    await view.unmount();
     await category.unmount();
   });
 

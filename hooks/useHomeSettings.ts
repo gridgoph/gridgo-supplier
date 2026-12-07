@@ -16,9 +16,11 @@ import { askPriceSwitchedOn, noPricesYet } from "@/lib/askPrice";
  * - `addProductsOn`: the Add products switch (`addProducts.enabled`), for
  *   Home's "Change prices or times" (CEO answer of 7 December 2026, Q5).
  *
- * Only `askPrice` reads: the switch is taken from the same `GET /settings`,
- * and no request is ever made for the Home entry alone, so Home's requests
- * are what they were. `addProducts` only says whether the entry may use it.
+ * `askPrice` reads both. `addProducts` reads `GET /settings` alone, and Home
+ * passes it only where the entry may show: for an approved Owner that read is
+ * the Ask price one already made, and a shop still with Operations (no Ask
+ * price read) makes one settings read only once its board page already shows
+ * an Add products listing, since Review promised it this entry.
  * The switch counts only once this focus's read has settled: an "on" from an
  * earlier visit shows nothing while the new read is out. Owner only: a failed
  * or refused read is no banner and no entry.
@@ -26,13 +28,13 @@ import { askPriceSwitchedOn, noPricesYet } from "@/lib/askPrice";
 export function useHomeSettings(askPrice: boolean, addProducts: boolean): { noPricesYet: boolean; addProductsOn: boolean } {
   const [missing, setMissing] = useState(false);
   const [switchOn, setSwitchOn] = useState(false);
+  // Whether to read at all: an approved Owner's read is the Ask price one, so the entry never adds another.
+  const read = askPrice || addProducts;
   useFocusEffect(
     useCallback(() => {
       setSwitchOn(false);
-      if (!askPrice) {
-        setMissing(false);
-        return;
-      }
+      if (!askPrice) setMissing(false);
+      if (!read) return;
       let current = true;
       const platform = api.getSettings();
       platform
@@ -40,6 +42,11 @@ export function useHomeSettings(askPrice: boolean, addProducts: boolean): { noPr
           if (current) setSwitchOn(addProductsSwitchedOn(settings));
         })
         .catch(() => undefined);
+      if (!askPrice) {
+        return () => {
+          current = false;
+        };
+      }
       Promise.all([platform, api.getExpressSettings()])
         .then(([settings, express]) => {
           if (current) setMissing(askPriceSwitchedOn(settings) && noPricesYet(express));
@@ -50,9 +57,9 @@ export function useHomeSettings(askPrice: boolean, addProducts: boolean): { noPr
       return () => {
         current = false;
       };
-    }, [askPrice]),
+    }, [read, askPrice]),
   );
-  return { noPricesYet: missing, addProductsOn: askPrice && addProducts && switchOn };
+  return { noPricesYet: missing, addProductsOn: addProducts && switchOn };
 }
 
 /**
