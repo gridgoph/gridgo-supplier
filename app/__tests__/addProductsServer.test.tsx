@@ -17,7 +17,7 @@ import * as api from "@/lib/api";
 import { ApiError } from "@/lib/apiErrors";
 import { normalizeAddProducts, normalizeShopLines } from "@/lib/addProducts";
 import { hydrateServiceDraft } from "@/lib/addProductsPricing";
-import { expressGoesLiveAtSave } from "@/lib/addProductsSave";
+import { visitGoesLiveAtSave, DEFAULT_FILES_CHOICE } from "@/lib/addProductsSave";
 import { liveGeneration, setLiveOwner } from "@/lib/live";
 import { askLeaveVisit, useAddProducts, useAddProductsResult } from "@/store/addProducts";
 import { useHomePrinter } from "@/store/homePrinter";
@@ -152,7 +152,7 @@ describe("C1: a lost save, proved from GRIDGO's own reads", () => {
     useAddProducts.getState().setFilesMode("just_this");
     useAddProducts.getState().toggleFileFormat("webp");
     // Only PDF and WebP, as the server fixture sent.
-    for (const code of useAddProducts.getState().files.formatCodes) if (!["pdf", "webp"].includes(code)) useAddProducts.getState().toggleFileFormat(code);
+    for (const code of (useAddProducts.getState().files ?? DEFAULT_FILES_CHOICE).formatCodes) if (!["pdf", "webp"].includes(code)) useAddProducts.getState().toggleFileFormat(code);
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(offline());
     expect(await useAddProducts.getState().saveVisit(liveGeneration(), [plans])).toBe("failed");
     // What the app sent is what the server fixture sent.
@@ -209,7 +209,7 @@ describe("C1: a lost save, proved from GRIDGO's own reads", () => {
     const plans = await openExistingPlans(SERVER.justThisUpdate.before);
     useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "22");
     useAddProducts.getState().setFilesMode("just_this");
-    useAddProducts.setState((s) => ({ files: { ...s.files, formatCodes: ["pdf", "webp"] } }));
+    useAddProducts.setState((s) => ({ files: { ...(s.files ?? DEFAULT_FILES_CHOICE), formatCodes: ["pdf", "webp"] } }));
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(offline());
     await useAddProducts.getState().saveVisit(liveGeneration(), [plans]);
     gridgoAnswers(SERVER.justThisUpdate.after);
@@ -225,7 +225,7 @@ describe("C1: a lost save, proved from GRIDGO's own reads", () => {
     const plans = await openExistingPlans(SERVER.justThisUpdate.before);
     useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "22");
     useAddProducts.getState().setFilesMode("just_this");
-    useAddProducts.setState((s) => ({ files: { ...s.files, formatCodes: ["pdf", "webp"] } }));
+    useAddProducts.setState((s) => ({ files: { ...(s.files ?? DEFAULT_FILES_CHOICE), formatCodes: ["pdf", "webp"] } }));
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(offline());
     await useAddProducts.getState().saveVisit(liveGeneration(), [plans]);
     // The catalogue still lists version 1 while the table says 2.
@@ -265,7 +265,7 @@ describe("C1: what the shop sees and what is sent while the outcome is unknown",
     const plans = await openExistingPlans(SERVER.justThisUpdate.before);
     useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "22");
     useAddProducts.getState().setFilesMode("just_this");
-    useAddProducts.setState((s) => ({ files: { ...s.files, formatCodes: ["pdf", "webp"] } }));
+    useAddProducts.setState((s) => ({ files: { ...(s.files ?? DEFAULT_FILES_CHOICE), formatCodes: ["pdf", "webp"] } }));
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: "ap_plans" });
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(offline());
     const view = await render(<AddProductsReviewScreen />);
@@ -275,7 +275,7 @@ describe("C1: what the shop sees and what is sent while the outcome is unknown",
     useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "30");
     useAddProducts.getState().toggleFileFormat("pdf");
     expect(useAddProducts.getState().drafts.ap_plans.cellInputs["whiteprint_bw.a0"]).toBe("22");
-    expect(useAddProducts.getState().files.formatCodes).toEqual(["pdf", "webp"]);
+    expect((useAddProducts.getState().files ?? DEFAULT_FILES_CHOICE).formatCodes).toEqual(["pdf", "webp"]);
     gridgoAnswers(SERVER.justThisUpdate.after);
     await fireEvent.press(screen.getByLabelText("Check again"));
     await waitFor(() => expect(useAddProducts.getState().completed).toBe(true));
@@ -417,7 +417,7 @@ describe("C3: the Plans pair while not exactly one line is live", () => {
     const view = await render(<AddProductsServicesScreen />);
     const pair = screen.getByTestId("add-products-pair-ap_plans");
     expect(pair.props.accessibilityState).toMatchObject({ disabled: true, checked: false });
-    expect(screen.getByText("You have more than one service line for this kind of work. Contact Operations to choose one.")).toBeTruthy();
+    expect(screen.getByText("You have more than one service line for this kind of work. Contact GRIDGO support to choose one.")).toBeTruthy();
     // Operations made one line live.
     const lines = clone(SERVER.twoNonLiveLines.lines!) as { services: Record<string, unknown>[] };
     (api.listMyCatalogServices as jest.Mock).mockResolvedValue({
@@ -449,7 +449,7 @@ describe("C4: the promise needs a file an Express order can start from", () => {
     const catalogue = normalizeAddProducts(catalogueOf(SERVER.linkOnly.addProducts));
     const plans = catalogue.services.find((s) => s.id === "ap_plans")!;
     const draft = hydrateServiceDraft(plans, clone(SERVER.linkOnly.table))!;
-    return expressGoesLiveAtSave({
+    return visitGoesLiveAtSave({
       sequence: [plans],
       catalogue,
       lines: normalizeShopLines(clone(SERVER.linkOnly.lines)),
@@ -472,17 +472,19 @@ describe("C4: the promise needs a file an Express order can start from", () => {
   it("says nothing on Review for Plans with links only", async () => {
     const plans = await openExistingPlans(SERVER.linkOnly);
     useAddProducts.getState().setFilesMode("just_this");
-    useAddProducts.setState((s) => ({ files: { ...s.files, formatCodes: ["canva_link"] } }));
+    useAddProducts.setState((s) => ({ files: { ...(s.files ?? DEFAULT_FILES_CHOICE), formatCodes: ["canva_link"] } }));
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: plans.id });
     const view = await render(<AddProductsReviewScreen />);
-    expect(screen.getByTestId("review-express-check").props.children).toBe("Change prices or times anytime from Home.");
+    expect(screen.getByTestId("review-express-check").props.children).toBe(
+      "GRIDGO checks this before clients can order. Change prices or times anytime from Home.",
+    );
     await view.unmount();
   });
 });
 
 describe("B5/C4: the promise on Review, from GRIDGO's own state", () => {
   const LIVE_PROMISE = "Students can order as soon as you save. Change prices or times anytime from Home.";
-  const HOME_ONLY = "Change prices or times anytime from Home.";
+  const CHECKED_FIRST = "GRIDGO checks this before clients can order. Change prices or times anytime from Home.";
 
   /** Review's line for the real live Plans listing, re-saved with PDF; `change` edits one real field. */
   async function reviewLine(change: (reads: { addProducts: Record<string, unknown>; lines: { services: Record<string, unknown>[] } }) => void = () => undefined) {
@@ -511,28 +513,28 @@ describe("B5/C4: the promise on Review, from GRIDGO's own state", () => {
     expect(await reviewLine()).toBe(LIVE_PROMISE);
   });
 
-  it("keeps only the Home line while the listing is in review", async () => {
-    expect(await reviewLine((reads) => (plansRow(reads).added[0].status = "in_review"))).toBe(HOME_ONLY);
+  it("says GRIDGO checks it first while the listing is in review", async () => {
+    expect(await reviewLine((reads) => (plansRow(reads).added[0].status = "in_review"))).toBe(CHECKED_FIRST);
   });
 
-  it("keeps only the Home line while the listing is held", async () => {
-    expect(await reviewLine((reads) => (plansRow(reads).added[0].status = "held"))).toBe(HOME_ONLY);
+  it("says GRIDGO checks it first while the listing is held", async () => {
+    expect(await reviewLine((reads) => (plansRow(reads).added[0].status = "held"))).toBe(CHECKED_FIRST);
   });
 
-  it("keeps only the Home line when the Plans line is suspended", async () => {
+  it("says GRIDGO checks it first when the Plans line is suspended", async () => {
     expect(
       await reviewLine((reads) => {
         for (const line of reads.lines.services) if (line.id === "service_plans") line.state = "suspended";
       }),
-    ).toBe(HOME_ONLY);
+    ).toBe(CHECKED_FIRST);
   });
 
   it.each([
     ["a home printer, who sells Document printing only", { version: 1, status: { mode: "online" }, pin: null }],
     ["a home-printer answer not read yet", null],
-  ])("keeps only the Home line for Plans with %s", async (_name, home) => {
+  ])("says GRIDGO checks it first for Plans with %s", async (_name, home) => {
     useHomePrinter.setState({ home: home as never, load: jest.fn(async () => null) });
-    expect(await reviewLine()).toBe(HOME_ONLY);
+    expect(await reviewLine()).toBe(CHECKED_FIRST);
   });
 
   it("marks a service with no price, keeps Save away, and sends the shop back to it", async () => {
@@ -541,7 +543,7 @@ describe("B5/C4: the promise on Review, from GRIDGO's own state", () => {
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: "ap_plans" });
     const view = await render(<AddProductsReviewScreen />);
     expect(screen.getByText("Plans: Fill at least one price box.")).toBeTruthy();
-    expect(screen.getByTestId("review-express-check").props.children).toBe(HOME_ONLY);
+    expect(screen.getByTestId("review-express-check").props.children).toBe(CHECKED_FIRST);
     expect(screen.queryByTestId("review-save")).toBeNull();
     await fireEvent.press(screen.getByLabelText("Add prices"));
     // Review, then Files: Plans is the last prices page.

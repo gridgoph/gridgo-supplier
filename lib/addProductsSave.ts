@@ -43,6 +43,12 @@ export type FilesChoice = {
   mode: FilesMode;
   /** Ticked format codes, in chip order. */
   formatCodes: string[];
+  /**
+   * The shop's own files as GRIDGO holds them, not touched in this visit (CEO
+   * answer of 7 December 2026, Q1): the save sends nothing about files, so
+   * nothing the shop already takes changes, here or outside this visit.
+   */
+  kept?: true;
 };
 
 export type FormatChip = {
@@ -95,6 +101,77 @@ export function filesClientsSee(codes: string[]): string {
   const links = LINK_CHIPS.filter((chip) => codes.includes(chip.code)).map((chip) => chip.short);
   const parts = [files.join(", "), links.join(", ")].filter(Boolean);
   return parts.length ? parts.join(" · ") : COPY.services.none;
+}
+
+/** The line a service saves under: its only line, or the live one GRIDGO's choice names. */
+function lineOf(service: AddProductsService, lines: ShopServiceLine[] | null): ShopServiceLine | null {
+  if (!lines) return null;
+  const choice = lineChoiceFor(service, lines);
+  const id = choice.ok && choice.supplierServiceId
+    ? choice.supplierServiceId
+    : service.serviceLine?.supplierServiceIds.length === 1
+      ? service.serviceLine.supplierServiceIds[0]
+      : null;
+  return id ? (lines.find((line) => line.id === id) ?? null) : null;
+}
+
+function inChipOrder(codes: string[]): string[] {
+  const known = CHIP_ORDER.filter((code) => codes.includes(code));
+  // A code no chip draws stays as GRIDGO holds it: untouched, nothing is sent about it.
+  return [...known, ...codes.filter((code) => !CHIP_ORDER.includes(code))];
+}
+
+/**
+ * Where "Files you accept" starts (CEO answer of 7 December 2026, Q1): the
+ * shop's current files, and the drawn ticks only for a shop with none.
+ *
+ * - every service in the visit is a saved listing with its own files, all the
+ *   same: "Just this service" with those files;
+ * - otherwise the files of the first service in route order that has some
+ *   (a saved listing's own, else its line's), else any of the shop's lines;
+ * - none anywhere: the drawn ticks, saved as before.
+ */
+export function currentFilesChoice(input: {
+  sequence: AddProductsService[];
+  drafts: Record<string, ServicePriceDraft>;
+  lines: ShopServiceLine[] | null;
+}): FilesChoice {
+  const saved = input.sequence.map((service) => input.drafts[service.id]?.savedListing ?? null);
+  const own = saved.every((listing) => listing?.filesMode === "just_this" && listing.acceptedFormats.length) ? saved : [];
+  if (own.length && own.every((listing) => sameSet(listing!.acceptedFormats, own[0]!.acceptedFormats))) {
+    return { mode: "just_this", formatCodes: inChipOrder(own[0]!.acceptedFormats), kept: true };
+  }
+  for (const [index, service] of input.sequence.entries()) {
+    const listing = saved[index];
+    const codes = listing?.acceptedFormats.length ? listing.acceptedFormats : (lineOf(service, input.lines)?.acceptedFormats ?? []);
+    if (codes.length) return { mode: "same_for_all", formatCodes: inChipOrder(codes), kept: true };
+  }
+  const any = input.lines?.find((line) => line.acceptedFormats.length);
+  if (any) return { mode: "same_for_all", formatCodes: inChipOrder(any.acceptedFormats), kept: true };
+  return { ...DEFAULT_FILES_CHOICE, formatCodes: [...DEFAULT_FILES_CHOICE.formatCodes] };
+}
+
+/**
+ * What one listing will take after the save: what is sent, or, for files kept
+ * as they are, what GRIDGO already holds (its own, else its line's). A new
+ * listing on a line with no files takes the files the shop was shown.
+ */
+function filesAfterSave(
+  service: AddProductsService,
+  draft: ServicePriceDraft | undefined,
+  files: FilesChoice,
+  lines: ShopServiceLine[] | null,
+): { codes: string[]; send: Record<string, unknown> | undefined } {
+  if (!files.kept) {
+    return {
+      codes: files.formatCodes,
+      send: files.mode === "same_for_all" ? { mode: "same_for_all" } : { mode: "just_this", formatCodes: [...files.formatCodes] },
+    };
+  }
+  if (draft?.existingItemId) return { codes: draft.savedListing?.acceptedFormats ?? files.formatCodes, send: undefined };
+  const inherited = lineOf(service, lines)?.acceptedFormats ?? [];
+  if (inherited.length) return { codes: inherited, send: undefined };
+  return { codes: files.formatCodes, send: { mode: "just_this", formatCodes: [...files.formatCodes] } };
 }
 
 /* ------------------------------------------------------------------ */
@@ -262,14 +339,12 @@ export function buildSaveBody(input: {
     const rowNames = rowNamesBody(service, draft);
     if (rowNames) entry.rowNames = rowNames;
     entry.readyTime = service.express ? chosenExpressReady(service, draft) : draft.readyTime;
-    entry.files =
-      input.files.mode === "same_for_all"
-        ? { mode: "same_for_all" }
-        : { mode: "just_this", formatCodes: [...input.files.formatCodes] };
+    const files = filesAfterSave(service, draft, input.files, input.lines).send;
+    if (files) entry.files = files;
     services.push(entry);
   }
   const body: SaveBody = { services };
-  if (input.files.mode === "same_for_all") {
+  if (input.files.mode === "same_for_all" && !input.files.kept) {
     body.acceptedFormats = {
       formatCodes: [...input.files.formatCodes],
       expectedVersions: Object.fromEntries(input.lines.map((line) => [line.id, line.version])),
@@ -498,27 +573,28 @@ export function standingResult(sequence: AddProductsService[], catalogue: AddPro
 /* ------------------------------------------------------------------ */
 
 /**
- * "Students can order as soon as you save." is drawn only where the state
- * this visit already holds proves it for every Express service in the save,
- * each on its own (review C4):
+ * "Students can order as soon as you save." is said only where the state this
+ * visit already holds proves it for **every** service in the save, each on its
+ * own (review C4; CEO answer of 7 December 2026, Q4). Otherwise Review says
+ * "GRIDGO checks this before clients can order.":
  *
- * - auto-approve on and the service approved at save;
- * - its own line known and live;
+ * - auto-approve on and the service one GRIDGO approves at save
+ *   (`goLive: "auto"`; every other service is checked first);
+ * - its own line known and live (a suspended line is held);
  * - at least one price;
- * - nothing of this service held or waiting: its listing live, or (a new
- *   listing) another of the shop's listings live and nothing held, so no
- *   shop-wide hold is waiting;
+ * - nothing of this service held or waiting: its listing live (one in review
+ *   waits on a price check), or (a new listing) another of the shop's
+ *   listings live and nothing held, so no shop-wide hold is waiting;
  * - no rule of its own against it: a home printer sells Document printing
  *   only (gridgo-api `home_documents_only`), and an unread home-printer
  *   answer cannot rule that out;
- * - an Express order can start from the files it takes: Express needs an
- *   uploaded file of a type the listing accepts (gridgo-api
- *   `listingAcceptsArtwork`), so links alone cannot. This visit sends one
- *   set for every listing it saves, in either Files mode.
+ * - an Express listing can start an order from the files it will take:
+ *   Express needs an uploaded file of a type the listing accepts (gridgo-api
+ *   `listingAcceptsArtwork`), so links alone cannot.
  *
- * Where any of this cannot be told, the line is left out.
+ * Where any of this cannot be told, the promise is not made.
  */
-export function expressGoesLiveAtSave(input: {
+export function visitGoesLiveAtSave(input: {
   sequence: AddProductsService[];
   catalogue: AddProductsCatalogue;
   lines: ShopServiceLine[] | null;
@@ -528,18 +604,20 @@ export function expressGoesLiveAtSave(input: {
   homePrinter: boolean | null;
   files: FilesChoice;
 }): boolean {
-  const express = input.sequence.filter((s) => s.express);
-  if (!input.autoApprove || !express.length || !input.lines) return false;
-  if (!input.files.formatCodes.some((code) => UPLOAD_CODES.has(code))) return false;
+  if (!input.autoApprove || !input.sequence.length || !input.lines) return false;
   // A service whose listings GRIDGO did not send proves nothing about holds or live listings.
   if (input.catalogue.services.some((s) => !s.listingsRead)) return false;
   const allAdded = input.catalogue.services.flatMap((s) => s.added);
   if (allAdded.some((listing) => listing.status === "held")) return false;
   const shopClear = allAdded.some((listing) => listing.status === "live");
-  return express.every((service) => {
+  return input.sequence.every((service) => {
     if (service.goLive !== "auto") return false;
-    if (!(input.drafts[service.id]?.prices.length ?? 0)) return false;
+    const draft = input.drafts[service.id];
+    if (!(draft?.prices.length ?? 0)) return false;
     if (service.express !== "documents" && input.homePrinter !== false) return false;
+    if (service.express && !filesAfterSave(service, draft, input.files, input.lines).codes.some((code) => UPLOAD_CODES.has(code))) {
+      return false;
+    }
     const choice = lineChoiceFor(service, input.lines);
     if (!choice.ok) return false;
     const lineIds = choice.supplierServiceId ? [choice.supplierServiceId] : (service.serviceLine?.supplierServiceIds ?? []);
@@ -549,6 +627,11 @@ export function expressGoesLiveAtSave(input: {
     if (service.added.some((listing) => listing.status !== "live")) return false;
     return service.added.length ? true : shopClear;
   });
+}
+
+/** Review's line under the summary: the drawn promise only when it is true (CEO answer of 7 December 2026, Q4). */
+export function reviewGoLiveLine(liveAtSave: boolean): string {
+  return liveAtSave ? COPY.review.liveOnSave : COPY.review.checkedFirst;
 }
 
 /** Services on Review with no price at all: GRIDGO refuses the whole save for one (review C4). */

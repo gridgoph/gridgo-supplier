@@ -7,7 +7,7 @@ import { Pressable } from "@/components/Pressable";
 import { useThemeColors } from "@/hooks/useTheme";
 import {
   ADD_PRODUCTS_COPY,
-  editableWhenAdded,
+  editsSavedService,
   expressPairLabel,
   type AddProductsService,
 } from "@/lib/addProducts";
@@ -16,6 +16,8 @@ type Props = {
   service: AddProductsService;
   ticked: boolean;
   onToggle?: () => void;
+  /** Opened from Home to change prices or times: a saved service ticks and loads its table (Q5, 7 Dec 2026). */
+  editSaved?: boolean;
 };
 
 /**
@@ -23,11 +25,12 @@ type Props = {
  * one the shop already sells (editing it is a later release), and a greyed
  * SOON row for one GRIDGO has not opened.
  */
-export function ServiceRow({ service, ticked, onToggle }: Props) {
+export function ServiceRow({ service, ticked, onToggle, editSaved = false }: Props) {
   const colors = useThemeColors();
   const soon = service.status === "soon";
-  // An added Plans table still ticks: it opens with its current prices (never a second listing).
-  const editsExisting = editableWhenAdded(service);
+  // An added Plans table still ticks, as does any saved service opened from Home:
+  // it opens with its current prices (never a second listing).
+  const editsExisting = editsSavedService(service, editSaved);
   const added = !soon && service.addedItemIds.length > 0 && !editsExisting;
   const subtitle = editsExisting ? ADD_PRODUCTS_COPY.services.pairExistingHint : service.subtitle;
   const testID = `add-products-service-${service.id}`;

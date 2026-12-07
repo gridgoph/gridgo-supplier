@@ -1,0 +1,186 @@
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import HomeScreen from "@/app/(tabs)/home";
+import { router } from "expo-router";
+import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
+import { getAddProducts, getSettings, type User } from "@/lib/api";
+import type { Listing } from "@/lib/listings";
+import { loadBoard } from "@/lib/listingsApi";
+import { useSession } from "@/store/session";
+
+jest.mock("expo-router", () => ({
+  router: { push: jest.fn() },
+  useFocusEffect: (callback: () => void) => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const { useEffect } = require("react");
+    useEffect(callback, [callback]);
+  },
+}));
+
+jest.mock("@clerk/expo", () => ({
+  useUser: () => ({ user: null }),
+}));
+
+jest.mock("react-native-safe-area-context", () => {
+  // eslint-disable-next-line @typescript-eslint/no-require-imports
+  const { View } = require("react-native");
+  return {
+    useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
+    SafeAreaView: ({ children }: { children: React.ReactNode }) => <View>{children}</View>,
+  };
+});
+
+jest.mock("@/lib/api", () => ({
+  ...jest.requireActual("@/lib/api"),
+  listJobs: jest.fn(async () => []),
+  listNotifications: jest.fn(async () => []),
+  getSupplierReadiness: jest.fn(async () => ({})),
+  getExpressSettings: jest.fn(async () => ({ expressEnabled: true, askPrice: { noPricesYet: false, products: [] } })),
+  getSettings: jest.fn(),
+  getAddProducts: jest.fn(),
+  getDownloadUrl: jest.fn(async () => ({ url: "https://example.test/sample.jpg", expiresInSeconds: 300 })),
+}));
+
+jest.mock("@/lib/listingsApi", () => ({
+  ...jest.requireActual("@/lib/listingsApi"),
+  loadBoard: jest.fn(),
+}));
+
+jest.mock("@/hooks/useBoard", () => ({
+  ...jest.requireActual("@/hooks/useBoard"),
+  loadServiceLines: jest.fn(async () => []),
+}));
+
+/** Home's "Change prices or times" (gridgo-supplier#347, CEO answer of 7 December 2026, Q5). */
+
+const owner: User = {
+  id: "u1",
+  email: "shop@example.com",
+  name: "Ben",
+  role: "supplier",
+  supplierName: "Sample Print Hub",
+  verificationStatus: "approved",
+};
+
+function listing(id: string, overrides: Partial<Listing> = {}): Listing {
+  return {
+    id,
+    serviceLineId: "svc_1",
+    subcategoryCode: "flyers",
+    name: "Flyers",
+    description: "",
+    basePriceMinor: 200,
+    pricingUnit: "per_unit",
+    packageQty: null,
+    measureUnit: null,
+    minimumWidthMilli: null,
+    minimumHeightMilli: null,
+    minimumLengthMilli: null,
+    printerMaxWidthFeet: null,
+    printLayouts: [],
+    minimumOrderQuantity: null,
+    priceTiers: [],
+    speedTiers: [],
+    turnaroundMode: "inherit",
+    turnaround: { unit: "days" as const, days: 2 },
+    fileFormatMode: "inherit",
+    formatCodes: ["pdf"],
+    onTheBoard: true,
+    sortOrder: 0,
+    photos: [{ fileId: `f_${id}`, sortOrder: 0, altText: null }],
+    groups: [],
+    version: 1,
+    updatedAt: null,
+    ...overrides,
+  };
+}
+
+const saved = listing("item_ap", {
+  template: {
+    templateId: null,
+    managed: false,
+    shopConfirmed: true,
+    needsPrice: false,
+    readyTime: "2_3_days",
+    unit: null,
+    clientTips: [],
+    mergedInto: null,
+    flaggedOptionKeys: [],
+    addProductsServiceId: "ap_flyers",
+  },
+});
+const custom = listing("item_custom");
+
+function board(listings: Listing[], total = listings.length) {
+  (loadBoard as jest.Mock).mockResolvedValue({ status: "ok", value: { listings, total, nextCursor: null } });
+}
+
+function switchOn(enabled: boolean) {
+  (getSettings as jest.Mock).mockResolvedValue({ expressAskPriceVisible: true, addProducts: { enabled, autoApprove: false } });
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  useSession.setState({ user: owner, loading: false, error: null, authSource: "clerk", identity: { kind: "supplier" } });
+});
+
+afterEach(() => {
+  useSession.setState({ user: null, loading: false, error: null, authSource: "none", identity: { kind: "signed_out" } });
+});
+
+describe("Home's Change prices or times", () => {
+  it("takes an Owner with saved services back into Add products, from data Home already reads", async () => {
+    switchOn(true);
+    board([custom, saved]);
+    await render(<HomeScreen />);
+    const entry = await screen.findByTestId("home-change-prices");
+    expect(screen.getByText("Change prices or times")).toBeTruthy();
+    await fireEvent.press(entry);
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/add-products", params: { from: "home" } });
+    // One settings read, shared with Ask price; no Add products read.
+    expect(getSettings).toHaveBeenCalledTimes(1);
+    expect(getAddProducts).not.toHaveBeenCalled();
+  });
+
+  it("is not drawn, and Home reads nothing more, while the switch is off", async () => {
+    switchOn(false);
+    board([custom, saved]);
+    await render(<HomeScreen />);
+    await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(1));
+    await screen.findByTestId("todo-all-jobs");
+    expect(screen.queryByTestId("home-change-prices")).toBeNull();
+    expect(getAddProducts).not.toHaveBeenCalled();
+  });
+
+  it("is not drawn for a shop that never saved through Add products", async () => {
+    switchOn(true);
+    board([custom]);
+    await render(<HomeScreen />);
+    await screen.findByTestId("todo-all-jobs");
+    await waitFor(() => expect(getSettings).toHaveBeenCalled());
+    expect(screen.queryByTestId("home-change-prices")).toBeNull();
+    expect(getAddProducts).not.toHaveBeenCalled();
+  });
+
+  it("asks GRIDGO once only when the board is longer than the page Home read", async () => {
+    switchOn(true);
+    board([custom], 30);
+    (getAddProducts as jest.Mock).mockResolvedValue({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_flyers" ? { ...s, addedItemIds: ["item_far"], added: [{ id: "item_far", version: 1, status: "live", holds: [] }] } : s,
+      ),
+    });
+    await render(<HomeScreen />);
+    expect(await screen.findByTestId("home-change-prices")).toBeTruthy();
+    expect(getAddProducts).toHaveBeenCalledTimes(1);
+  });
+
+  it("is never drawn for Staff", async () => {
+    switchOn(true);
+    board([saved]);
+    useSession.setState({ user: { ...owner, shopRole: "staff" } as User });
+    await render(<HomeScreen />);
+    await screen.findByTestId("todo-all-jobs");
+    expect(screen.queryByTestId("home-change-prices")).toBeNull();
+  });
+});

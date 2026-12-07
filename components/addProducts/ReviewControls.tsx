@@ -1,4 +1,4 @@
-import { Check } from "lucide-react-native";
+import { Check, Clock } from "lucide-react-native";
 import { Text, View } from "react-native";
 
 import { Pressable } from "@/components/Pressable";
@@ -74,12 +74,15 @@ export function ReviewSummaryCard({
   heading,
   rows,
   promise,
+  promiseKept = false,
   footnote,
   testID,
 }: {
   heading: string;
   rows: SummaryRow[];
   promise: string | null;
+  /** The promise is the drawn "as soon as you save" (a check), not "GRIDGO checks this first" (a clock). */
+  promiseKept?: boolean;
   footnote: string | null;
   testID: string;
 }) {
@@ -103,7 +106,8 @@ export function ReviewSummaryCard({
       </View>
       {line ? (
         <View className="flex-row items-start gap-3 border-t border-outline-subtle pt-3">
-          {promise ? <Check size={18} color={colors.success} strokeWidth={2.5} aria-hidden /> : null}
+          {promise && promiseKept ? <Check size={18} color={colors.success} strokeWidth={2.5} aria-hidden /> : null}
+          {promise && !promiseKept ? <Clock size={18} color={colors.info} strokeWidth={2.25} aria-hidden /> : null}
           <Text className="min-w-0 flex-1 text-body text-text-secondary" testID={`${testID}-check`}>
             {line}
           </Text>

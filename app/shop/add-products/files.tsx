@@ -11,8 +11,8 @@ import { spacing } from "@/constants/theme";
 import { useAddProductsStep } from "@/hooks/useAddProductsStep";
 import { ADD_PRODUCTS_COPY, resolvePriceSequence } from "@/lib/addProducts";
 import { serviceShortName } from "@/lib/addProductsPricing";
-import { DEFAULT_FILES_CHOICE, FILE_CHIPS, LINK_CHIPS, filesClientsSee, type FilesMode } from "@/lib/addProductsSave";
-import { useAddProducts, useAllPicked, useVisitField } from "@/store/addProducts";
+import { FILE_CHIPS, LINK_CHIPS, filesClientsSee, type FilesMode } from "@/lib/addProductsSave";
+import { useAddProducts, useAllPicked, useShownFiles, useVisitField } from "@/store/addProducts";
 
 const COPY = ADD_PRODUCTS_COPY.files;
 
@@ -26,14 +26,15 @@ const MODES = [
  * image 5). Nothing is sent from here: the choice is kept for the visit and
  * goes out with "Save and go live" in the one save. "Same for all my services"
  * becomes the shop-wide set on every service line; "Just this service" stays
- * on the listings saved in this visit.
+ * on the listings saved in this visit. It opens on the shop's current files
+ * and, left untouched, changes none of them (CEO answer of 7 December 2026, Q1).
  */
 export default function AddProductsFilesScreen() {
   const insets = useSafeAreaInsets();
   const params = useLocalSearchParams<{ category?: string; services?: string }>();
   const { ready, catalogue, loadStatus, loadError, retry } = useAddProductsStep();
   const allPicked = useAllPicked();
-  const files = useVisitField((s) => s.files, DEFAULT_FILES_CHOICE);
+  const editSaved = useVisitField((s) => s.editSaved, false);
   const refusal = useVisitField((s) => (s.refusal?.step === "files" ? s.refusal : null), null);
   const setFilesMode = useAddProducts((s) => s.setFilesMode);
   const toggleFileFormat = useAddProducts((s) => s.toggleFileFormat);
@@ -47,8 +48,11 @@ export default function AddProductsFilesScreen() {
           services: typeof params.services === "string" ? params.services : undefined,
         },
         allPicked,
+        editSaved,
       )
     : [];
+  // The shop's current files until it changes one (CEO answer of 7 December 2026, Q1).
+  const files = useShownFiles(sequence);
   const scopeNames = files.mode === "just_this" && sequence.length > 1 ? sequence.map(serviceShortName).join(", ") : null;
 
   function goToReview() {
@@ -84,7 +88,7 @@ export default function AddProductsFilesScreen() {
                 <FilesScopeChoice<FilesMode>
                   options={MODES}
                   value={files.mode}
-                  onChange={setFilesMode}
+                  onChange={(mode) => setFilesMode(mode, files)}
                   accessibilityLabel={COPY.title}
                 />
                 {scopeNames ? (
@@ -100,7 +104,7 @@ export default function AddProductsFilesScreen() {
                 chips={FILE_CHIPS}
                 ticked={files.formatCodes}
                 refusedCode={refusal?.formatCode ?? null}
-                onToggle={toggleFileFormat}
+                onToggle={(code) => toggleFileFormat(code, files)}
                 testID="files-upload-card"
               />
               <FormatChipCard
@@ -110,7 +114,7 @@ export default function AddProductsFilesScreen() {
                 chips={LINK_CHIPS}
                 ticked={files.formatCodes}
                 refusedCode={refusal?.formatCode ?? null}
-                onToggle={toggleFileFormat}
+                onToggle={(code) => toggleFileFormat(code, files)}
                 testID="files-links-card"
               />
               <Text className="text-body text-text-muted">{COPY.helper}</Text>

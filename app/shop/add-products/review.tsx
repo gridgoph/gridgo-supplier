@@ -15,16 +15,23 @@ import { ADD_PRODUCTS_COPY, resolvePriceSequence } from "@/lib/addProducts";
 import { defaultServiceDraft, serviceShortName } from "@/lib/addProductsPricing";
 import {
   chosenExpressReady,
-  expressGoesLiveAtSave,
   expressReadyChoices,
   refusalDismissCount,
   regularCards,
+  reviewGoLiveLine,
   servicesWithoutPrices,
   staleHeadline,
   summaryRow,
-  DEFAULT_FILES_CHOICE,
+  visitGoesLiveAtSave,
 } from "@/lib/addProductsSave";
-import { askLeaveVisit, staleNoticeOpen, useAddProducts, useAllPicked, useVisitField } from "@/store/addProducts";
+import {
+  askLeaveVisit,
+  staleNoticeOpen,
+  useAddProducts,
+  useAllPicked,
+  useShownFiles,
+  useVisitField,
+} from "@/store/addProducts";
 import { useHomePrinter } from "@/store/homePrinter";
 
 const COPY = ADD_PRODUCTS_COPY.review;
@@ -44,6 +51,7 @@ export default function AddProductsReviewScreen() {
   const params = useLocalSearchParams<{ category?: string; services?: string }>();
   const { ready, liveGen, catalogue, loadStatus, loadError, retry } = useAddProductsStep();
   const allPicked = useAllPicked();
+  const editSaved = useVisitField((s) => s.editSaved, false);
   const drafts = useVisitField((s) => s.drafts, NO_DRAFTS);
   const autoApprove = useVisitField((s) => s.autoApprove, false);
   const lines = useVisitField((s) => s.lines, null);
@@ -54,7 +62,6 @@ export default function AddProductsReviewScreen() {
   const uncertain = useVisitField((s) => s.uncertain !== null, false);
   const checking = useVisitField((s) => s.checking, false);
   const setExpressReadyTime = useAddProducts((s) => s.setExpressReadyTime);
-  const files = useVisitField((s) => s.files, DEFAULT_FILES_CHOICE);
   const leaving = useVisitField((s) => s.leaving, null);
   const home = useHomePrinter((s) => s.home);
   // Read only once the switch is proved on: entered cold with it off, Review reads nothing.
@@ -84,8 +91,10 @@ export default function AddProductsReviewScreen() {
           services: typeof params.services === "string" ? params.services : undefined,
         },
         allPicked,
+        editSaved,
       )
     : [];
+  const files = useShownFiles(sequence);
   const draftOf = (id: string) => {
     const service = sequence.find((s) => s.id === id)!;
     return (drafts as Record<string, ReturnType<typeof defaultServiceDraft>>)[id] ?? defaultServiceDraft(service);
@@ -94,20 +103,23 @@ export default function AddProductsReviewScreen() {
   const rows = sequence.map((service) => summaryRow(service, draftOf(service.id), catalogue?.readyTimes ?? []));
   const expressRows = rows.filter((row) => row.express);
   const cards = catalogue ? regularCards(sequence, catalogue, rows) : [];
-  // The drawn promise, only where GRIDGO's own state supports it for every Express service (review B5).
-  const liveAtSave =
-    catalogue &&
-    expressGoesLiveAtSave({
-      sequence,
-      catalogue,
-      lines,
-      autoApprove,
-      drafts: drafts as Record<string, ReturnType<typeof defaultServiceDraft>>,
-      homePrinter: home === null ? null : home !== false,
-      files,
-    })
-      ? COPY.liveOnSave
-      : null;
+  // The drawn promise only when every listing in the visit goes live at save; otherwise
+  // "GRIDGO checks this before clients can order." (CEO answer of 7 December 2026, Q4).
+  const goLiveLine = reviewGoLiveLine(
+    Boolean(
+      catalogue &&
+        visitGoesLiveAtSave({
+          sequence,
+          catalogue,
+          lines,
+          autoApprove,
+          drafts: drafts as Record<string, ReturnType<typeof defaultServiceDraft>>,
+          homePrinter: home === null ? null : home !== false,
+          files,
+        }),
+    ),
+  );
+  const liveAtSave = goLiveLine === COPY.liveOnSave;
   // Only listings in this route speak or hold the save; an unticked one's notice waits for it (review C2).
   const notices = staleNotices.filter((notice) => sequence.some((s) => s.id === notice.serviceId));
   const unpriced = servicesWithoutPrices(sequence, drafts as Record<string, ReturnType<typeof defaultServiceDraft>>);
@@ -228,18 +240,21 @@ export default function AddProductsReviewScreen() {
             <ReviewSummaryCard
               heading={COPY.expressCard}
               rows={expressRows}
-              promise={liveAtSave}
+              promise={goLiveLine}
+              promiseKept={liveAtSave}
               footnote={COPY.editLater}
               testID="review-express"
             />
           ) : null}
           {ready
-            ? cards.map((card) => (
+            ? cards.map((card, index) => (
                 <ReviewSummaryCard
                   key={card.categoryCode}
                   heading={card.heading}
                   rows={card.rows}
-                  promise={null}
+                  // Said once for the visit: under the Express card, else under the first card.
+                  promise={!expressRows.length && index === 0 ? goLiveLine : null}
+                  promiseKept={liveAtSave}
                   footnote={null}
                   testID={`review-regular-${card.categoryCode}`}
                 />

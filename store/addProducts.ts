@@ -32,6 +32,7 @@ import {
 } from "@/lib/addProductsApi";
 import {
   DEFAULT_FILES_CHOICE,
+  currentFilesChoice,
   boxLabel,
   buildSaveBody,
   judgeAttempt,
@@ -144,8 +145,18 @@ type AddProductsState = {
   autoApprove: boolean;
   /** The shop's service lines (`GET /me/supplier-services`), read once per visit beside the catalogue. */
   lines: ShopServiceLine[] | null;
-  /** The Files step's choice, kept for the whole visit. */
-  files: FilesChoice;
+  /**
+   * The Files step's choice, kept for the whole visit. Null until the shop
+   * changes something there: the step then shows, and the save keeps, the
+   * shop's current files (`currentFilesChoice`, CEO answer of 7 December 2026, Q1).
+   */
+  files: FilesChoice | null;
+  /**
+   * Opened from Home's "Change prices or times" (CEO answer of 7 December
+   * 2026, Q5): services the shop already saved tick again and open with their
+   * saved prices, ready times and files.
+   */
+  editSaved: boolean;
   /** True from the tap on "Save and go live" until GRIDGO answers. */
   saving: boolean;
   /** A refused save: the step and field GRIDGO (or the phone) named. */
@@ -193,8 +204,11 @@ type AddProductsState = {
   setRowName: (service: AddProductsService, rowKey: string, customName: string | null) => void;
   setActiveExtraKey: (service: AddProductsService, extraKey: string) => void;
   setExpressReadyTime: (service: AddProductsService, ready: ExpressReady) => void;
-  setFilesMode: (mode: FilesMode) => void;
-  toggleFileFormat: (code: string) => void;
+  /** `from` is the choice the step showed; the first change starts from it. */
+  setFilesMode: (mode: FilesMode, from?: FilesChoice) => void;
+  toggleFileFormat: (code: string, from?: FilesChoice) => void;
+  /** Open saved services again in this visit (from Home, CEO answer of 7 December 2026, Q5). */
+  startEditSaved: () => void;
   clearRefusal: () => void;
   /** Settle one field both the shop and GRIDGO changed. */
   resolveConflict: (service: AddProductsService, id: string, choice: "mine" | "theirs") => void;
@@ -241,7 +255,8 @@ function clearDraftFields(requestSeq: number) {
     prefills: {},
     autoApprove: false,
     lines: null,
-    files: { ...DEFAULT_FILES_CHOICE, formatCodes: [...DEFAULT_FILES_CHOICE.formatCodes] },
+    files: null,
+    editSaved: false,
     saving: false,
     refusal: null,
     saveError: null,
@@ -256,6 +271,11 @@ function clearDraftFields(requestSeq: number) {
 }
 
 let leaveQuestion: Promise<boolean> | null = null;
+
+/** The choice a first change on Files starts from: the shop's own, else what the step showed. */
+function filesBase(files: FilesChoice | null, shown: FilesChoice | undefined): FilesChoice {
+  return files ?? shown ?? DEFAULT_FILES_CHOICE;
+}
 
 /**
  * The one "Leave Add products?" question of a visit (review B3). Every guard
@@ -392,7 +412,8 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
   prefills: {},
   autoApprove: false,
   lines: null,
-  files: { ...DEFAULT_FILES_CHOICE, formatCodes: [...DEFAULT_FILES_CHOICE.formatCodes] },
+  files: null,
+  editSaved: false,
   saving: false,
   refusal: null,
   saveError: null,
@@ -692,25 +713,28 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
         { kind: "readyTime" },
       ),
     ),
-  setFilesMode: (mode) =>
+  setFilesMode: (mode, from) =>
     set((state) => {
       if (!editable(state)) return state;
-      if (state.files.mode === mode) return state;
+      const base = filesBase(state.files, from);
+      if (base.mode === mode) return state;
       // A refusal of the whole step is answered by any change to it; a named chip only by that chip.
       const answered = state.refusal?.step === "files" && !state.refusal.formatCode;
-      return { files: { ...state.files, mode }, ...NEW_ATTEMPT, ...(answered ? { refusal: null } : {}) };
+      return { files: { mode, formatCodes: [...base.formatCodes] }, ...NEW_ATTEMPT, ...(answered ? { refusal: null } : {}) };
     }),
-  toggleFileFormat: (code) =>
+  toggleFileFormat: (code, from) =>
     set((state) => {
       if (!editable(state)) return state;
+      const base = filesBase(state.files, from);
       const refusal = state.refusal;
       const answered = refusal?.step === "files" && (!refusal.formatCode || refusal.formatCode === code);
       return {
-        files: { ...state.files, formatCodes: toggleFormat(state.files.formatCodes, code) },
+        files: { mode: base.mode, formatCodes: toggleFormat(base.formatCodes, code) },
         ...NEW_ATTEMPT,
         ...(answered ? { refusal: null } : {}),
       };
     }),
+  startEditSaved: () => set((state) => (state.editSaved ? state : { editSaved: true })),
   clearRefusal: () => set({ refusal: null }),
   resolveConflict: (service, id, choice) =>
     set((state) => {
@@ -755,7 +779,9 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
       return "failed";
     }
 
-    const built = buildSaveBody({ sequence, drafts: get().drafts, files: get().files, lines });
+    const drafts = get().drafts;
+    const files = get().files ?? currentFilesChoice({ sequence, drafts, lines });
+    const built = buildSaveBody({ sequence, drafts, files, lines });
     if (!built.ok) {
       const { recheckLines, ...local } = built.refusal;
       set({ saving: false, refusal: { ...local, field: null, formatCode: null, ...(recheckLines ? { recheckLines } : {}) } });
@@ -1233,6 +1259,19 @@ export function useServicePrefill(serviceId: string | null): ServicePrefillState
 export function useVisitField<T>(pick: (state: AddProductsState) => T, fallback: T): T {
   const liveGen = useSyncExternalStore(subscribeLiveGeneration, liveGeneration, liveGeneration);
   return useAddProducts((state) => (state.activeScreens > 0 && state.generation === liveGen ? pick(state) : fallback));
+}
+
+const NO_DRAFTS: Record<string, ServicePriceDraft> = {};
+
+/**
+ * What Files shows and the save keeps (CEO answer of 7 December 2026, Q1):
+ * the shop's own change once it made one, else its current files.
+ */
+export function useShownFiles(sequence: AddProductsService[]): FilesChoice {
+  const files = useVisitField((s) => s.files, null);
+  const drafts = useVisitField((s) => s.drafts, NO_DRAFTS);
+  const lines = useVisitField((s) => s.lines, null);
+  return files ?? currentFilesChoice({ sequence, drafts, lines });
 }
 
 /** Active price draft for one service, falling back to its clean server-derived defaults. */

@@ -76,6 +76,8 @@ export type TemplateFacts = {
   mergedInto: string | null;
   /** Prices outside the usual range, for the price check. */
   flaggedOptionKeys: string[];
+  /** The Add products service this listing was saved from (`template.addProductsServiceId`), if any. */
+  addProductsServiceId?: string;
 };
 
 export type PriceRow = { optionKey: string; priceMinor: number };
@@ -215,6 +217,7 @@ export function readTemplateFacts(value: unknown): TemplateFacts | null {
       .map(record)
       .map((f) => text(f?.optionKey))
       .filter(Boolean),
+    ...(text(raw.addProductsServiceId) ? { addProductsServiceId: text(raw.addProductsServiceId) } : {}),
   };
 }
 

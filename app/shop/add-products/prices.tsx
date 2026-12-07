@@ -69,6 +69,7 @@ export default function AddProductsPricesScreen() {
   });
   const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
   const allPicked = useAllPicked();
+  const editSaved = useVisitField((s) => s.editSaved, false);
   const [attempt, setAttempt] = useState(0);
   const readyForPrices = verifiedVisitGen !== null && verifiedVisitGen === liveGen && catalogue !== null;
 
@@ -89,7 +90,7 @@ export default function AddProductsPricesScreen() {
   }, [attempt, liveGen, verifiedVisitGen]);
 
   const sequence = readyForPrices
-    ? resolvePriceSequence(catalogue, { category: categoryParam, services: servicesParam }, allPicked)
+    ? resolvePriceSequence(catalogue, { category: categoryParam, services: servicesParam }, allPicked, editSaved)
     : [];
   const service = sequence[pageIndex] ?? null;
   const nextService = sequence[pageIndex + 1] ?? null;
