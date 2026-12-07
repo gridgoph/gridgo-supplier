@@ -11,6 +11,7 @@ import { ErrorNotice } from "@/components/ErrorNotice";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import { ADD_PRODUCTS_COPY as COPY } from "@/lib/addProducts";
+import { visitExit, type StackStateLike } from "@/lib/addProductsLeave";
 import { liveGeneration } from "@/lib/live";
 import { askLeaveVisit, useAddProducts, useAddProductsVisit, useVisitField, visitHasEntries } from "@/store/addProducts";
 
@@ -50,9 +51,14 @@ export default function AddProductsCategoryScreen() {
     if (leaveAction) navigation.dispatch(leaveAction);
   }, [leaveAction, navigation]);
 
-  // A later step asked and the shop said Leave: this screen goes, and every step above it with it.
+  // A later step asked and the shop said Leave: one targeted pop takes this screen and every step
+  // above it off, landing on the screen the shop started from (review B3).
   useEffect(() => {
-    if (leaving === "flow") navigation.goBack();
+    if (leaving !== "flow") return;
+    const parent = navigation.getParent();
+    const exit = visitExit(navigation.getState() as StackStateLike, parent?.getState() as StackStateLike | undefined);
+    if (!exit) return;
+    (exit.on === "parent" && parent ? parent : navigation).dispatch(exit.action);
   }, [leaving, navigation]);
 
   // A confirmed save ends the flow wherever the shop is in it: the steps come

@@ -154,6 +154,13 @@ export type AddProductsService = {
   addedItemIds: string[];
   /** Each of those listings as GRIDGO stands it now: live, in review or held, with GRIDGO's reasons. */
   added: AddedListing[];
+  /**
+   * Whether GRIDGO sent both `addedItemIds` and `added` as lists. Only an
+   * explicit empty list proves the shop has no listing here; when either is
+   * absent, `addedItemIds` and `added` are empty stand-ins and prove nothing
+   * (review C1, third confirmation).
+   */
+  listingsRead: boolean;
   /** The shop's service lines for this service's category; null from a GRIDGO that does not say. */
   serviceLine: AddProductsServiceLine | null;
   /** Raw wire object retained for forward compatibility with later steps. */
@@ -509,6 +516,7 @@ function normalizeService(value: unknown): AddProductsService | null {
       ? row.addedItemIds.filter((itemId): itemId is string => typeof itemId === "string" && itemId !== "")
       : [],
     added: normalizeAdded(row.added),
+    listingsRead: Array.isArray(row.addedItemIds) && Array.isArray(row.added),
     serviceLine: normalizeServiceLine(row.serviceLine),
     raw: row,
   };

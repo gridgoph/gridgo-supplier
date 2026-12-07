@@ -118,6 +118,8 @@ function openService<T extends { table: FixtureTable }>(
     expressReadyMinutes: null,
     goLive: "review" as const,
     addedItemIds: [] as string[],
+    // GRIDGO always sends both lists (an absent one proves nothing, review C1).
+    added: [] as { id: string; version: number; status: string; holds: unknown[] }[],
     // GRIDGO's service-line answer (server part 4): one line in the category.
     serviceLine: { status: "ready" as "ready" | "choose" | "missing", supplierServiceIds: [`svc_${fields.categoryCode}`] },
     ...fields,
@@ -155,6 +157,8 @@ function soonService(
     goLive: "review" as const,
     options: [],
     addedItemIds: [] as string[],
+    // GRIDGO always sends both lists (an absent one proves nothing, review C1).
+    added: [] as { id: string; version: number; status: string; holds: unknown[] }[],
     serviceLine: { status: "ready" as "ready" | "choose" | "missing", supplierServiceIds: [`svc_${categoryCode}`] },
   };
 }

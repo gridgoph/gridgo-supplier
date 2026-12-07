@@ -144,19 +144,15 @@ export function effectiveExpressReady(
   const stored = template?.readyTime;
   // Same day (ready before closing) is GRIDGO's `readyByClose`, which the listing GET does not
   // project; the stored `template.readyTime` outlives it. GRIDGO's bulk ready-time route ends it
-  // and turns `express` off while leaving "same_day" stored with the same two hours, so Same day
-  // is read only while the listing is still Express; otherwise the two hours are just 2 hours,
-  // and Same day is sent again only if the shop picks it (review C2).
-  const sameDayStored = stored === "same_day" && express.sameDay === true;
+  // and turns `express` off while leaving "same_day" stored with the same two hours. So the stored
+  // chip is never evidence on its own (review C2): with no `productionTime` nothing is read, Same
+  // day needs `express: true` with two hours, and a stored Same day with no `express` at all asks
+  // the shop. Undefined means no chip is chosen and the shop picks one before saving.
   const effective = productionTimeOf(productionTime);
-  if (!effective) {
-    // An older GRIDGO without the projection: the stored chip is all there is, unless Express is off.
-    if (typeof stored === "number" && express.choices.includes(stored)) return stored;
-    if (sameDayStored && listingExpress !== false) return "same_day";
-    return undefined;
-  }
+  if (!effective || effective.mode !== "same_day") return undefined;
+  const sameDayStored = stored === "same_day" && express.sameDay === true;
+  if (sameDayStored && typeof listingExpress !== "boolean") return undefined;
   const sameDayProved = sameDayStored && listingExpress === true;
-  if (effective.mode !== "same_day") return undefined;
   if (sameDayProved && sameProductionTime(effective, READY_CHIP_TIMES.same_day)) return "same_day";
   const minutes = Math.round(effective.hours * 60);
   return express.choices.includes(minutes) ? minutes : undefined;

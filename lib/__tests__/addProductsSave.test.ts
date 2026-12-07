@@ -322,17 +322,18 @@ describe("the result and a listing that moved on", () => {
     ]);
   });
 
-  it("keeps a saved Plans ready time (minutes or Same day) and what was saved", () => {
-    const plans = svc("ap_plans");
-    const payload = (readyTime: unknown) => ({
-      item: { id: "sci_plans_1", version: 2, template: { addProductsServiceId: "ap_plans", readyTime } },
-      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
-    });
-    expect(hydrateServiceDraft(plans, payload("same_day"))?.expressReadyTime).toBe("same_day");
-    expect(hydrateServiceDraft(plans, payload(120))?.expressReadyTime).toBe(120);
+  it("keeps a saved Plans ready time (minutes or Same day) and what was saved, from GRIDGO's own tables", () => {
+    const plans = normalizeAddProducts(clone(SERVER.catalogue)).services.find((s) => s.id === "ap_plans")!;
+    const read = (table: unknown) => hydrateServiceDraft(plans, clone(table))!;
+    expect(read(SERVER.sameDay.table).expressReadyTime).toBe("same_day");
+    expect(read(SERVER.justThisUpdate.before.table).expressReadyTime).toBe(60);
     // A time the chips cannot show is GRIDGO's newer value: no chip is chosen until the shop picks one (review C2).
-    expect(hydrateServiceDraft(plans, payload(45))).toMatchObject({ expressReadyTime: null, readyNeedsChoice: true });
-    expect(hydrateServiceDraft(plans, payload(30))?.savedPrices).toEqual([{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }]);
+    expect(read(SERVER.bulkNinetyMinutes.table)).toMatchObject({ expressReadyTime: null, readyNeedsChoice: true });
+    expect(read(SERVER.justThisUpdate.after.table).savedPrices).toEqual([{ optionKey: "whiteprint_bw.a0", priceMinor: 2200 }]);
+    // No projection to read a ready time from: the stored chip alone is never taken (third confirmation).
+    const unprojected = clone(SERVER.justThisUpdate.before.table!) as { item: Record<string, unknown> };
+    delete unprojected.item.productionTime;
+    expect(read(unprojected)).toMatchObject({ expressReadyTime: null, readyNeedsChoice: true });
   });
 });
 

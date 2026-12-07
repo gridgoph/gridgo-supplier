@@ -867,6 +867,8 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
   recheckLines: async (expectedGeneration) => {
     const state = get();
     if (state.checking || expectedGeneration !== liveGeneration() || state.generation !== expectedGeneration) return;
+    // Only inside a visit whose switch GRIDGO has proved on: before that, nothing is read (review, switch off).
+    if (state.activeScreens === 0 || state.loadStatus !== "ready" || !state.catalogue) return;
     const visitSeq = state.requestSeq;
     const isCurrent = () => {
       const now = get();
@@ -1036,8 +1038,9 @@ async function readAttemptEvidence(
     const service = sequence.find((s) => s.id === id);
     const listed = fresh.value.services.find((s) => s.id === id);
     if (!service) return null;
-    // A catalogue that does not list the service proves nothing about it (review C1).
-    if (!listed) {
+    // A catalogue that does not list the service, or lists it without its listings, proves nothing
+    // about it: only explicit empty lists prove there is no listing (review C1).
+    if (!listed || !listed.listingsRead) {
       evidence[id] = { kind: "unreadable" };
       continue;
     }

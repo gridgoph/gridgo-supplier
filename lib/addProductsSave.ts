@@ -485,7 +485,8 @@ export function judgeAttempt(input: {
 export function standingResult(sequence: AddProductsService[], catalogue: AddProductsCatalogue): SaveResultItem[] | null {
   const out: SaveResultItem[] = [];
   for (const service of sequence) {
-    const listing = catalogue.services.find((s) => s.id === service.id)?.added[0];
+    const listed = catalogue.services.find((s) => s.id === service.id);
+    const listing = listed?.listingsRead ? listed.added[0] : undefined;
     if (!listing?.status) return null;
     out.push({ serviceId: service.id, name: serviceShortName(service), status: listing.status, reasons: listing.reasons });
   }
@@ -530,6 +531,8 @@ export function expressGoesLiveAtSave(input: {
   const express = input.sequence.filter((s) => s.express);
   if (!input.autoApprove || !express.length || !input.lines) return false;
   if (!input.files.formatCodes.some((code) => UPLOAD_CODES.has(code))) return false;
+  // A service whose listings GRIDGO did not send proves nothing about holds or live listings.
+  if (input.catalogue.services.some((s) => !s.listingsRead)) return false;
   const allAdded = input.catalogue.services.flatMap((s) => s.added);
   if (allAdded.some((listing) => listing.status === "held")) return false;
   const shopClear = allAdded.some((listing) => listing.status === "live");

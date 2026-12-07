@@ -19,9 +19,10 @@ import { normalizeAddProducts, normalizeShopLines } from "@/lib/addProducts";
 import { hydrateServiceDraft } from "@/lib/addProductsPricing";
 import { expressGoesLiveAtSave } from "@/lib/addProductsSave";
 import { liveGeneration, setLiveOwner } from "@/lib/live";
-import { useAddProducts, useAddProductsResult } from "@/store/addProducts";
+import { askLeaveVisit, useAddProducts, useAddProductsResult } from "@/store/addProducts";
 import { useHomePrinter } from "@/store/homePrinter";
 import { askConfirm } from "@/store/sheets";
+import { StackRouter } from "expo-router/build/react-navigation/routers";
 
 const mockPreventRemove: { prevent: boolean; callback: ((options: { data: { action: unknown } }) => void) | null }[] = [];
 jest.mock("expo-router/react-navigation", () => ({
@@ -48,7 +49,52 @@ jest.mock("@/lib/api", () => ({
   saveAddProducts: jest.fn(),
 }));
 
-const navigation = { addListener: jest.fn(() => () => undefined), dispatch: jest.fn(), goBack: jest.fn() };
+const navigation = {
+  addListener: jest.fn(() => () => undefined),
+  dispatch: jest.fn(),
+  goBack: jest.fn(),
+  getState: jest.fn(),
+  getParent: jest.fn(),
+};
+const parentNavigation = { dispatch: jest.fn(), getState: jest.fn() };
+
+/** The stacks as React Navigation holds them: the `shop` stack, and the root stack that holds it. */
+const SHOP_ROUTE_NAMES = ["[id]", "add-products/index", "add-products/[category]", "add-products/prices", "add-products/files", "add-products/review", "add-products/result"];
+function shopStack(names: string[]) {
+  return {
+    stale: false as const,
+    type: "stack" as const,
+    key: "stack-shop",
+    index: names.length - 1,
+    routeNames: SHOP_ROUTE_NAMES,
+    routes: names.map((name, i) => ({ key: `${name}-${i}`, name })),
+    preloadedRoutes: [],
+  };
+}
+function rootStack(shop: ReturnType<typeof shopStack>) {
+  return {
+    stale: false as const,
+    type: "stack" as const,
+    key: "stack-root",
+    index: 1,
+    routeNames: ["(tabs)", "shop"],
+    routes: [
+      { key: "tabs-0", name: "(tabs)" },
+      { key: "shop-1", name: "shop", state: shop },
+    ],
+    preloadedRoutes: [],
+  };
+}
+/** Run an action through Expo Router's own stack router and name the routes that remain. */
+function routesAfter(state: ReturnType<typeof shopStack> | ReturnType<typeof rootStack>, action: unknown): string[] {
+  const router = StackRouter({});
+  const next = router.getStateForAction(state as never, action as never, {
+    routeNames: state.routeNames,
+    routeParamList: {},
+    routeGetIdList: {},
+  });
+  return (next?.routes ?? []).map((route) => route.name);
+}
 const offline = () => new TypeError("Network request failed");
 
 type Reads = { addProducts: { changed: { services: Record<string, unknown>[]; categories: Record<string, unknown>[] } }; lines?: unknown; table?: unknown };
@@ -85,6 +131,7 @@ beforeEach(() => {
   (api.getTemplateProduct as jest.Mock).mockReset();
   mockPreventRemove.length = 0;
   (useNavigation as jest.Mock).mockReturnValue(navigation);
+  navigation.getParent.mockReturnValue(parentNavigation);
   (useLocalSearchParams as jest.Mock).mockReturnValue({});
   setLiveOwner("shop_1|open|||");
   useAddProducts.getState().reset();
@@ -538,9 +585,14 @@ describe("B3: one leave question for the visit", () => {
     expect(useAddProducts.getState().drafts.ap_document_printing.cellInputs["bw.a4"]).toBe("3");
     expect(screen.queryByTestId("add-products-loading")).toBeNull();
     expect(navigation.dispatch).not.toHaveBeenCalled();
-    // Category takes itself, and every step above it, off the stack.
+    // Category takes itself, and every step above it, off the stack: run through the real stack router.
+    const shop = shopStack(["[id]", "add-products/index", "add-products/[category]", "add-products/prices", "add-products/files", "add-products/review"]);
+    navigation.getState.mockReturnValue(shop);
+    parentNavigation.getState.mockReturnValue(rootStack(shop));
     const category = await render(<AddProductsCategoryScreen />);
-    await waitFor(() => expect(navigation.goBack).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(navigation.dispatch).toHaveBeenCalledTimes(1));
+    expect(routesAfter(shop, navigation.dispatch.mock.calls[0][0])).toEqual(["[id]"]);
+    expect(navigation.goBack).not.toHaveBeenCalled();
     await review.unmount();
     await files.unmount();
     await category.unmount();
@@ -559,7 +611,116 @@ describe("B3: one leave question for the visit", () => {
   });
 });
 
+describe("B3: Leave lands where the shop started, through the real stack router", () => {
+  async function leaveFrom(shop: ReturnType<typeof shopStack>) {
+    (askConfirm as jest.Mock).mockResolvedValue(true);
+    await openVisit(SERVER.newListing.before);
+    navigation.getState.mockReturnValue(shop);
+    parentNavigation.getState.mockReturnValue(rootStack(shop));
+    const category = await render(<AddProductsCategoryScreen />);
+    await act(async () => {
+      await askLeaveVisit("flow");
+    });
+    await waitFor(() => expect(navigation.dispatch.mock.calls.length + parentNavigation.dispatch.mock.calls.length).toBe(1));
+    await category.unmount();
+  }
+
+  it("pops the visit inside the shop stack when the shop came from a shop screen", async () => {
+    const shop = shopStack(["[id]", "add-products/index", "add-products/[category]", "add-products/prices", "add-products/files", "add-products/review"]);
+    await leaveFrom(shop);
+    expect(routesAfter(shop, navigation.dispatch.mock.calls[0][0])).toEqual(["[id]"]);
+  });
+
+  it("takes the whole shop stack off when the visit was all it held (opened from the tabs)", async () => {
+    const shop = shopStack(["add-products/index", "add-products/[category]", "add-products/prices", "add-products/files", "add-products/review"]);
+    await leaveFrom(shop);
+    expect(navigation.dispatch).not.toHaveBeenCalled();
+    expect(routesAfter(rootStack(shop), parentNavigation.dispatch.mock.calls[0][0])).toEqual(["(tabs)"]);
+  });
+
+  it("leaves from an earlier step too: only Category and above go", async () => {
+    const shop = shopStack(["[id]", "add-products/index", "add-products/[category]", "add-products/prices"]);
+    await leaveFrom(shop);
+    expect(routesAfter(shop, navigation.dispatch.mock.calls[0][0])).toEqual(["[id]"]);
+  });
+});
+
+describe("third confirmation: missing is not empty, and no proof is no Same day", () => {
+  it("parses an absent listing field as unread, and an explicit empty list as read", () => {
+    const catalogue = clone(SERVER.catalogue) as { services: Record<string, unknown>[] };
+    const docs = catalogue.services.find((row) => row.id === "ap_document_printing")!;
+    expect(normalizeAddProducts(catalogue).services.find((s) => s.id === "ap_document_printing")!.listingsRead).toBe(true);
+    delete docs.addedItemIds;
+    delete docs.added;
+    expect(normalizeAddProducts(catalogue).services.find((s) => s.id === "ap_document_printing")!.listingsRead).toBe(false);
+  });
+
+  it("stays unknown and frozen when the re-read lists the service without its listing fields", async () => {
+    await openVisit(SERVER.newListing.before);
+    const docs = serviceOf("ap_document_printing");
+    useAddProducts.getState().toggle("document_publication", "ap_document_printing");
+    useAddProducts.getState().setCellPrice(docs, "bw.a4", "3");
+    useAddProducts.getState().setFilesMode("just_this");
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(offline());
+    await useAddProducts.getState().saveVisit(liveGeneration(), [docs]);
+    const reread = catalogueOf(SERVER.newListing.before.addProducts) as { services: Record<string, unknown>[] };
+    const row = reread.services.find((r) => r.id === "ap_document_printing")!;
+    delete row.addedItemIds;
+    delete row.added;
+    (api.getAddProducts as jest.Mock).mockResolvedValue(reread);
+    expect(await useAddProducts.getState().recheckSave(liveGeneration(), [docs])).toBe("failed");
+    expect(useAddProducts.getState().uncertain).not.toBeNull();
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [docs])).toBe("blocked");
+    expect(api.saveAddProducts).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["no express and no production time", ["express", "productionTime"]],
+    ["no production time", ["productionTime"]],
+    ["no express", ["express"]],
+  ])("asks for a ready time on the real Same day listing with %s, and sends Same day only once picked", async (_name, missing) => {
+    const table = clone(SERVER.sameDay.table!) as { item: Record<string, unknown> };
+    for (const field of missing) delete table.item[field];
+    const plans = await openExistingPlans({ ...SERVER.sameDay, table });
+    expect(useAddProducts.getState().drafts.ap_plans).toMatchObject({ expressReadyTime: null, readyNeedsChoice: true });
+    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [plans])).toBe("refused");
+    expect(api.saveAddProducts).not.toHaveBeenCalled();
+    useAddProducts.getState().setExpressReadyTime(plans, "same_day");
+    (api.saveAddProducts as jest.Mock).mockResolvedValueOnce(clone(SERVER.justThisUpdate.save));
+    await useAddProducts.getState().saveVisit(liveGeneration(), [plans]);
+    expect((api.saveAddProducts as jest.Mock).mock.calls[0][0].services[0].readyTime).toBe("same_day");
+  });
+
+  it("asks too on the real post-bulk table with its proof removed", () => {
+    const table = clone(SERVER.bulkTwoHours.table!) as { item: Record<string, unknown> };
+    delete table.item.express;
+    delete table.item.productionTime;
+    const service = normalizeAddProducts(catalogueOf(SERVER.bulkTwoHours.addProducts)).services.find((s) => s.id === "ap_plans")!;
+    expect(hydrateServiceDraft(service, table)).toMatchObject({ expressReadyTime: null, readyNeedsChoice: true });
+  });
+});
+
 describe("switch off, entered directly", () => {
+  it("reads nothing on Services refocus before the switch is known", async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    (api.getSettings as jest.Mock).mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    const focus: (() => void)[] = [];
+    (useFocusEffect as jest.Mock).mockImplementation((effect: () => void) => focus.push(effect));
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
+    const view = await render(<AddProductsServicesScreen />);
+    await act(async () => focus.at(-1)!());
+    await act(async () => focus.at(-1)!());
+    await act(async () => focus.at(-1)!());
+    expect(api.getAddProducts).not.toHaveBeenCalled();
+    expect(api.listMyCatalogServices).not.toHaveBeenCalled();
+    await act(async () => answer({ addProducts: { enabled: false } }));
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
+    await act(async () => focus.at(-1)!());
+    expect(api.getAddProducts).not.toHaveBeenCalled();
+    expect(api.listMyCatalogServices).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
   it("reads nothing on Review before the switch is known, home printer included", async () => {
     (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
     const load = jest.fn(async () => null);
