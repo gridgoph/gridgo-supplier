@@ -6,6 +6,7 @@ import AddProductsCategoryScreen from "@/app/shop/add-products/index";
 import AddProductsServicesScreen from "@/app/shop/add-products/[category]";
 import AddProductsPricesScreen from "@/app/shop/add-products/prices";
 import AddProductsFilesPlaceholder from "@/app/shop/add-products/files";
+import AddProductsReviewScreen from "@/app/shop/add-products/review";
 import AddProductsPackSizeSheet from "@/app/shop/add-products/pack-size";
 import AddProductsCustomUnitSheet from "@/app/shop/add-products/custom-unit";
 import AddProductsRenameRowSheet from "@/app/shop/add-products/rename-row";
@@ -14,8 +15,23 @@ import * as api from "@/lib/api";
 import { liveGeneration, setLiveOwner } from "@/lib/live";
 import { useAddProducts } from "@/store/addProducts";
 
+const mockPreventRemove: { prevent: boolean; callback: ((options: { data: { action: unknown } }) => void) | null }[] = [];
+jest.mock("expo-router/react-navigation", () => ({
+  usePreventRemove: (prevent: boolean, callback: (options: { data: { action: unknown } }) => void) => {
+    mockPreventRemove.push({ prevent, callback });
+  },
+}));
+
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), back: jest.fn() },
+  router: {
+    push: jest.fn(),
+    replace: jest.fn(),
+    navigate: jest.fn(),
+    back: jest.fn(),
+    dismiss: jest.fn(),
+    dismissTo: jest.fn(),
+  },
+  useNavigation: jest.fn(() => ({ addListener: jest.fn(() => () => undefined), dispatch: jest.fn() })),
   useLocalSearchParams: jest.fn(() => ({})),
   useFocusEffect: jest.fn(),
 }));
@@ -558,15 +574,14 @@ describe("Add products A2: Plans row rename, paging, back persistence, and switc
       params: { services: "ap_document_printing,ap_plans" },
     });
 
-    // Files & Review placeholder summarizes both pages' entries.
+    // Review summarizes both pages' entries.
     (useLocalSearchParams as jest.Mock).mockReturnValue({
       services: "ap_document_printing,ap_plans",
     });
-    const filesView = await render(<AddProductsFilesPlaceholder />);
-    expect(screen.getByTestId("add-products-files-placeholder")).toBeTruthy();
-    expect(screen.getByText(/Document printing/)).toBeTruthy();
-    expect(screen.getByText(/Plans/)).toBeTruthy();
-    await filesView.unmount();
+    const reviewView = await render(<AddProductsReviewScreen />);
+    expect(screen.getByTestId("review-summary-ap_document_printing").props.children).toBe("2 prices · from ₱10 · 15 min");
+    expect(screen.getByTestId("review-summary-ap_plans").props.children).toBe("1 price · from ₱75 · 1 hour");
+    await reviewView.unmount();
 
     await page2.unmount();
     await page1.unmount();
@@ -709,7 +724,7 @@ describe("Add products A2b: Express pair (Q5) and Stickers subtitle (Q6)", () =>
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
     const servicesView = await render(<AddProductsServicesScreen />);
     await fireEvent.press(screen.getByTestId("add-products-service-ap_document_printing"));
-    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toEqual({ checked: true });
+    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toMatchObject({ checked: true });
 
     // Page 1 of 2: Document printing
     (useLocalSearchParams as jest.Mock).mockReturnValue({
@@ -882,16 +897,16 @@ describe("Add products A2b: Express pair (Q5) and Stickers subtitle (Q6)", () =>
     expect(api.getTemplateProduct).toHaveBeenCalledTimes(2); // initial failed + 1 retry only
     expect(useAddProducts.getState().drafts.ap_plans?.existingItemId).toBe("sci_plans_1");
 
-    // Reaching Files lists Document printing and Plans once each (never duplicated).
+    // Reaching Review lists Documents and Plans once each (never duplicated).
     (useLocalSearchParams as jest.Mock).mockReturnValue({
       services: "ap_document_printing,ap_plans",
     });
-    const filesView = await render(<AddProductsFilesPlaceholder />);
-    expect(screen.getAllByText("Plans")).toHaveLength(1);
-    expect(screen.getAllByText("Document printing")).toHaveLength(1);
-    expect(screen.getByText(/2 prices · per sheet/)).toBeTruthy();
+    const reviewView = await render(<AddProductsReviewScreen />);
+    expect(screen.getAllByTestId("review-summary-ap_plans")).toHaveLength(1);
+    expect(screen.getAllByTestId("review-summary-ap_document_printing")).toHaveLength(1);
+    expect(screen.getByTestId("review-summary-ap_plans").props.children).toMatch(/^2 prices · from ₱/);
 
-    await filesView.unmount();
+    await reviewView.unmount();
     await plansAgain.unmount();
     useAddProducts.getState().leaveFlow();
   });

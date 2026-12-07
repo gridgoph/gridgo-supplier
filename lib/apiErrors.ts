@@ -28,6 +28,10 @@ export class ApiError extends Error {
 export const supplierAccountNotFoundMessage =
   "No supplier account is connected to this sign-in. Apply as a shop, or ask Operations to check your invitation.";
 
+/** A product needs one of the shop's service lines in its kind of work (`template_service_required`). */
+export const SERVICE_LINE_MISSING_MESSAGE =
+  "Add this kind of work to Services you offer first. GRIDGO only lists products under a service you have.";
+
 export function apiErrorCode(error: unknown): string {
   if (!(error instanceof ApiError)) return "";
   const body = error.body;
@@ -431,8 +435,7 @@ const MESSAGES: Record<string, string> = {
   // GRIDGO product templates (gridgo-supplier#268).
   template_price_required: "Every ticked option needs a full price above ₱0. Enter one, or untick it.",
   template_already_added: "You already have this product. Open it from Products to change its prices.",
-  template_service_required:
-    "Add this kind of work to Services you offer first. GRIDGO only lists products under a service you have.",
+  template_service_required: SERVICE_LINE_MISSING_MESSAGE,
   invalid_ready_time: "Choose when it is ready.",
   invalid_template_request: "Something in this product is missing. Check the prices and More options, then try again.",
   invalid_template_options: "This product's options changed. Go back to the list and open it again.",
@@ -945,4 +948,68 @@ export function expressExtrasError(error: unknown): string {
     default:
       return "The extra could not be saved. Check your connection and try again.";
   }
+}
+
+/**
+ * A refused Add products save (gridgo-api `docs/PRODUCT_TEMPLATES_API.md` →
+ * "Save every service"): which service and step GRIDGO names, the field, and
+ * the sentence to show. GRIDGO's own `message` is written for this flow, so it
+ * is the reason shown, except where this app already has its own words.
+ * `stale` means a listing moved on since the visit read it. Null for anything
+ * that is not a refusal GRIDGO answered (a dead connection, a 5xx).
+ */
+export type AddProductsRefusal = {
+  kind: "stale" | "lines_stale" | "refused";
+  serviceIndex: number | null;
+  step: "services" | "files" | "ready_time" | "prices";
+  /** `services[i].<field>` with the service prefix removed, or `acceptedFormats.<field>`. */
+  field: string | null;
+  /** The box or renamed row GRIDGO named beside the field (`rowNames` refusals carry one). */
+  optionKey: string | null;
+  /** GRIDGO's service line configuration changed: the catalogue and lines must be read again. */
+  refreshLines: boolean;
+  /** GRIDGO's table for the service changed under the visit (`invalid_template_options`): read it again. */
+  optionsChanged: boolean;
+  message: string;
+};
+
+const REFUSAL_STEPS = new Set(["services", "files", "ready_time", "prices"]);
+
+export function addProductsRefusal(error: unknown): AddProductsRefusal | null {
+  if (!(error instanceof ApiError) || error.status < 400 || error.status >= 500) return null;
+  if (error.status === 401) return null;
+  const body = (typeof error.body === "object" && error.body ? error.body : {}) as Record<string, unknown>;
+  const code = apiErrorCode(error);
+  const rawIndex = body.serviceIndex;
+  const serviceIndex = typeof rawIndex === "number" && Number.isSafeInteger(rawIndex) && rawIndex >= 0 ? rawIndex : null;
+  const rawField = typeof body.field === "string" ? body.field : "";
+  const field = rawField.replace(/^services\[\d+\]\.?/, "") || null;
+  const step = typeof body.step === "string" && REFUSAL_STEPS.has(body.step)
+    ? (body.step as AddProductsRefusal["step"])
+    : "prices";
+  const serverMessage = typeof body.message === "string" ? body.message.trim() : "";
+  // GRIDGO's own sentence is written for this flow; one that leaks a code or a field name is not shown.
+  const message =
+    serverMessage && !/[a-z]+_[a-z_]+|\b[a-z]+[A-Z][A-Za-z]*\b/.test(serverMessage)
+      ? serverMessage
+      : code === "template_service_required"
+        ? SERVICE_LINE_MISSING_MESSAGE
+        : humanizeApiError(error, "GRIDGO would not save these products, and nothing was changed.");
+  const optionKey = typeof body.optionKey === "string" && body.optionKey ? body.optionKey : null;
+  const kind =
+    code === "catalog_item_stale" || code === "expected_version_required" || code === "add_products_service_already_added"
+      ? "stale"
+      : code === "supplier_services_stale"
+        ? "lines_stale"
+        : "refused";
+  return {
+    kind,
+    serviceIndex,
+    step,
+    field,
+    optionKey,
+    refreshLines: code === "template_service_required",
+    optionsChanged: code === "invalid_template_options",
+    message,
+  };
 }

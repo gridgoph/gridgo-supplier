@@ -120,6 +120,16 @@ export type AddProductsReadyTime = {
   label: string;
 };
 
+/**
+ * Whether the shop can save a service's table without choosing a line
+ * (gridgo-api `GET /me/add-products` `serviceLine`): `ready` (one line in the
+ * category), `choose` (several: the save must name one) or `missing` (none).
+ */
+export type AddProductsServiceLine = {
+  status: "ready" | "choose" | "missing";
+  supplierServiceIds: string[];
+};
+
 export type AddProductsService = {
   /** Service ID from `add_products_services` (e.g. `ap_flyers`). */
   id: string;
@@ -142,6 +152,17 @@ export type AddProductsService = {
   goLive: AddProductsGoLive;
   /** The shop's own listings already made from this service. */
   addedItemIds: string[];
+  /** Each of those listings as GRIDGO stands it now: live, in review or held, with GRIDGO's reasons. */
+  added: AddedListing[];
+  /**
+   * Whether GRIDGO sent both `addedItemIds` and `added` as lists. Only an
+   * explicit empty list proves the shop has no listing here; when either is
+   * absent, `addedItemIds` and `added` are empty stand-ins and prove nothing
+   * (review C1, third confirmation).
+   */
+  listingsRead: boolean;
+  /** The shop's service lines for this service's category; null from a GRIDGO that does not say. */
+  serviceLine: AddProductsServiceLine | null;
   /** Raw wire object retained for forward compatibility with later steps. */
   raw: Record<string, unknown>;
 };
@@ -172,6 +193,11 @@ export const ADD_PRODUCTS_COPY = {
     added: "Added",
     express: "EXPRESS",
     pairExistingHint: "Already added — loads your current prices",
+    /**
+     * CEO Q4 (6 Dec 2026): with two live lines in one kind of work the shop is
+     * told to contact Operations. Wording not drawn; listed in the PR.
+     */
+    lineChooseHint: "You have more than one service line for this kind of work. Contact Operations to choose one.",
     next: "Next: Prices",
     nextLocal: "Sunod",
   },
@@ -187,6 +213,82 @@ export const ADD_PRODUCTS_COPY = {
     nextLocal: "Sunod",
     youCallIt: "you call it:",
     tapToName: "Tap to name",
+  },
+  /** "Files you accept" (reference image 5, left). */
+  files: {
+    progress: "Step 3 of 3 · Files",
+    title: "Files you accept",
+    lede: "Clients can only send what you tick.",
+    sameForAll: "Same for all my services",
+    justThis: "Just this service",
+    uploadTitle: "Files they upload",
+    uploadHint: "Up to 10 files or links per item",
+    linksTitle: "Links you accept",
+    linksHint: "For big files or designs online",
+    helper: "Big files like plans or photobooks? Tick Google Drive or WeTransfer.",
+    clientsSee: "Clients see",
+    save: "Save",
+    saveLocal: "I-save",
+  },
+  /** "Review and go live" (reference image 5, right). */
+  review: {
+    progress: "Review",
+    title: "How fast is it ready?",
+    lede: "Counted from when you accept an Express order, during your opening hours.",
+    expressCard: "GOES LIVE ON THE EXPRESS MAP",
+    /** Drawn, and said only where GRIDGO's own state supports it (issue question 4, built as B). */
+    liveOnSave: "Students can order as soon as you save.",
+    /** Drawn; kept as drawn (issue question 5). */
+    editLater: "Change prices or times anytime from Home.",
+    /** GRIDGO's own sentence for an empty table (`template_price_required`). */
+    noPrices: "Fill at least one price box.",
+    /** GRIDGO's own sentence for a ready time it cannot take (`invalid_ready_time`). */
+    chooseReady: "Choose one of this service's ready times.",
+    /** Opens the service's own prices page from Review. */
+    addPrices: "Add prices",
+    /** Re-reads the shop's lines after Operations settles them. */
+    checkLinesAgain: "Check again",
+    /** Re-reads GRIDGO after a save whose answer was lost; never sends. */
+    checkSaveAgain: "Check again",
+    sameDay: "Same day",
+    save: "Save and go live",
+    saveLocal: "I-save",
+  },
+  /** After "Save and go live": each listing as GRIDGO reports it. */
+  result: {
+    title: "Saved",
+    live: "Live",
+    inReview: "Pending review",
+    held: "On hold",
+    home: "Go to Home",
+    homeLocal: "Adto sa Home",
+  },
+  /** A listing that changed on GRIDGO while the shop worked (not drawn; issue question 7 and the PR). */
+  /** A table GRIDGO changed under the visit (`invalid_template_options`, review C3). Needs the CEO's wording. */
+  optionsChanged: {
+    lead: "GRIDGO changed this price table. Check your prices, then save again.",
+    gone: "No longer on the table:",
+    renamed: "Now called:",
+  },
+  stale: {
+    /** A ready time GRIDGO holds that the chips cannot show. */
+    otherTime: "another time",
+    gone: "It is no longer on GRIDGO. Saving adds it again.",
+    replaced: "It was replaced on GRIDGO. Saving updates the new one.",
+    acknowledge: "Got it",
+    keepMine: "Keep yours",
+    takeTheirs: "Use GRIDGO's",
+    conflictsLead: "You and GRIDGO both changed these. Choose one for each:",
+    readyTime: "Ready in",
+    unit: "Unit",
+    minimum: "Minimum order",
+  },
+  /** Leaving the flow before saving (not drawn; listed in the PR). */
+  leave: {
+    question: "Leave Add products?",
+    consequence: "What you entered here is not saved yet.",
+    confirm: "Leave",
+    cancel: "Keep editing",
   },
 } as const;
 
@@ -210,6 +312,22 @@ const readyCode = (value: unknown): ReadyTimeCode | null =>
 /** On only when GRIDGO says exactly `true`; absent, malformed or unread is off. */
 export function addProductsSwitchedOn(settings: unknown): boolean {
   return record(record(settings)?.addProducts)?.enabled === true;
+}
+
+/** `addProducts.autoApprove`: Document printing and Plans go live at save. Off unless exactly `true`. */
+export function addProductsAutoApprove(settings: unknown): boolean {
+  return record(record(settings)?.addProducts)?.autoApprove === true;
+}
+
+function normalizeServiceLine(value: unknown): AddProductsServiceLine | null {
+  const line = record(value);
+  if (!line) return null;
+  const lineStatus = line.status;
+  if (lineStatus !== "ready" && lineStatus !== "choose" && lineStatus !== "missing") return null;
+  const ids = Array.isArray(line.supplierServiceIds)
+    ? line.supplierServiceIds.filter((id): id is string => typeof id === "string" && id !== "")
+    : [];
+  return { status: lineStatus, supplierServiceIds: ids };
 }
 
 function normalizeCategory(value: unknown): AddProductsCategory | null {
@@ -397,6 +515,9 @@ function normalizeService(value: unknown): AddProductsService | null {
     addedItemIds: Array.isArray(row.addedItemIds)
       ? row.addedItemIds.filter((itemId): itemId is string => typeof itemId === "string" && itemId !== "")
       : [],
+    added: normalizeAdded(row.added),
+    listingsRead: Array.isArray(row.addedItemIds) && Array.isArray(row.added),
+    serviceLine: normalizeServiceLine(row.serviceLine),
     raw: row,
   };
 }
@@ -420,9 +541,124 @@ export function servicesIn(catalogue: AddProductsCatalogue, categoryCode: string
   return catalogue.services.filter((service) => service.categoryCode === categoryCode);
 }
 
-/** A service the shop can tick: open, and not already one of its products. */
+/**
+ * An added service that still opens for editing here: the shop's Plans table,
+ * which loads its current prices whichever way the shop reaches it (from
+ * Specialized or as Document printing's Express pair), never a second listing.
+ */
+export function editableWhenAdded(service: AddProductsService): boolean {
+  return service.express === "plans" && service.addedItemIds.length > 0 && canPairExpressCompanion(service);
+}
+
+/** A service the shop can tick: open, and not already one of its products (Plans excepted: it edits). */
 export function canTick(service: AddProductsService): boolean {
-  return service.status === "open" && service.addedItemIds.length === 0;
+  return service.status === "open" && (service.addedItemIds.length === 0 || editableWhenAdded(service));
+}
+
+/** A listing's standing as GRIDGO reports it (`added[]` on `GET /me/add-products`, `items[]` on the save). */
+export type ListingStanding = "live" | "in_review" | "held";
+
+export type AddedListing = {
+  id: string;
+  version: number | null;
+  /** Null from a GRIDGO that does not say. */
+  status: ListingStanding | null;
+  /** GRIDGO's own sentences: each hold, or why it waits for review. */
+  reasons: string[];
+};
+
+/** The reasons GRIDGO gives for a standing: each hold's message, or the review's. */
+export function standingReasons(row: Record<string, unknown>, status: ListingStanding | null): string[] {
+  const out: string[] = [];
+  if (status === "held" && Array.isArray(row.holds)) {
+    for (const hold of row.holds) {
+      const message = text(record(hold)?.message);
+      if (message) out.push(message);
+    }
+  }
+  if (status === "in_review") {
+    const message = text(record(row.review)?.message);
+    if (message) out.push(message);
+  }
+  return out;
+}
+
+export function listingStanding(value: unknown): ListingStanding | null {
+  return value === "live" || value === "in_review" || value === "held" ? value : null;
+}
+
+function normalizeAdded(value: unknown): AddedListing[] {
+  if (!Array.isArray(value)) return [];
+  const out: AddedListing[] = [];
+  for (const entry of value) {
+    const row = record(entry);
+    const id = text(row?.id);
+    if (!row || !id) continue;
+    const status = listingStanding(row.status);
+    out.push({ id, version: positiveInt(row.version), status, reasons: standingReasons(row, status) });
+  }
+  return out;
+}
+
+/** One of the shop's service lines as `GET /me/supplier-services` sends it. */
+export type ShopServiceLine = {
+  id: string;
+  categoryCode: string | null;
+  state: string;
+  version: number;
+  /** False when GRIDGO sent no version: `version` is then a stand-in, never evidence (review C1). */
+  versionRead?: false;
+  /** The files and links this line takes, as GRIDGO's codes. */
+  acceptedFormats: string[];
+};
+
+export function normalizeShopLines(body: unknown): ShopServiceLine[] {
+  const list = record(body)?.services;
+  if (!Array.isArray(list)) return [];
+  const out: ShopServiceLine[] = [];
+  for (const entry of list) {
+    const row = record(entry);
+    const id = text(row?.id);
+    if (!row || !id) continue;
+    out.push({
+      id,
+      categoryCode: text(row.categoryCode),
+      state: text(row.state) ?? "",
+      version: positiveInt(row.version) ?? 1,
+      ...(positiveInt(row.version) === null ? { versionRead: false as const } : {}),
+      // Codes, or format records ({ code, … }) as a listing projects them.
+      acceptedFormats: Array.isArray(row.acceptedFormats)
+        ? row.acceptedFormats
+            .map((format) => (typeof format === "string" ? format : text(record(format)?.code)))
+            .filter((code): code is string => typeof code === "string" && code !== "")
+        : [],
+    });
+  }
+  return out;
+}
+
+/**
+ * Which of the shop's lines a service's table is saved under
+ * (`supplierServiceId`). `ready`: GRIDGO uses the one line, nothing is sent.
+ * `choose`: the live one (CEO Q4); two live lines, or none, and the shop is
+ * told to contact Operations. `missing`: the shop has no line in that kind of
+ * work. `unknown` while the shop's lines have not been read.
+ */
+export type LineChoice =
+  | { ok: true; supplierServiceId: string | null }
+  | { ok: false; reason: "missing" | "contact_operations" | "unknown" };
+
+export function lineChoiceFor(service: AddProductsService, lines: ShopServiceLine[] | null): LineChoice {
+  const line = service.serviceLine;
+  if (!line) return { ok: false, reason: "unknown" };
+  if (line.status === "ready") return { ok: true, supplierServiceId: null };
+  if (line.status === "missing") return { ok: false, reason: "missing" };
+  if (!lines) return { ok: false, reason: "unknown" };
+  const live = line.supplierServiceIds.filter((id) => lines.some((row) => row.id === id && row.state === "live"));
+  if (live.length === 1) return { ok: true, supplierServiceId: live[0] };
+  // More than one line and not exactly one live: the shop cannot pick here
+  // (CEO Q4), and GRIDGO's default line is never relied on (review C3).
+  return { ok: false, reason: "contact_operations" };
 }
 
 /**
@@ -455,6 +691,14 @@ export function expressPairCompanion(
   );
 }
 
+/**
+ * Whether Plans can join Document printing's Express pair: only where GRIDGO
+ * says the shop can save Plans (review 358 F1), else offered unticked with why.
+ */
+export function expressPairAvailable(companion: AddProductsService, lines: ShopServiceLine[] | null): LineChoice {
+  return lineChoiceFor(companion, lines);
+}
+
 /** Clear wording for the extra Express-pair choice under Document printing. */
 export function expressPairLabel(companion: AddProductsService): string {
   return `Also set ${companion.name} prices (Express)`;
@@ -485,7 +729,7 @@ export function selectedServicesFor(
   catalogue: AddProductsCatalogue | null,
   categoryCode: string,
   picked: string[],
-  options: { pairWithPlans?: boolean } = {},
+  options: { pairWithPlans?: boolean; lines?: ShopServiceLine[] | null } = {},
 ): AddProductsService[] {
   if (!catalogue || picked.length === 0) return [];
   const out: AddProductsService[] = [];
@@ -498,7 +742,7 @@ export function selectedServicesFor(
     }
     if (options.pairWithPlans && service.express === "documents") {
       const companion = expressPairCompanion(catalogue, service);
-      if (companion && !seen.has(companion.id)) {
+      if (companion && !seen.has(companion.id) && expressPairAvailable(companion, options.lines ?? null).ok) {
         seen.add(companion.id);
         out.push(companion);
       }

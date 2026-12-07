@@ -5,7 +5,12 @@ import { AddProductsSymbol } from "@/components/addProducts/AddProductsSymbol";
 import { SoonPill } from "@/components/addProducts/SoonPill";
 import { Pressable } from "@/components/Pressable";
 import { useThemeColors } from "@/hooks/useTheme";
-import { ADD_PRODUCTS_COPY, expressPairLabel, type AddProductsService } from "@/lib/addProducts";
+import {
+  ADD_PRODUCTS_COPY,
+  editableWhenAdded,
+  expressPairLabel,
+  type AddProductsService,
+} from "@/lib/addProducts";
 
 type Props = {
   service: AddProductsService;
@@ -21,7 +26,10 @@ type Props = {
 export function ServiceRow({ service, ticked, onToggle }: Props) {
   const colors = useThemeColors();
   const soon = service.status === "soon";
-  const added = !soon && service.addedItemIds.length > 0;
+  // An added Plans table still ticks: it opens with its current prices (never a second listing).
+  const editsExisting = editableWhenAdded(service);
+  const added = !soon && service.addedItemIds.length > 0 && !editsExisting;
+  const subtitle = editsExisting ? ADD_PRODUCTS_COPY.services.pairExistingHint : service.subtitle;
   const testID = `add-products-service-${service.id}`;
 
   const body = (
@@ -42,8 +50,8 @@ export function ServiceRow({ service, ticked, onToggle }: Props) {
             </View>
           ) : null}
         </View>
-        {service.subtitle ? (
-          <Text className={soon ? "text-body text-text-muted" : "text-body text-text-secondary"}>{service.subtitle}</Text>
+        {subtitle ? (
+          <Text className={soon ? "text-body text-text-muted" : "text-body text-text-secondary"}>{subtitle}</Text>
         ) : null}
       </View>
       {soon ? <SoonPill /> : null}
@@ -112,21 +120,27 @@ export function ExpressPairChoice({
   companion,
   checked,
   onToggle,
+  unavailableReason = null,
 }: {
   companion: AddProductsService;
   checked: boolean;
-  onToggle: () => void;
+  /** Absent while GRIDGO says the shop cannot save Plans: the row stays unticked. */
+  onToggle?: () => void;
+  /** Why the shop cannot save Plans (GRIDGO's service-line answer), shown instead of the hint. */
+  unavailableReason?: string | null;
 }) {
   const colors = useThemeColors();
   const label = expressPairLabel(companion);
   const existing = companion.addedItemIds.length > 0;
-  const hint = existing ? ADD_PRODUCTS_COPY.services.pairExistingHint : companion.subtitle;
+  const disabled = !onToggle;
+  const hint = unavailableReason ?? (existing ? ADD_PRODUCTS_COPY.services.pairExistingHint : companion.subtitle);
 
   return (
     <Pressable
       onPress={onToggle}
       accessibilityRole="checkbox"
-      accessibilityState={{ checked }}
+      disabled={disabled}
+      accessibilityState={{ checked, disabled }}
       accessibilityLabel={hint ? `${label}. ${hint}` : label}
       testID={`add-products-pair-${companion.id}`}
       className={
@@ -138,7 +152,11 @@ export function ExpressPairChoice({
     >
       <View className="min-w-0 flex-1">
         <Text className="text-body font-bold text-text-primary">{label}</Text>
-        {hint ? <Text className="text-caption text-text-secondary">{hint}</Text> : null}
+        {hint ? (
+          <Text className={unavailableReason ? "text-caption text-text-muted" : "text-caption text-text-secondary"}>
+            {hint}
+          </Text>
+        ) : null}
       </View>
       <View
         className={
