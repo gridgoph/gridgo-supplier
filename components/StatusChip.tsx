@@ -55,6 +55,12 @@ type Props = {
   icon: StatusIconName;
   /** Wrap a long label onto a second line instead of cutting it, on a narrow tile. */
   wrap?: boolean;
+  /**
+   * Label in primary ink, the tone kept on the border and icon. For a tone
+   * whose own colour is too light to read as 12pt text (Light warning,
+   * #F57F17 on white, is 2.65:1).
+   */
+  inkLabel?: boolean;
 };
 
 const TONE = {
@@ -69,7 +75,7 @@ const TONE = {
  * Colour never carries meaning alone. A status is always icon + label +
  * colour, so the screen stays readable in grayscale and to a screen reader.
  */
-export function StatusChip({ tone, label, icon, wrap = false }: Props) {
+export function StatusChip({ tone, label, icon, wrap = false, inkLabel = false }: Props) {
   const colors = useThemeColors();
   const style = TONE[tone];
   const Icon = ICONS[icon];
@@ -86,7 +92,7 @@ export function StatusChip({ tone, label, icon, wrap = false }: Props) {
       <View testID="status-chip-icon">
         <Icon size={13} color={colors[style.token]} strokeWidth={2} />
       </View>
-      <Text className={`shrink text-caption ${style.text}`} numberOfLines={wrap ? 2 : 1}>
+      <Text className={`shrink text-caption ${inkLabel ? "text-text-primary" : style.text}`} numberOfLines={wrap ? 2 : 1}>
         {label}
       </Text>
     </View>

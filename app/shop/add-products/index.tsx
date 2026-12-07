@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { router, type Href } from "expo-router";
+import { router, useNavigation, type Href } from "expo-router";
+import { usePreventRemove } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddProductsProgress } from "@/components/addProducts/AddProductsProgress";
@@ -10,10 +11,12 @@ import { ErrorNotice } from "@/components/ErrorNotice";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import { ADD_PRODUCTS_COPY as COPY } from "@/lib/addProducts";
+import { visitExit, type StackStateLike } from "@/lib/addProductsLeave";
 import { liveGeneration } from "@/lib/live";
-import { useAddProducts, useAddProductsVisit } from "@/store/addProducts";
+import { askLeaveVisit, useAddProducts, useAddProductsVisit, useVisitField, visitHasEntries } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
+const RESULT = "/shop/add-products/result" as Href;
 
 /**
  * Add products, step 1: Category (gridgo-supplier#347).
@@ -27,6 +30,45 @@ export default function AddProductsCategoryScreen() {
   const insets = useSafeAreaInsets();
   const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
   const [attempt, setAttempt] = useState(0);
+  const navigation = useNavigation();
+  const hasEntries = useVisitField((state) => visitHasEntries(state), false);
+  const completed = useVisitField((state) => state.completed, false);
+  const leaving = useVisitField((state) => state.leaving, null);
+  const [leaveAction, setLeaveAction] = useState<Parameters<typeof navigation.dispatch>[0] | null>(null);
+
+  // The visit's one leave guard (review B3): leaving the flow (this is its first screen) asks
+  // once before ticks and typed prices are dropped. The supported prevention hook covers
+  // hardware back, the header chevron and the swipe alike; the question is shared, so a
+  // second removal while it is open does not ask again.
+  usePreventRemove(hasEntries && !completed && !leaving, ({ data }) => {
+    void askLeaveVisit("self").then((leave) => {
+      // Stand the guard down first; the same removal goes through on the next render.
+      if (leave) setLeaveAction(data.action);
+    });
+  });
+
+  useEffect(() => {
+    if (leaveAction) navigation.dispatch(leaveAction);
+  }, [leaveAction, navigation]);
+
+  // A later step asked and the shop said Leave: one targeted pop takes this screen and every step
+  // above it off, landing on the screen the shop started from (review B3).
+  useEffect(() => {
+    if (leaving !== "flow") return;
+    const parent = navigation.getParent();
+    const exit = visitExit(navigation.getState() as StackStateLike, parent?.getState() as StackStateLike | undefined);
+    if (!exit) return;
+    (exit.on === "parent" && parent ? parent : navigation).dispatch(exit.action);
+  }, [leaving, navigation]);
+
+  // A confirmed save ends the flow wherever the shop is in it: the steps come
+  // off the stack and the result takes this screen's place, so back from the
+  // result goes where the shop came from (review B3).
+  useEffect(() => {
+    if (!completed) return;
+    router.dismissTo("/shop/add-products" as Href);
+    router.replace(RESULT);
+  }, [completed]);
 
   useEffect(() => {
     let active = true;

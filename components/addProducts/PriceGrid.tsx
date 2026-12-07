@@ -25,6 +25,10 @@ type Props = {
   onChangeCell: (optionKey: string, rawInput: string) => void;
   onSelectExtra?: (extraKey: string) => void;
   onRenameRow?: (row: AddProductsTableRow) => void;
+  /** The box GRIDGO refused on the last save, outlined in error until edited. */
+  refusedKey?: string | null;
+  /** The renamable row whose name GRIDGO refused, outlined until renamed. */
+  refusedRowKey?: string | null;
 };
 
 /**
@@ -43,6 +47,8 @@ export function PriceGrid({
   onChangeCell,
   onSelectExtra,
   onRenameRow,
+  refusedKey = null,
+  refusedRowKey = null,
 }: Props) {
   const colors = useThemeColors();
   const unitNoun = boxUnitNoun(unit);
@@ -134,7 +140,11 @@ export function PriceGrid({
                       : `${row.label}. Tap to name what you call it`
                   }
                   testID={`price-row-rename-${row.key}`}
-                  className="gg-touch min-w-0 flex-1 justify-center pr-2"
+                  className={
+                    refusedRowKey === row.key
+                      ? "gg-touch min-w-0 flex-1 justify-center rounded-field border-2 border-error px-1"
+                      : "gg-touch min-w-0 flex-1 justify-center pr-2"
+                  }
                   style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
                 >
                   {rowBody}
@@ -147,7 +157,7 @@ export function PriceGrid({
                 {table.columns.map((col) => {
                   const key = optionKeyFor(row.key, col.key, activeExtra?.key ?? null);
                   const val = cellInputs[key] ?? "";
-                  const hasError = cellPriceError(val) !== null;
+                  const hasError = cellPriceError(val) !== null || key === refusedKey;
                   const boxLabel = [
                     activeExtra?.label,
                     customName ? `${customName} (${row.label})` : row.label,

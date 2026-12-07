@@ -59,13 +59,166 @@ export type ServicePriceDraft = {
   chosenMinimumPieces: number | null;
   /** Ready-time chip code for regular services, null for Express services. */
   readyTime: ReadyTimeCode | null;
+  /** Express ready time (minutes, or Plans `"same_day"`), chosen on Review; null for regular services. */
+  expressReadyTime: number | "same_day" | null;
+  /** Prices GRIDGO held for `existingItemId` when this visit read it, to say what changed if it moves on. */
+  savedPrices: PricedOption[];
   /** Shop's custom labels for `renamable: true` rows (e.g. `{ blue_paper: "Blueprint" }`). */
   rowNames: Record<string, string>;
   /** Active extra-axis key (e.g. `"a4"` / `"a3"` on Stickers), null when there is no extraAxis. */
   activeExtraKey: string | null;
   /** Notice shown when unit changes after prices were already typed (plan section 3.3). */
   unitChangedNotice: string | null;
+  /**
+   * The table as GRIDGO held it when this visit read it (null for a new
+   * listing): what the shop changed is measured against it, so a listing that
+   * moves on keeps the shop's own edits and takes GRIDGO's for the rest.
+   */
+  baseline?: TableSnapshot | null;
+  /**
+   * What GRIDGO held for `existingItemId` beyond the table when this visit
+   * read it: the facts a save that may have landed is checked against.
+   */
+  savedListing?: SavedListing | null;
+  /**
+   * GRIDGO's effective ready time is one the chips cannot show (a bulk edit
+   * to another time, or Same day no longer proved): nothing is sent until the
+   * shop picks a chip, so GRIDGO's newer value is never overwritten unseen.
+   */
+  readyNeedsChoice?: boolean;
 };
+
+/** A listing's files, line and version as `GET /me/template-products/:id` sends them. */
+export type SavedListing = {
+  version: number | null;
+  supplierServiceId: string | null;
+  /** `template.filesMode`, or `just_this` for an `override` listing saved before the mode was kept. */
+  filesMode: "same_for_all" | "just_this" | null;
+  /** The listing's effective accepted files (its own or its line's), sorted. */
+  acceptedFormats: string[];
+};
+
+/**
+ * GRIDGO's ready-time chips as production times (gridgo-api
+ * `READY_TIME_CHIPS`): how a projected `productionTime` is read back as a chip.
+ */
+const READY_CHIP_TIMES: Record<string, { mode: "same_day"; hours: number } | { mode: "days"; minDays: number; maxDays: number }> = {
+  same_day: { mode: "same_day", hours: 2 },
+  next_day: { mode: "days", minDays: 1, maxDays: 1 },
+  "2_3_days": { mode: "days", minDays: 2, maxDays: 3 },
+  "4_7_days": { mode: "days", minDays: 4, maxDays: 7 },
+};
+
+type ProductionTime = { mode: "same_day"; hours: number } | { mode: "days"; minDays: number; maxDays: number };
+
+function productionTimeOf(value: unknown): ProductionTime | null {
+  const row = asRecord(value);
+  if (row?.mode === "same_day" && typeof row.hours === "number" && row.hours > 0) return { mode: "same_day", hours: row.hours };
+  if (row?.mode === "days" && typeof row.minDays === "number" && typeof row.maxDays === "number")
+    return { mode: "days", minDays: row.minDays, maxDays: row.maxDays };
+  return null;
+}
+
+function sameProductionTime(a: ProductionTime, b: ProductionTime): boolean {
+  if (a.mode === "same_day" && b.mode === "same_day") return a.hours === b.hours;
+  if (a.mode === "days" && b.mode === "days") return a.minDays === b.minDays && a.maxDays === b.maxDays;
+  return false;
+}
+
+/**
+ * The Express ready time GRIDGO projects for a listing (review C2): its
+ * effective `productionTime`, never the stored chip alone, because a bulk
+ * edit moves the production time and leaves `template.readyTime` behind.
+ * Same day is kept only while the production time still proves it (two
+ * hours, as GRIDGO stores it); `undefined` means the chips cannot show it.
+ */
+export function effectiveExpressReady(
+  service: AddProductsService,
+  template: Record<string, unknown> | null,
+  productionTime: unknown,
+  /** The listing's own `express` projection, as GRIDGO sent it. */
+  listingExpress: unknown,
+): number | "same_day" | undefined {
+  const express = service.expressReadyMinutes;
+  if (!express) return undefined;
+  const stored = template?.readyTime;
+  // Same day (ready before closing) is GRIDGO's `readyByClose`, which the listing GET does not
+  // project; the stored `template.readyTime` outlives it. GRIDGO's bulk ready-time route ends it
+  // and turns `express` off while leaving "same_day" stored with the same two hours. So the stored
+  // chip is never evidence on its own (review C2): with no `productionTime` nothing is read, Same
+  // day needs `express: true` with two hours, and a stored Same day with no `express` at all asks
+  // the shop. Undefined means no chip is chosen and the shop picks one before saving.
+  const effective = productionTimeOf(productionTime);
+  if (!effective || effective.mode !== "same_day") return undefined;
+  const sameDayStored = stored === "same_day" && express.sameDay === true;
+  if (sameDayStored && typeof listingExpress !== "boolean") return undefined;
+  const sameDayProved = sameDayStored && listingExpress === true;
+  if (sameDayProved && sameProductionTime(effective, READY_CHIP_TIMES.same_day)) return "same_day";
+  const minutes = Math.round(effective.hours * 60);
+  return express.choices.includes(minutes) ? minutes : undefined;
+}
+
+/** The regular ready chip GRIDGO projects for a listing, read from its production time (review C2). */
+export function effectiveReadyChip(
+  service: AddProductsService,
+  template: Record<string, unknown> | null,
+  productionTime: unknown,
+): ReadyTimeCode | undefined {
+  const choices = service.readyChips?.choices ?? [];
+  const stored = typeof template?.readyTime === "string" ? (template.readyTime as ReadyTimeCode) : null;
+  const effective = productionTimeOf(productionTime);
+  if (!effective) return stored && choices.includes(stored) ? stored : undefined;
+  if (stored && choices.includes(stored) && READY_CHIP_TIMES[stored] && sameProductionTime(effective, READY_CHIP_TIMES[stored]))
+    return stored;
+  return choices.find((code) => READY_CHIP_TIMES[code] && sameProductionTime(effective, READY_CHIP_TIMES[code]));
+}
+
+/** A format code from either projection: a code, or a record with `code`. */
+export function formatCodeOf(format: unknown): string {
+  if (typeof format === "string") return format;
+  const code = format && typeof format === "object" ? (format as { code?: unknown }).code : null;
+  return typeof code === "string" ? code : "";
+}
+
+function savedListingOf(item: Record<string, unknown>, template: Record<string, unknown> | null, version: number | null): SavedListing {
+  const mode = template?.filesMode;
+  // GRIDGO projects a listing's formats as records ({ code, inputKind, … }); a line's as codes.
+  const formats = Array.isArray(item.acceptedFormats) ? item.acceptedFormats.map(formatCodeOf).filter((code) => code !== "") : [];
+  return {
+    version,
+    supplierServiceId: typeof item.supplierServiceId === "string" ? item.supplierServiceId : null,
+    filesMode:
+      mode === "same_for_all" || mode === "just_this"
+        ? mode
+        : item.fileFormatMode === "override"
+          ? "just_this"
+          : item.fileFormatMode === "inherit"
+            ? "same_for_all"
+            : null,
+    acceptedFormats: [...formats].sort(),
+  };
+}
+
+/** The fields of a price table a save writes, as comparable values. */
+export type TableSnapshot = {
+  cells: Record<string, string>;
+  unit: ServiceUnitSelection;
+  minimum: number | null;
+  readyTime: ReadyTimeCode | null;
+  express: number | "same_day" | null;
+  rowNames: Record<string, string>;
+};
+
+export function snapshotOf(draft: ServicePriceDraft): TableSnapshot {
+  return {
+    cells: { ...draft.cellInputs },
+    unit: { ...draft.unit },
+    minimum: draft.minimumOrderPieces,
+    readyTime: draft.readyTime,
+    express: draft.expressReadyTime,
+    rowNames: { ...draft.rowNames },
+  };
+}
 
 /** Stable option key matching gridgo-api `derivedOptions`: `<row>.<column>[.<extra>]`. */
 export function optionKeyFor(rowKey: string, columnKey: string, extraKey?: string | null): string {
@@ -359,6 +512,8 @@ export function defaultServiceDraft(service: AddProductsService): ServicePriceDr
     minimumOrderPieces,
     chosenMinimumPieces,
     readyTime: service.readyChips?.default ?? null,
+    expressReadyTime: service.express ? (service.expressReadyMinutes?.default ?? null) : null,
+    savedPrices: [],
     rowNames: {},
     activeExtraKey: service.table?.extraAxis?.values[0]?.key ?? null,
     unitChangedNotice: null,
@@ -460,11 +615,22 @@ export function hydrateServiceDraft(
     }
   }
 
-  // Regular ready-time chip (when applicable).
+  // The ready time GRIDGO projects now (review C2): a chip only where it still shows it exactly.
   let readyTime = base.readyTime;
-  if (service.readyChips && typeof template?.readyTime === "string") {
-    const candidate = template.readyTime as ReadyTimeCode;
-    if (service.readyChips.choices.includes(candidate)) readyTime = candidate;
+  let expressReadyTime = base.expressReadyTime;
+  let readyNeedsChoice = false;
+  if (service.express && service.expressReadyMinutes) {
+    const effective = effectiveExpressReady(service, template, item.productionTime, item.express);
+    if (effective === undefined) {
+      expressReadyTime = null;
+      readyNeedsChoice = true;
+    } else expressReadyTime = effective;
+  } else if (service.readyChips) {
+    const effective = effectiveReadyChip(service, template, item.productionTime);
+    if (effective === undefined) {
+      readyTime = null;
+      readyNeedsChoice = true;
+    } else readyTime = effective;
   }
 
   // Renamable row names from `template.rowNames`, falling back to `item.table.rows[].shopName`.
@@ -509,7 +675,7 @@ export function hydrateServiceDraft(
   }
   const prices = derivePricedOptions(service, cellInputs);
 
-  return {
+  const hydrated: ServicePriceDraft = {
     ...base,
     existingItemId,
     existingItemVersion,
@@ -520,9 +686,14 @@ export function hydrateServiceDraft(
     minimumOrderPieces,
     chosenMinimumPieces,
     readyTime,
+    expressReadyTime,
+    savedPrices: prices,
     rowNames,
     unitChangedNotice: null,
+    savedListing: savedListingOf(item, template, existingItemVersion),
+    readyNeedsChoice,
   };
+  return { ...hydrated, baseline: snapshotOf(hydrated) };
 }
 
 /** Bottom "Clients see" bar text split into bold service name + plain details. */

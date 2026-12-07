@@ -16,8 +16,23 @@ import { useAddProducts } from "@/store/addProducts";
 let mockFocusCallbacks: (() => (() => void) | void)[] = [];
 let mockFocusCleanups: (() => void)[] = [];
 
+const mockPreventRemove: { prevent: boolean; callback: ((options: { data: { action: unknown } }) => void) | null }[] = [];
+jest.mock("expo-router/react-navigation", () => ({
+  usePreventRemove: (prevent: boolean, callback: (options: { data: { action: unknown } }) => void) => {
+    mockPreventRemove.push({ prevent, callback });
+  },
+}));
+
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), back: jest.fn() },
+  router: {
+    push: jest.fn(),
+    replace: jest.fn(),
+    navigate: jest.fn(),
+    back: jest.fn(),
+    dismiss: jest.fn(),
+    dismissTo: jest.fn(),
+  },
+  useNavigation: jest.fn(() => ({ addListener: jest.fn(() => () => undefined), dispatch: jest.fn() })),
   useLocalSearchParams: jest.fn(() => ({})),
   useFocusEffect: (callback: () => (() => void) | void) => {
     const { useEffect } = jest.requireActual<typeof import("react")>("react");
@@ -398,7 +413,7 @@ describe("Step 2: Services", () => {
     await fireEvent.press(screen.getByTestId("add-products-service-ap_document_printing"));
     const pairRow = screen.getByTestId("add-products-pair-ap_plans");
     expect(pairRow).toBeTruthy();
-    expect(pairRow.props.accessibilityState).toEqual({ checked: true });
+    expect(pairRow.props.accessibilityState).toMatchObject({ checked: true });
     expect(screen.getByText("Also set Plans prices (Express)")).toBeTruthy();
     expect(screen.getByTestId("add-products-selected").props.children).toBe("Document printing, Plans");
 
@@ -419,11 +434,11 @@ describe("Step 2: Services", () => {
 
     // Unticking Plans keeps Document printing + ID photos; unticking ID photos leaves Document printing alone.
     await fireEvent.press(screen.getByTestId("add-products-pair-ap_plans"));
-    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toEqual({ checked: false });
+    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toMatchObject({ checked: false });
     expect(screen.getByTestId("add-products-selected").props.children).toBe("Document printing, ID photos");
 
     await fireEvent.press(screen.getByTestId("add-products-service-ap_id_photos"));
-    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toEqual({ checked: false });
+    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toMatchObject({ checked: false });
     expect(screen.getByTestId("add-products-selected").props.children).toBe("Document printing");
     await fireEvent.press(screen.getByTestId("add-products-next"));
     expect(router.push).toHaveBeenLastCalledWith({
@@ -435,7 +450,7 @@ describe("Step 2: Services", () => {
     await fireEvent.press(screen.getByTestId("add-products-service-ap_document_printing"));
     expect(screen.queryByTestId("add-products-pair-ap_plans")).toBeNull();
     await fireEvent.press(screen.getByTestId("add-products-service-ap_document_printing"));
-    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toEqual({ checked: true });
+    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toMatchObject({ checked: true });
 
     await view.unmount();
   });
@@ -471,7 +486,7 @@ describe("Step 2: Services", () => {
 
     expect(await screen.findByText("DOCUMENTS & PUBLICATIONS")).toBeTruthy();
     await fireEvent.press(screen.getByTestId("add-products-service-ap_document_printing"));
-    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toEqual({ checked: true });
+    expect(screen.getByTestId("add-products-pair-ap_plans").props.accessibilityState).toMatchObject({ checked: true });
     expect(screen.getByText("Also set Plans prices (Express)")).toBeTruthy();
     expect(screen.getByText(/loads your current prices/i)).toBeTruthy();
 

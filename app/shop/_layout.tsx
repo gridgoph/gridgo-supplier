@@ -28,6 +28,8 @@ export default function ShopLayout() {
       <Stack.Screen name="add-products/[category]" options={{ title: "Add products" }} />
       <Stack.Screen name="add-products/prices" options={{ title: "Add products" }} />
       <Stack.Screen name="add-products/files" options={{ title: "Add products" }} />
+      <Stack.Screen name="add-products/review" options={{ title: "Add products" }} />
+      <Stack.Screen name="add-products/result" options={{ title: "Add products" }} />
       <Stack.Screen name="add-products/pack-size" options={sheetScreenOptions(scheme)} />
       <Stack.Screen name="add-products/custom-unit" options={sheetScreenOptions(scheme)} />
       <Stack.Screen name="add-products/rename-row" options={sheetScreenOptions(scheme)} />
