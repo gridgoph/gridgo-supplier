@@ -19,8 +19,9 @@ import { askPriceSwitchedOn, noPricesYet } from "@/lib/askPrice";
  * `askPrice` reads both. `addProducts` reads `GET /settings` alone, and Home
  * passes it only where the entry may show: for an approved Owner that read is
  * the Ask price one already made, and a shop still with Operations (no Ask
- * price read) makes one settings read only once its board page already shows
- * an Add products listing, since Review promised it this entry.
+ * price read) makes one settings read only when its board page shows an Add
+ * products listing or cannot tell (a longer board), since Review promised it
+ * this entry. A complete page with none makes no read.
  * The switch counts only once this focus's read has settled: an "on" from an
  * earlier visit shows nothing while the new read is out. Owner only: a failed
  * or refused read is no banner and no entry.

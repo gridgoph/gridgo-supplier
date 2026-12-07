@@ -238,6 +238,36 @@ describe("Home's Change prices or times", () => {
     expect(getAddProducts).not.toHaveBeenCalled();
   });
 
+  it("finds a pending Owner's saved service beyond the first board page: one settings read, then one catalogue read", async () => {
+    // Twenty listings of its own on the page Home reads; the Add products table it just saved is the 21st.
+    switchOn(true);
+    board(Array.from({ length: 20 }, (_, i) => listing(`item_custom_${i}`)), 21);
+    (getAddProducts as jest.Mock).mockResolvedValue({
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((s) =>
+        s.id === "ap_flyers" ? { ...s, addedItemIds: ["item_21"], added: [{ id: "item_21", version: 1, status: "held", holds: [] }] } : s,
+      ),
+    });
+    useSession.setState({ user: { ...owner, verificationStatus: "pending" } });
+    await render(<HomeScreen />);
+    // Review told this shop it can change prices from Home: the entry is there.
+    expect(await screen.findByTestId("home-change-prices")).toBeTruthy();
+    expect(getSettings).toHaveBeenCalledTimes(1);
+    expect(getAddProducts).toHaveBeenCalledTimes(1);
+    expect(getExpressSettings).not.toHaveBeenCalled();
+  });
+
+  it("makes the one settings read and nothing more for a pending Owner with a long board while the switch is off", async () => {
+    switchOn(false);
+    board(Array.from({ length: 20 }, (_, i) => listing(`item_custom_${i}`)), 21);
+    useSession.setState({ user: { ...owner, verificationStatus: "pending" } });
+    await render(<HomeScreen />);
+    await waitFor(() => expect(getSettings).toHaveBeenCalledTimes(1));
+    await screen.findByText("Sample Print Hub");
+    expect(getAddProducts).not.toHaveBeenCalled();
+    expect(screen.queryByTestId("home-change-prices")).toBeNull();
+  });
+
   it.each([true, false])(
     "makes no request at all for a shop with Operations whose board shows no Add products listing (switch on: %s)",
     async (enabled) => {

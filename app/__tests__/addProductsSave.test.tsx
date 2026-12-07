@@ -793,10 +793,18 @@ describe("Opened from Home to change prices or times (CEO answer of 7 December 2
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
       new ApiError(400, { error: "invalid_template_options", message: "Choose options from the table.", serviceIndex: 0, field: "prices[1]" }),
     );
-    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [docs])).toBe("refused");
+    // The refusal re-reads the table, which the open screens draw: inside act.
+    let outcome: unknown;
+    await act(async () => {
+      outcome = await useAddProducts.getState().saveVisit(liveGeneration(), [docs]);
+    });
+    expect(outcome).toBe("refused");
     expect(useAddProducts.getState().drafts[docs.id].unshownPrices).toEqual(["Full colour / A4 (₱15)"]);
     // Alone it is not sent again.
-    expect(await useAddProducts.getState().saveVisit(liveGeneration(), [docs])).toBe("blocked");
+    await act(async () => {
+      outcome = await useAddProducts.getState().saveVisit(liveGeneration(), [docs]);
+    });
+    expect(outcome).toBe("blocked");
     expect(api.saveAddProducts).toHaveBeenCalledTimes(1);
     // Beside another service, only that one goes.
     const fresh = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!;
@@ -805,7 +813,9 @@ describe("Opened from Home to change prices or times (CEO answer of 7 December 2
       useAddProducts.getState().setCellPrice(flyers, `${flyers.table!.rows[0].key}.${flyers.table!.columns[0].key}`, "450");
     });
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
-    await useAddProducts.getState().saveVisit(liveGeneration(), [fresh, flyers]);
+    await act(async () => {
+      await useAddProducts.getState().saveVisit(liveGeneration(), [fresh, flyers]);
+    });
     const sent = (api.saveAddProducts as jest.Mock).mock.calls[1][0];
     expect(sent.services.map((x: { addProductsServiceId: string }) => x.addProductsServiceId)).toEqual(["ap_flyers"]);
     await category.unmount();

@@ -294,14 +294,17 @@ export default function HomeScreen() {
     page this screen already read and the settings read it already makes; only
     a board longer than that page, with the switch on, asks GRIDGO once more.
     A shop with Operations makes no settings read today: it makes one only
-    once its board page shows an Add products listing, because Review told it
-    it could change prices from Home.
+    when its board page shows an Add products listing or cannot tell (the
+    board is longer than the page), because Review told it it could change
+    prices from Home. A complete page with none still asks nothing.
   */
   const savedOnBoard = boardOpen ? savedAddProductsOnBoard(listings, boardTotal) : boardRead.error ? null : false;
   // No live Documents price yet (gridgo-api#530): the Owner is invited to set them.
   const { noPricesYet: askPriceBanner, addProductsOn } = useHomeSettings(
     isShopOwner(user) && !waitingOnOps,
-    isShopOwner(user) && !staff && (savedOnBoard === true || (savedOnBoard === null && !waitingOnOps)),
+    // A page that cannot tell (a longer board, or a failed read) asks once, for a shop with Operations too:
+    // its first saved table can sit beyond the page Home reads, and Review promised it this entry.
+    isShopOwner(user) && !staff && savedOnBoard !== false,
   );
   const changePrices = useSavedAddProducts(addProductsOn, savedOnBoard);
   // Not over a half-finished sign-up: its card is the one thing to do first.
