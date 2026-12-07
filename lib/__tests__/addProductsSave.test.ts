@@ -1,11 +1,14 @@
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
-import { lineChoiceFor, normalizeAddProducts, type AddProductsService } from "@/lib/addProducts";
+import { ADD_PRODUCTS_COPY, lineChoiceFor, normalizeAddProducts, type AddProductsCatalogue, type AddProductsService } from "@/lib/addProducts";
 import { defaultServiceDraft, hydrateServiceDraft, type ServicePriceDraft } from "@/lib/addProductsPricing";
 import { SERVER, clone } from "@/lib/__fixtures__/addProductsServerFixtures";
 import {
   DEFAULT_FILES_CHOICE,
   buildSaveBody,
+  currentFilesChoice,
   judgeAttempt,
+  reviewGoLiveLine,
+  visitGoesLiveAtSave,
   type ServiceEvidence,
   chosenExpressReady,
   expressReadyChoices,
@@ -209,10 +212,10 @@ describe("the save body", () => {
     expect(refused.ok).toBe(false);
     if (refused.ok) return;
     expect(refused.refusal.step).toBe("services");
-    expect(refused.refusal.message).toMatch(/Contact Operations/);
+    expect(refused.refusal.message).toMatch(/Contact GRIDGO support/);
 
     expect(refused.refusal.message).toBe(
-      "You have more than one service line for this kind of work. Contact Operations to choose one.",
+      "You have more than one service line for this kind of work. Contact GRIDGO support to choose one.",
     );
     // None live: never saved without a line, nor on GRIDGO's default one (review C3); the lines can be read again.
     const noneLive = lines.map((l) => ({ ...l, state: "suspended" }));
@@ -222,7 +225,7 @@ describe("the save body", () => {
     expect(held.refusal).toMatchObject({
       step: "services",
       recheckLines: true,
-      message: "You have more than one service line for this kind of work. Contact Operations to choose one.",
+      message: "You have more than one service line for this kind of work. Contact GRIDGO support to choose one.",
     });
 
     const missing = { ...flyers, serviceLine: { status: "missing" as const, supplierServiceIds: [] } };
@@ -368,5 +371,190 @@ describe("whether a lost save landed (review C1), from GRIDGO's own reads", () =
     delete versionless.item.version;
     const current = hydrateServiceDraft(realPlans, versionless)!;
     expect(judge({ ap_plans: { kind: "listing", current, catalogueVersion: 2 } })).toEqual({ kind: "unknown" });
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* CEO answers of 7 December 2026 (gridgo-supplier#347)                */
+/* ------------------------------------------------------------------ */
+
+const withFiles = (codes: Record<string, string[]>) => LINES.map((line) => ({ ...line, acceptedFormats: codes[line.id] ?? [] }));
+const savedListing = (
+  filesMode: "same_for_all" | "just_this",
+  acceptedFormats: string[],
+  supplierServiceId = "svc_marketing_collateral",
+  activeFormats: string[] | null = acceptedFormats,
+) => ({ version: 4, supplierServiceId, filesMode, acceptedFormats, activeFormats });
+
+describe("Q1: Files you accept starts from the shop's current files", () => {
+  it("starts a shop with no files anywhere from the drawn ticks, sent as before", () => {
+    const flyers = svc("ap_flyers");
+    expect(currentFilesChoice({ sequence: [flyers], drafts: {}, lines: LINES })).toEqual(DEFAULT_FILES_CHOICE);
+  });
+
+  it("starts from the files the shop already takes for this kind of work, in the drawn order", () => {
+    const flyers = svc("ap_flyers");
+    const lines = withFiles({ svc_marketing_collateral: ["we_transfer", "pdf", "psd"], svc_document_publication: ["pdf"] });
+    expect(currentFilesChoice({ sequence: [flyers], drafts: {}, lines })).toEqual({
+      mode: "same_for_all",
+      formatCodes: ["pdf", "psd", "we_transfer"],
+      kept: true,
+    });
+  });
+
+  it("uses another line's files for a kind of work that has none, and an existing listing's own files", () => {
+    const flyers = svc("ap_flyers");
+    const lines = withFiles({ svc_document_publication: ["pdf", "canva_link"] });
+    expect(currentFilesChoice({ sequence: [flyers], drafts: {}, lines })?.formatCodes).toEqual(["pdf", "canva_link"]);
+    const drafts = { ap_flyers: draftWith(flyers, { "a5.two_sides": "650" }, { existingItemId: "itm_1", existingItemVersion: 4, savedListing: savedListing("just_this", ["png"]) }) };
+    expect(currentFilesChoice({ sequence: [flyers], drafts, lines })).toEqual({ mode: "just_this", formatCodes: ["png"], kept: true });
+  });
+
+  it("sends nothing about files when the shop never touched the screen, so nothing it takes changes", () => {
+    const flyers = svc("ap_flyers");
+    const docs = svc("ap_document_printing");
+    const lines = withFiles({ svc_marketing_collateral: ["pdf", "png"], svc_document_publication: ["pdf"], svc_specialized_prototyping: ["psd"] });
+    const drafts = {
+      ap_flyers: draftWith(flyers, { "a5.two_sides": "650" }),
+      ap_document_printing: draftWith(docs, { "bw.a4": "3" }, { existingItemId: "itm_doc", existingItemVersion: 2, savedListing: savedListing("same_for_all", ["pdf"], "svc_document_publication") }),
+    };
+    const files = currentFilesChoice({ sequence: [flyers, docs], drafts, lines });
+    const built = buildSaveBody({ sequence: [flyers, docs], drafts, files, lines });
+    if (!built.ok) throw new Error("refused");
+    // No shop-wide set: the Plans line (outside this visit) and every other line keep theirs.
+    expect(built.body.acceptedFormats).toBeUndefined();
+    expect(built.body.services.map((s) => s.files)).toEqual([undefined, undefined]);
+  });
+
+  it("gives a new listing on a line with no files the files the shop was shown, and nothing else", () => {
+    const flyers = svc("ap_flyers");
+    const lines = withFiles({ svc_document_publication: ["pdf", "canva_link"] });
+    const drafts = { ap_flyers: draftWith(flyers, { "a5.two_sides": "650" }) };
+    const files = currentFilesChoice({ sequence: [flyers], drafts, lines });
+    const built = buildSaveBody({ sequence: [flyers], drafts, files, lines });
+    if (!built.ok) throw new Error("refused");
+    expect(built.body.acceptedFormats).toBeUndefined();
+    expect(built.body.services[0].files).toEqual({ mode: "just_this", formatCodes: ["pdf", "canva_link"] });
+  });
+
+  it("sends the shop's own choice once it changes anything, as before", () => {
+    const flyers = svc("ap_flyers");
+    const lines = withFiles({ svc_marketing_collateral: ["pdf"] });
+    const built = buildSaveBody({
+      sequence: [flyers],
+      drafts: { ap_flyers: draftWith(flyers, { "a5.two_sides": "650" }) },
+      files: { mode: "same_for_all", formatCodes: ["pdf", "png"] },
+      lines,
+    });
+    if (!built.ok) throw new Error("refused");
+    expect(built.body.acceptedFormats?.formatCodes).toEqual(["pdf", "png"]);
+  });
+});
+
+describe("Q4: Review says the drawn promise only when every listing will go live", () => {
+  const live = { id: "itm_live", version: 1, status: "live" as const, reasons: [] };
+  const catalogueWith = (patch: (services: AddProductsService[]) => void) => {
+    const copy = normalizeAddProducts(SAMPLE_ADD_PRODUCTS_PAYLOAD);
+    // Another of the shop's listings is live: no shop-wide hold is waiting.
+    copy.services.find((s) => s.id === "ap_id_photos")!.added = [live];
+    patch(copy.services);
+    return copy;
+  };
+  const LINE_OF: Record<string, string> = {
+    ap_document_printing: "svc_document_publication",
+    ap_flyers: "svc_marketing_collateral",
+  };
+  /**
+   * Each service a saved, live listing whose files stay as they are, and GRIDGO's own records
+   * say they are active (`active`, the only proof taken: review of #364, 4).
+   */
+  const input = (catalogue: AddProductsCatalogue, ids: string[], active: string[] | null = ["pdf", "canva_link"]) => {
+    const sequence = ids.map((id) => catalogue.services.find((s) => s.id === id)!);
+    for (const s of sequence) if (!s.added.length) s.added = [{ id: `itm_${s.id}`, version: 4, status: "live", reasons: [] }];
+    const drafts = Object.fromEntries(
+      sequence.map((s) => [
+        s.id,
+        draftWith(
+          s,
+          { [`${s.table!.rows[0].key}.${s.table!.columns[0].key}`]: "5" },
+          {
+            existingItemId: `itm_${s.id}`,
+            existingItemVersion: 4,
+            savedListing: savedListing("same_for_all", ["canva_link", "pdf"], LINE_OF[s.id], active),
+          },
+        ),
+      ]),
+    );
+    const files = currentFilesChoice({ sequence, drafts, lines: LINES });
+    return { sequence, catalogue, lines: LINES, autoApprove: true, drafts, homePrinter: false, files };
+  };
+
+  it("is true for Document printing alone when GRIDGO's state proves it", () => {
+    expect(visitGoesLiveAtSave(input(catalogueWith(() => undefined), ["ap_document_printing"]))).toBe(true);
+  });
+
+  it("is false as soon as the visit holds a service GRIDGO checks first", () => {
+    expect(visitGoesLiveAtSave(input(catalogueWith(() => undefined), ["ap_document_printing", "ap_flyers"]))).toBe(false);
+    expect(visitGoesLiveAtSave(input(catalogueWith(() => undefined), ["ap_flyers"]))).toBe(false);
+  });
+
+  it("is true for a regular service only where GRIDGO itself says it goes live at save", () => {
+    const catalogue = catalogueWith((services) => {
+      services.find((s) => s.id === "ap_flyers")!.goLive = "auto";
+    });
+    expect(visitGoesLiveAtSave(input(catalogue, ["ap_document_printing", "ap_flyers"]))).toBe(true);
+  });
+
+  it("is false with auto-approve off, a suspended line, or a listing waiting on a price check", () => {
+    const base = input(catalogueWith(() => undefined), ["ap_document_printing"]);
+    expect(visitGoesLiveAtSave({ ...base, autoApprove: false })).toBe(false);
+    expect(visitGoesLiveAtSave({ ...base, lines: LINES.map((l) => ({ ...l, state: "suspended" })) })).toBe(false);
+    const pending = catalogueWith((services) => {
+      const docs = services.find((s) => s.id === "ap_document_printing")!;
+      docs.addedItemIds = ["itm_doc"];
+      docs.added = [{ id: "itm_doc", version: 2, status: "in_review", reasons: [] }];
+    });
+    expect(visitGoesLiveAtSave(input(pending, ["ap_document_printing"]))).toBe(false);
+  });
+
+  it("is false where GRIDGO does not say each file is active, or the shop changes the files (review of #364, 4)", () => {
+    const docs = ["ap_document_printing"];
+    expect(visitGoesLiveAtSave(input(catalogueWith(() => undefined), docs, ["canva_link"]))).toBe(false);
+    expect(visitGoesLiveAtSave(input(catalogueWith(() => undefined), docs, null))).toBe(false);
+    const changed = input(catalogueWith(() => undefined), docs);
+    expect(visitGoesLiveAtSave({ ...changed, files: { mode: "same_for_all", formatCodes: ["pdf", "png"] } })).toBe(false);
+  });
+
+  it("is false when the standing is for another version than the table read, or no version (review of #364, 4)", () => {
+    const moved = input(catalogueWith(() => undefined), ["ap_document_printing"]);
+    moved.catalogue.services.find((s) => s.id === "ap_document_printing")!.added = [
+      { id: "itm_ap_document_printing", version: 5, status: "live", reasons: [] },
+    ];
+    expect(visitGoesLiveAtSave(moved)).toBe(false);
+    const unversioned = input(catalogueWith(() => undefined), ["ap_document_printing"]);
+    unversioned.catalogue.services.find((s) => s.id === "ap_document_printing")!.added = [
+      { id: "itm_ap_document_printing", version: null, status: "live", reasons: [] },
+    ];
+    expect(visitGoesLiveAtSave(unversioned)).toBe(false);
+  });
+
+  it("is false for a new listing: nothing of GRIDGO's says what it will take", () => {
+    const fresh = input(catalogueWith(() => undefined), ["ap_document_printing"]);
+    const docs = fresh.drafts.ap_document_printing;
+    const drafts = { ap_document_printing: { ...docs, existingItemId: null, existingItemVersion: null, savedListing: null } };
+    expect(visitGoesLiveAtSave({ ...fresh, drafts, files: DEFAULT_FILES_CHOICE })).toBe(false);
+  });
+
+  it("names the line Review shows either way", () => {
+    expect(reviewGoLiveLine(true)).toBe("Students can order as soon as you save.");
+    expect(reviewGoLiveLine(false)).toBe("GRIDGO checks this before clients can order.");
+  });
+});
+
+describe("Q7: the two-line sentence names GRIDGO support, not Operations", () => {
+  it("is the CEO's wording", () => {
+    expect(ADD_PRODUCTS_COPY.services.lineChooseHint).toBe(
+      "You have more than one service line for this kind of work. Contact GRIDGO support to choose one.",
+    );
   });
 });

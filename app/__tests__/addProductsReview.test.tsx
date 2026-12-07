@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { DEFAULT_FILES_CHOICE } from "@/lib/addProductsSave";
 import { router, useLocalSearchParams, useNavigation } from "expo-router";
 
 import AddProductsCategoryScreen from "@/app/shop/add-products/index";
@@ -155,7 +156,7 @@ describe("review C3: refusals the shop can act on", () => {
     expect(useAddProducts.getState().refusal).toMatchObject({
       step: "services",
       recheckLines: true,
-      message: "You have more than one service line for this kind of work. Contact Operations to choose one.",
+      message: "You have more than one service line for this kind of work. Contact GRIDGO support to choose one.",
     });
 
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
@@ -311,7 +312,7 @@ describe("review B4: GRIDGO's own field and reason stay until the shop edits the
     const catalogue = useAddProducts.getState().catalogue!;
     const sequence = ["ap_document_printing", "ap_plans"].map((id) => catalogue.services.find((s) => s.id === id)!);
     // "Same for all my services" sends the shop's ticks in order: index 0 is the first.
-    const code = useAddProducts.getState().files.formatCodes[0];
+    const code = (useAddProducts.getState().files ?? DEFAULT_FILES_CHOICE).formatCodes[0];
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
       new ApiError(400, {
         error: "invalid_file_format",

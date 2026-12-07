@@ -195,9 +195,10 @@ export const ADD_PRODUCTS_COPY = {
     pairExistingHint: "Already added — loads your current prices",
     /**
      * CEO Q4 (6 Dec 2026): with two live lines in one kind of work the shop is
-     * told to contact Operations. Wording not drawn; listed in the PR.
+     * told to contact GRIDGO. Wording: CEO answer of 7 December 2026, Q7
+     * ("Operations" became "GRIDGO support": shops do not know who Operations is).
      */
-    lineChooseHint: "You have more than one service line for this kind of work. Contact Operations to choose one.",
+    lineChooseHint: "You have more than one service line for this kind of work. Contact GRIDGO support to choose one.",
     next: "Next: Prices",
     nextLocal: "Sunod",
   },
@@ -212,6 +213,11 @@ export const ADD_PRODUCTS_COPY = {
     nextReadyTime: "Next: ready time",
     nextLocal: "Sunod",
     youCallIt: "you call it:",
+    /**
+     * A saved price the table can no longer show (review of #364, 3). Built from
+     * "No longer on the table:" and Q7's "Contact GRIDGO support"; for the CEO to confirm.
+     */
+    unshownSupport: "Contact GRIDGO support to change these prices.",
     tapToName: "Tap to name",
   },
   /** "Files you accept" (reference image 5, left). */
@@ -236,9 +242,11 @@ export const ADD_PRODUCTS_COPY = {
     title: "How fast is it ready?",
     lede: "Counted from when you accept an Express order, during your opening hours.",
     expressCard: "GOES LIVE ON THE EXPRESS MAP",
-    /** Drawn, and said only where GRIDGO's own state supports it (issue question 4, built as B). */
+    /** Drawn, and said only when every listing in the visit goes live at save (CEO answer of 7 December 2026, Q4). */
     liveOnSave: "Students can order as soon as you save.",
-    /** Drawn; kept as drawn (issue question 5). */
+    /** Said instead of `liveOnSave` whenever that is not proved (CEO answer of 7 December 2026, Q4). */
+    checkedFirst: "GRIDGO checks this before clients can order.",
+    /** Drawn; kept as drawn, made true by the Home entry (CEO answer of 7 December 2026, Q5). */
     editLater: "Change prices or times anytime from Home.",
     /** GRIDGO's own sentence for an empty table (`template_price_required`). */
     noPrices: "Fill at least one price box.",
@@ -283,6 +291,14 @@ export const ADD_PRODUCTS_COPY = {
     unit: "Unit",
     minimum: "Minimum order",
   },
+  /**
+   * Home's way back into the flow (CEO answer of 7 December 2026, Q5). Not
+   * drawn and not in the issue: the words are the CEO's own Review line
+   * ("Change prices or times anytime from Home."), listed in the PR to confirm.
+   */
+  home: {
+    entry: "Change prices or times",
+  },
   /** Leaving the flow before saving (not drawn; listed in the PR). */
   leave: {
     question: "Leave Add products?",
@@ -312,6 +328,25 @@ const readyCode = (value: unknown): ReadyTimeCode | null =>
 /** On only when GRIDGO says exactly `true`; absent, malformed or unread is off. */
 export function addProductsSwitchedOn(settings: unknown): boolean {
   return record(record(settings)?.addProducts)?.enabled === true;
+}
+
+/**
+ * Whether the shop has saved anything through Add products, from the board
+ * page Home already holds (CEO answer of 7 December 2026, Q5): `true` when a
+ * listing on it was saved from a service, `false` when the page is the whole
+ * board and none was, `null` when the rest of the board was not read.
+ */
+export function savedAddProductsOnBoard(
+  listings: readonly { template?: { addProductsServiceId?: string } | null }[],
+  total: number | undefined,
+): boolean | null {
+  if (listings.some((listing) => Boolean(listing.template?.addProductsServiceId))) return true;
+  return total !== undefined && total <= listings.length ? false : null;
+}
+
+/** Whether `GET /me/add-products` lists any service the shop already saved. */
+export function hasSavedAddProducts(catalogue: AddProductsCatalogue): boolean {
+  return catalogue.services.some((service) => service.addedItemIds.length > 0);
 }
 
 /** `addProducts.autoApprove`: Document printing and Plans go live at save. Off unless exactly `true`. */
@@ -550,9 +585,19 @@ export function editableWhenAdded(service: AddProductsService): boolean {
   return service.express === "plans" && service.addedItemIds.length > 0 && canPairExpressCompanion(service);
 }
 
-/** A service the shop can tick: open, and not already one of its products (Plans excepted: it edits). */
-export function canTick(service: AddProductsService): boolean {
-  return service.status === "open" && (service.addedItemIds.length === 0 || editableWhenAdded(service));
+/**
+ * A service the shop can tick: open, and not already one of its products
+ * (Plans excepted: it edits). Opened from Home to change prices or times
+ * (`editSaved`, CEO answer of 7 December 2026, Q5), a saved service ticks too
+ * and opens with its saved table, never a second listing.
+ */
+export function canTick(service: AddProductsService, editSaved = false): boolean {
+  return service.status === "open" && (service.addedItemIds.length === 0 || editSaved || editableWhenAdded(service));
+}
+
+/** A saved service that opens with its current prices on this visit. */
+export function editsSavedService(service: AddProductsService, editSaved = false): boolean {
+  return service.addedItemIds.length > 0 && (editSaved ? service.status === "open" : editableWhenAdded(service));
 }
 
 /** A listing's standing as GRIDGO reports it (`added[]` on `GET /me/add-products`, `items[]` on the save). */
@@ -729,13 +774,13 @@ export function selectedServicesFor(
   catalogue: AddProductsCatalogue | null,
   categoryCode: string,
   picked: string[],
-  options: { pairWithPlans?: boolean; lines?: ShopServiceLine[] | null } = {},
+  options: { pairWithPlans?: boolean; lines?: ShopServiceLine[] | null; editSaved?: boolean } = {},
 ): AddProductsService[] {
   if (!catalogue || picked.length === 0) return [];
   const out: AddProductsService[] = [];
   const seen = new Set<string>();
   for (const service of servicesIn(catalogue, categoryCode)) {
-    if (!picked.includes(service.id) || !canTick(service)) continue;
+    if (!picked.includes(service.id) || !canTick(service, options.editSaved)) continue;
     if (!seen.has(service.id)) {
       seen.add(service.id);
       out.push(service);
@@ -779,6 +824,7 @@ export function resolvePriceSequence(
   catalogue: AddProductsCatalogue | null,
   params: { category?: string; services?: string },
   allPicked: Record<string, string[]>,
+  editSaved = false,
 ): AddProductsService[] {
   if (!catalogue) return [];
   if (params.services) {
@@ -790,7 +836,7 @@ export function resolvePriceSequence(
     const byId = new Map(catalogue.services.map((service) => [service.id, service]));
     const hasDocuments = ids.some((id) => {
       const svc = byId.get(id);
-      return Boolean(svc && svc.express === "documents" && canTick(svc));
+      return Boolean(svc && svc.express === "documents" && canTick(svc, editSaved));
     });
     const seen = new Set<string>();
     const out: AddProductsService[] = [];
@@ -800,15 +846,15 @@ export function resolvePriceSequence(
       const service = byId.get(id);
       if (!service) continue;
       const allowed =
-        canTick(service) ||
+        canTick(service, editSaved) ||
         (hasDocuments && service.express === "plans" && canPairExpressCompanion(service));
       if (allowed) out.push(service);
     }
     return out;
   }
   if (params.category) {
-    return selectedServicesFor(catalogue, params.category, allPicked[params.category] ?? []);
+    return selectedServicesFor(catalogue, params.category, allPicked[params.category] ?? [], { editSaved });
   }
   const allIds = new Set(Object.values(allPicked).flat());
-  return catalogue.services.filter((service) => allIds.has(service.id) && canTick(service));
+  return catalogue.services.filter((service) => allIds.has(service.id) && canTick(service, editSaved));
 }

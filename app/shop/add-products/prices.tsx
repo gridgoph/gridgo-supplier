@@ -28,6 +28,7 @@ import {
   priceTableSubtitle,
   serviceShortName,
 } from "@/lib/addProductsPricing";
+import { unshownPricesLine } from "@/lib/addProductsSave";
 import { liveGeneration } from "@/lib/live";
 import {
   useAddProducts,
@@ -69,6 +70,7 @@ export default function AddProductsPricesScreen() {
   });
   const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
   const allPicked = useAllPicked();
+  const editSaved = useVisitField((s) => s.editSaved, false);
   const [attempt, setAttempt] = useState(0);
   const readyForPrices = verifiedVisitGen !== null && verifiedVisitGen === liveGen && catalogue !== null;
 
@@ -89,7 +91,7 @@ export default function AddProductsPricesScreen() {
   }, [attempt, liveGen, verifiedVisitGen]);
 
   const sequence = readyForPrices
-    ? resolvePriceSequence(catalogue, { category: categoryParam, services: servicesParam }, allPicked)
+    ? resolvePriceSequence(catalogue, { category: categoryParam, services: servicesParam }, allPicked, editSaved)
     : [];
   const service = sequence[pageIndex] ?? null;
   const nextService = sequence[pageIndex + 1] ?? null;
@@ -257,6 +259,12 @@ export default function AddProductsPricesScreen() {
         </View>
 
         {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
+        {/* Saved prices this table can no longer show: kept on GRIDGO, never dropped (review of #364, 3). */}
+        {draft && unshownPricesLine(service, draft) ? (
+          <View testID="price-unshown">
+            <ErrorNotice message={unshownPricesLine(service, draft)!} />
+          </View>
+        ) : null}
         {refusal?.details?.map((line) => (
           <Text key={line} className="text-body text-text-secondary" testID="price-refusal-detail">
             {line}

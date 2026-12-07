@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { router, useNavigation, type Href } from "expo-router";
+import { router, useLocalSearchParams, useNavigation, type Href } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -29,7 +29,15 @@ const RESULT = "/shop/add-products/result" as Href;
 export default function AddProductsCategoryScreen() {
   const insets = useSafeAreaInsets();
   const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
+  const { from } = useLocalSearchParams<{ from?: string }>();
+  const fromHome = from === "home";
   const [attempt, setAttempt] = useState(0);
+
+  // Home's "Change prices or times" (CEO answer of 7 December 2026, Q5): saved services tick
+  // again on this visit and open with their saved prices, ready times and files.
+  useEffect(() => {
+    if (fromHome) useAddProducts.getState().startEditSaved();
+  }, [fromHome, liveGen]);
   const navigation = useNavigation();
   const hasEntries = useVisitField((state) => visitHasEntries(state), false);
   const completed = useVisitField((state) => state.completed, false);

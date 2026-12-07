@@ -47,6 +47,7 @@ export default function AddProductsServicesScreen() {
   const lines = useVisitField((s) => s.lines, null);
   const refusal = useVisitField((s) => (s.refusal?.step === "services" ? s.refusal : null), null);
   const checking = useVisitField((s) => s.checking, false);
+  const editSaved = useVisitField((s) => s.editSaved, false);
   const [attempt, setAttempt] = useState(0);
 
   // Uses the visit's existing catalogue when already loaded for this acting
@@ -82,8 +83,8 @@ export default function AddProductsServicesScreen() {
   const category = catalogue?.categories.find((row) => row.code === code) ?? null;
   const services = catalogue ? servicesIn(catalogue, code) : [];
   // A tick on a service that has since closed or been added does not count.
-  const live = picked.filter((id) => services.some((service) => service.id === id && canTick(service)));
-  const selected = selectedServicesFor(catalogue, code, live, { pairWithPlans, lines });
+  const live = picked.filter((id) => services.some((service) => service.id === id && canTick(service, editSaved)));
+  const selected = selectedServicesFor(catalogue, code, live, { pairWithPlans, lines, editSaved });
 
   return (
     <View className="gg-screen">
@@ -157,7 +158,8 @@ export default function AddProductsServicesScreen() {
                     <ServiceRow
                       service={service}
                       ticked={ticked}
-                      onToggle={canTick(service) ? () => toggle(code, service.id) : undefined}
+                      onToggle={canTick(service, editSaved) ? () => toggle(code, service.id) : undefined}
+                      editSaved={editSaved}
                     />
                     {companion ? (
                       <ExpressPairChoice
