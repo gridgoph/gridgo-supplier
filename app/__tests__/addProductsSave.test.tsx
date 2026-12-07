@@ -8,6 +8,7 @@ import AddProductsFilesScreen from "@/app/shop/add-products/files";
 import AddProductsReviewScreen from "@/app/shop/add-products/review";
 import AddProductsResultScreen from "@/app/shop/add-products/result";
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
+import { SERVER, catalogueOf, clone } from "@/lib/__fixtures__/addProductsServerFixtures";
 import * as api from "@/lib/api";
 import { ApiError } from "@/lib/apiErrors";
 import { liveGeneration, setLiveOwner } from "@/lib/live";
@@ -292,14 +293,11 @@ describe("Review and go live", () => {
     await files.unmount();
   });
 
-  it("re-reads a listing that moved on: takes GRIDGO's untouched ready time, asks about the box both changed, then saves with the new version", async () => {
-    (api.getAddProducts as jest.Mock).mockResolvedValue(
-      catalogueWith((s) => (s.id === "ap_plans" ? { addedItemIds: ["sci_plans_1"] } : {})),
-    );
-    (api.getTemplateProduct as jest.Mock).mockResolvedValueOnce({
-      item: { id: "sci_plans_1", version: 3, template: { addProductsServiceId: "ap_plans", readyTime: "same_day" } },
-      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
-    });
+  it("re-reads a real listing that moved on: takes GRIDGO's untouched ready time, keeps the shop's price, saves with the new version", async () => {
+    // GRIDGO's own answers (scripts/add-products-server-fixtures.mjs): Same day, then the bulk route's two hours.
+    (api.getAddProducts as jest.Mock).mockResolvedValue(catalogueOf(SERVER.sameDay.addProducts));
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue(clone(SERVER.sameDay.lines));
+    (api.getTemplateProduct as jest.Mock).mockResolvedValueOnce(clone(SERVER.sameDay.table));
     useAddProducts.getState().enterFlow();
     await useAddProducts.getState().loadForVisit(liveGeneration());
     await waitFor(() => expect(useAddProducts.getState().lines).not.toBeNull());
@@ -309,32 +307,26 @@ describe("Review and go live", () => {
     useAddProducts.getState().toggle("specialized_prototyping", "ap_plans");
     useAddProducts.getState().setCellPrice(plans, "whiteprint_bw.a0", "22");
 
-    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "specialized_prototyping" });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: "ap_plans" });
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
-      new ApiError(409, { error: "catalog_item_stale", message: "This record changed.", serviceIndex: 0, step: "prices", currentVersion: 4 }),
+      new ApiError(409, { error: "catalog_item_stale", message: "This record changed.", serviceIndex: 0, step: "prices" }),
     );
-    (api.getTemplateProduct as jest.Mock).mockResolvedValueOnce({
-      item: { id: "sci_plans_1", version: 4, template: { addProductsServiceId: "ap_plans", readyTime: 60 } },
-      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2500 }],
-    });
+    (api.getAddProducts as jest.Mock).mockResolvedValue(catalogueOf(SERVER.bulkTwoHours.addProducts));
+    (api.getTemplateProduct as jest.Mock).mockResolvedValueOnce(clone(SERVER.bulkTwoHours.table));
     const view = await render(<AddProductsReviewScreen />);
     await fireEvent.press(screen.getByTestId("review-save"));
     expect(await screen.findByText("Plans changed since you opened it. Check what changed, then save again.")).toBeTruthy();
-    // The ready time was GRIDGO's change alone: taken, and said.
-    expect(screen.getByText("Ready in: Same day → 1 hour")).toBeTruthy();
-    expect(screen.getByTestId("review-ready-ap_plans-60").props.accessibilityState).toMatchObject({ selected: true });
-    // The box both changed waits on the shop; there is no Save until it chooses.
-    expect(screen.getByTestId("review-conflict-cell:whiteprint_bw.a0")).toBeTruthy();
-    expect(screen.queryByTestId("review-save")).toBeNull();
+    // The ready time was GRIDGO's change alone: taken, and said; Same day is not sent again unpicked.
+    expect(screen.getByText("Ready in: Same day → 2 hours")).toBeTruthy();
+    expect(screen.getByTestId("review-ready-ap_plans-120").props.accessibilityState).toMatchObject({ selected: true });
     expect(router.dismiss).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByTestId("review-conflict-cell:whiteprint_bw.a0-mine"));
     (api.saveAddProducts as jest.Mock).mockResolvedValueOnce({
       items: [{ addProductsServiceId: "ap_plans", status: "live", holds: [] }],
     });
     await fireEvent.press(screen.getByTestId("review-save"));
     const second = (api.saveAddProducts as jest.Mock).mock.calls[1][0];
-    expect(second.services[0]).toMatchObject({ expectedVersion: 4, readyTime: 60, prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2200 }] });
+    expect(second.services[0]).toMatchObject({ expectedVersion: 2, readyTime: 120, prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2200 }] });
     await view.unmount();
   });
 });

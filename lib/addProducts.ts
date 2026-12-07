@@ -598,6 +598,8 @@ export type ShopServiceLine = {
   categoryCode: string | null;
   state: string;
   version: number;
+  /** False when GRIDGO sent no version: `version` is then a stand-in, never evidence (review C1). */
+  versionRead?: false;
   /** The files and links this line takes, as GRIDGO's codes. */
   acceptedFormats: string[];
 };
@@ -615,8 +617,12 @@ export function normalizeShopLines(body: unknown): ShopServiceLine[] {
       categoryCode: text(row.categoryCode),
       state: text(row.state) ?? "",
       version: positiveInt(row.version) ?? 1,
+      ...(positiveInt(row.version) === null ? { versionRead: false as const } : {}),
+      // Codes, or format records ({ code, … }) as a listing projects them.
       acceptedFormats: Array.isArray(row.acceptedFormats)
-        ? row.acceptedFormats.filter((code): code is string => typeof code === "string" && code !== "")
+        ? row.acceptedFormats
+            .map((format) => (typeof format === "string" ? format : text(record(format)?.code)))
+            .filter((code): code is string => typeof code === "string" && code !== "")
         : [],
     });
   }

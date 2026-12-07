@@ -136,19 +136,28 @@ export function effectiveExpressReady(
   service: AddProductsService,
   template: Record<string, unknown> | null,
   productionTime: unknown,
+  /** The listing's own `express` projection, as GRIDGO sent it. */
+  listingExpress: unknown,
 ): number | "same_day" | undefined {
   const express = service.expressReadyMinutes;
   if (!express) return undefined;
   const stored = template?.readyTime;
+  // Same day (ready before closing) is GRIDGO's `readyByClose`, which the listing GET does not
+  // project; the stored `template.readyTime` outlives it. GRIDGO's bulk ready-time route ends it
+  // and turns `express` off while leaving "same_day" stored with the same two hours, so Same day
+  // is read only while the listing is still Express; otherwise the two hours are just 2 hours,
+  // and Same day is sent again only if the shop picks it (review C2).
+  const sameDayStored = stored === "same_day" && express.sameDay === true;
   const effective = productionTimeOf(productionTime);
   if (!effective) {
-    // An older GRIDGO without the projection: the stored chip is all there is.
+    // An older GRIDGO without the projection: the stored chip is all there is, unless Express is off.
     if (typeof stored === "number" && express.choices.includes(stored)) return stored;
-    if (express.sameDay && stored === "same_day") return "same_day";
+    if (sameDayStored && listingExpress !== false) return "same_day";
     return undefined;
   }
+  const sameDayProved = sameDayStored && listingExpress === true;
   if (effective.mode !== "same_day") return undefined;
-  if (stored === "same_day" && express.sameDay && sameProductionTime(effective, READY_CHIP_TIMES.same_day)) return "same_day";
+  if (sameDayProved && sameProductionTime(effective, READY_CHIP_TIMES.same_day)) return "same_day";
   const minutes = Math.round(effective.hours * 60);
   return express.choices.includes(minutes) ? minutes : undefined;
 }
@@ -168,11 +177,17 @@ export function effectiveReadyChip(
   return choices.find((code) => READY_CHIP_TIMES[code] && sameProductionTime(effective, READY_CHIP_TIMES[code]));
 }
 
+/** A format code from either projection: a code, or a record with `code`. */
+export function formatCodeOf(format: unknown): string {
+  if (typeof format === "string") return format;
+  const code = format && typeof format === "object" ? (format as { code?: unknown }).code : null;
+  return typeof code === "string" ? code : "";
+}
+
 function savedListingOf(item: Record<string, unknown>, template: Record<string, unknown> | null, version: number | null): SavedListing {
   const mode = template?.filesMode;
-  const formats = Array.isArray(item.acceptedFormats)
-    ? item.acceptedFormats.filter((code): code is string => typeof code === "string" && code !== "")
-    : [];
+  // GRIDGO projects a listing's formats as records ({ code, inputKind, … }); a line's as codes.
+  const formats = Array.isArray(item.acceptedFormats) ? item.acceptedFormats.map(formatCodeOf).filter((code) => code !== "") : [];
   return {
     version,
     supplierServiceId: typeof item.supplierServiceId === "string" ? item.supplierServiceId : null,
@@ -609,7 +624,7 @@ export function hydrateServiceDraft(
   let expressReadyTime = base.expressReadyTime;
   let readyNeedsChoice = false;
   if (service.express && service.expressReadyMinutes) {
-    const effective = effectiveExpressReady(service, template, item.productionTime);
+    const effective = effectiveExpressReady(service, template, item.productionTime, item.express);
     if (effective === undefined) {
       expressReadyTime = null;
       readyNeedsChoice = true;

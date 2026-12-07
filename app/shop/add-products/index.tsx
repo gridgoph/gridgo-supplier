@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useNavigation, type Href } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
@@ -12,8 +12,7 @@ import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import { ADD_PRODUCTS_COPY as COPY } from "@/lib/addProducts";
 import { liveGeneration } from "@/lib/live";
-import { askConfirm } from "@/store/sheets";
-import { useAddProducts, useAddProductsVisit, useVisitField, visitHasEntries } from "@/store/addProducts";
+import { askLeaveVisit, useAddProducts, useAddProductsVisit, useVisitField, visitHasEntries } from "@/store/addProducts";
 
 const OLD_FLOW = "/shop/add" as Href;
 const RESULT = "/shop/add-products/result" as Href;
@@ -33,37 +32,28 @@ export default function AddProductsCategoryScreen() {
   const navigation = useNavigation();
   const hasEntries = useVisitField((state) => visitHasEntries(state), false);
   const completed = useVisitField((state) => state.completed, false);
-  const asking = useRef(false);
+  const leaving = useVisitField((state) => state.leaving, null);
   const [leaveAction, setLeaveAction] = useState<Parameters<typeof navigation.dispatch>[0] | null>(null);
 
-  // Leaving the flow (this is its first screen) asks once before ticks and
-  // typed prices are dropped. The supported prevention hook covers hardware
-  // back, the header chevron and the swipe alike; one question at a time.
-  usePreventRemove(hasEntries && !completed && !leaveAction, ({ data }) => {
-    if (asking.current) return;
-    asking.current = true;
-    void askConfirm(
-      {
-        question: COPY.leave.question,
-        consequence: COPY.leave.consequence,
-        confirmLabel: COPY.leave.confirm,
-        cancelLabel: COPY.leave.cancel,
-        destructive: true,
-      },
-      "/shop/confirm" as Href,
-    )
-      .then((leave) => {
-        // Stand the guard down first; the same removal goes through on the next render.
-        if (leave) setLeaveAction(data.action);
-      })
-      .finally(() => {
-        asking.current = false;
-      });
+  // The visit's one leave guard (review B3): leaving the flow (this is its first screen) asks
+  // once before ticks and typed prices are dropped. The supported prevention hook covers
+  // hardware back, the header chevron and the swipe alike; the question is shared, so a
+  // second removal while it is open does not ask again.
+  usePreventRemove(hasEntries && !completed && !leaving, ({ data }) => {
+    void askLeaveVisit("self").then((leave) => {
+      // Stand the guard down first; the same removal goes through on the next render.
+      if (leave) setLeaveAction(data.action);
+    });
   });
 
   useEffect(() => {
     if (leaveAction) navigation.dispatch(leaveAction);
   }, [leaveAction, navigation]);
+
+  // A later step asked and the shop said Leave: this screen goes, and every step above it with it.
+  useEffect(() => {
+    if (leaving === "flow") navigation.goBack();
+  }, [leaving, navigation]);
 
   // A confirmed save ends the flow wherever the shop is in it: the steps come
   // off the stack and the result takes this screen's place, so back from the

@@ -1,13 +1,12 @@
 import { useEffect, useRef } from "react";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { ScrollView, Text, View } from "react-native";
-import { router, useLocalSearchParams, useNavigation, type Href } from "expo-router";
+import { router, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddProductsProgress } from "@/components/addProducts/AddProductsProgress";
 import { ExpressReadyChips, ReviewSummaryCard, StaleListingPanel } from "@/components/addProducts/ReviewControls";
 import { ErrorNotice } from "@/components/ErrorNotice";
-import { askConfirm } from "@/store/sheets";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
@@ -23,12 +22,12 @@ import {
   servicesWithoutPrices,
   staleHeadline,
   summaryRow,
+  DEFAULT_FILES_CHOICE,
 } from "@/lib/addProductsSave";
-import { staleNoticeOpen, useAddProducts, useAllPicked, useVisitField } from "@/store/addProducts";
+import { askLeaveVisit, staleNoticeOpen, useAddProducts, useAllPicked, useVisitField } from "@/store/addProducts";
 import { useHomePrinter } from "@/store/homePrinter";
 
 const COPY = ADD_PRODUCTS_COPY.review;
-const LEAVE = ADD_PRODUCTS_COPY.leave;
 const STALE = ADD_PRODUCTS_COPY.stale;
 const NO_DRAFTS = {};
 const NO_NOTICES: never[] = [];
@@ -42,7 +41,6 @@ const NO_NOTICES: never[] = [];
  */
 export default function AddProductsReviewScreen() {
   const insets = useSafeAreaInsets();
-  const navigation = useNavigation();
   const params = useLocalSearchParams<{ category?: string; services?: string }>();
   const { ready, liveGen, catalogue, loadStatus, loadError, retry } = useAddProductsStep();
   const allPicked = useAllPicked();
@@ -56,28 +54,19 @@ export default function AddProductsReviewScreen() {
   const uncertain = useVisitField((s) => s.uncertain !== null, false);
   const checking = useVisitField((s) => s.checking, false);
   const setExpressReadyTime = useAddProducts((s) => s.setExpressReadyTime);
+  const files = useVisitField((s) => s.files, DEFAULT_FILES_CHOICE);
+  const leaving = useVisitField((s) => s.leaving, null);
   const home = useHomePrinter((s) => s.home);
+  // Read only once the switch is proved on: entered cold with it off, Review reads nothing.
   useEffect(() => {
-    if (home === null) void useHomePrinter.getState().load();
-  }, [home]);
+    if (ready && home === null) void useHomePrinter.getState().load();
+  }, [ready, home]);
   // Nothing leaves Review while the save is out. While its outcome is unknown the visit is
-  // frozen: back would open screens that can change the draft, so leaving asks first (review C1).
-  usePreventRemove(saving || checking || uncertain, ({ data }) => {
+  // frozen: back would open screens that can change the draft, so it is the whole flow that
+  // goes, through the visit's one leave question (review C1/B3).
+  usePreventRemove((saving || checking || uncertain) && !leaving, () => {
     if (saving || checking) return;
-    void askConfirm(
-      {
-        question: LEAVE.question,
-        consequence: LEAVE.consequence,
-        confirmLabel: LEAVE.confirm,
-        cancelLabel: LEAVE.cancel,
-        destructive: true,
-      },
-      "/shop/confirm" as Href,
-    ).then((leave) => {
-      if (!leave) return;
-      useAddProducts.getState().reset();
-      navigation.dispatch(data.action);
-    });
+    void askLeaveVisit("flow");
   });
   const mounted = useRef(true);
   useEffect(() => {
@@ -115,6 +104,7 @@ export default function AddProductsReviewScreen() {
       autoApprove,
       drafts: drafts as Record<string, ReturnType<typeof defaultServiceDraft>>,
       homePrinter: home === null ? null : home !== false,
+      files,
     })
       ? COPY.liveOnSave
       : null;

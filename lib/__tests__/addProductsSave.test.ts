@@ -1,6 +1,7 @@
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 import { lineChoiceFor, normalizeAddProducts, type AddProductsService } from "@/lib/addProducts";
 import { defaultServiceDraft, hydrateServiceDraft, type ServicePriceDraft } from "@/lib/addProductsPricing";
+import { SERVER, clone } from "@/lib/__fixtures__/addProductsServerFixtures";
 import {
   DEFAULT_FILES_CHOICE,
   buildSaveBody,
@@ -335,52 +336,36 @@ describe("the result and a listing that moved on", () => {
   });
 });
 
-describe("whether a lost save landed (review C1)", () => {
-  const plans = svc("ap_plans");
-  const sent = {
-    services: [
-      {
-        addProductsServiceId: "ap_plans",
-        expectedVersion: 1,
-        prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
-        readyTime: 120,
-        files: { mode: "just_this", formatCodes: ["pdf", "webp"] },
-      },
-    ],
+describe("whether a lost save landed (review C1), from GRIDGO's own reads", () => {
+  // GRIDGO's catalogue and tables (scripts/add-products-server-fixtures.mjs), never hand-written.
+  const realPlans = normalizeAddProducts(clone(SERVER.catalogue)).services.find((s) => s.id === "ap_plans")!;
+  const body = clone(SERVER.justThisUpdate.body) as unknown as SaveBody;
+  const listing = (read: { table?: unknown }, catalogueVersion?: number | null): ServiceEvidence => {
+    const current = hydrateServiceDraft(realPlans, clone(read.table))!;
+    return { kind: "listing", current, catalogueVersion: catalogueVersion === undefined ? current.existingItemVersion : catalogueVersion };
   };
-  const listing = (version: number, acceptedFormats: string[], extra: Record<string, unknown> = {}) => ({
-    kind: "listing" as const,
-    current: hydrateServiceDraft(plans, {
-      item: {
-        id: "sci_1",
-        version,
-        supplierServiceId: "svc_specialized_prototyping",
-        template: { addProductsServiceId: "ap_plans", readyTime: 120, filesMode: "just_this" },
-        productionTime: { mode: "same_day", hours: 2 },
-        acceptedFormats,
-        ...extra,
-      },
-      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
-    })!,
-  });
-  const judge = (evidence: Record<string, ServiceEvidence>) =>
-    judgeAttempt({ body: sent, sequence: [plans], evidence, lines: null });
+  const judge = (evidence: Record<string, ServiceEvidence>) => judgeAttempt({ body, sequence: [realPlans], evidence, lines: null });
 
-  it("is landed only when the version moved and the table, files and line are what was sent", () => {
-    expect(judge({ ap_plans: listing(2, ["pdf", "webp"]) })).toEqual({ kind: "landed" });
+  it("is landed for the real update: version moved, prices, files (as format records) and line as sent", () => {
+    expect(judge({ ap_plans: listing(SERVER.justThisUpdate.after) })).toEqual({ kind: "landed" });
   });
 
-  it("is not landed while the version has not moved, whatever the table says", () => {
-    expect(judge({ ap_plans: listing(1, ["pdf"]) })).toEqual({ kind: "not_landed" });
+  it("is not landed while the real listing still holds the version sent", () => {
+    expect(judge({ ap_plans: listing(SERVER.justThisUpdate.before) })).toEqual({ kind: "not_landed" });
   });
 
-  it("is moved when the version moved but the files or line differ", () => {
-    expect(judge({ ap_plans: listing(2, ["pdf"]) }).kind).toBe("moved");
-    expect(judge({ ap_plans: listing(2, ["pdf", "webp"], { supplierServiceId: "svc_other" }) }).kind).toBe("moved");
+  it("is moved when the version moved to something else (the real bulk edit)", () => {
+    expect(judge({ ap_plans: listing(SERVER.bulkTwoHours) })).toEqual({ kind: "moved", serviceIds: ["ap_plans"], linesMoved: false });
   });
 
-  it("is unknown when a read failed", () => {
+  it("is unknown when anything is missing, unread, versionless, or the reads disagree", () => {
     expect(judge({ ap_plans: { kind: "unreadable" } })).toEqual({ kind: "unknown" });
     expect(judge({})).toEqual({ kind: "unknown" });
+    expect(judge({ ap_plans: listing(SERVER.justThisUpdate.after, null) })).toEqual({ kind: "unknown" });
+    expect(judge({ ap_plans: listing(SERVER.justThisUpdate.after, 1) })).toEqual({ kind: "unknown" });
+    const versionless = clone(SERVER.justThisUpdate.after.table!) as { item: Record<string, unknown> };
+    delete versionless.item.version;
+    const current = hydrateServiceDraft(realPlans, versionless)!;
+    expect(judge({ ap_plans: { kind: "listing", current, catalogueVersion: 2 } })).toEqual({ kind: "unknown" });
   });
 });

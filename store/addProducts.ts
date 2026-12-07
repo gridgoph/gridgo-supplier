@@ -1,4 +1,5 @@
 import { useEffect, useSyncExternalStore } from "react";
+import type { Href } from "expo-router";
 import { create } from "zustand";
 
 import type {
@@ -50,6 +51,7 @@ import { applyField, rebaseDraft, type ListingChange, type StaleConflict } from 
 import { ADD_PRODUCTS_COPY, lineChoiceFor } from "@/lib/addProducts";
 import { offlineMessage } from "@/lib/apiErrors";
 import { liveGeneration, subscribeLiveGeneration } from "@/lib/live";
+import { askConfirm } from "@/store/sheets";
 
 export type AddProductsLoadStatus = "idle" | "loading" | "ready" | "not_open_yet" | "failed";
 export type AddProductsLoadOutcome = "ready" | "not_open_yet" | "failed" | "stale";
@@ -166,6 +168,12 @@ type AddProductsState = {
   retryOf: SaveBody | null;
   /** True while GRIDGO is read again after a lost answer, or the lines after a refusal. */
   checking: boolean;
+  /**
+   * The shop said Leave: `"self"` for a removal Category asked about, `"flow"`
+   * when a later step asked and Category takes the whole flow off the stack
+   * (review B3). Every guard stands down; the visit empties as its screens go.
+   */
+  leaving: "self" | "flow" | null;
   enterFlow: () => void;
   leaveFlow: () => void;
   loadForVisit: (expectedGeneration: number, options?: { force?: boolean }) => Promise<AddProductsLoadOutcome>;
@@ -219,6 +227,7 @@ const inFlightPrefills = new Map<string, InFlightPrefill>();
 
 function clearDraftFields(requestSeq: number) {
   inFlightPrefills.clear();
+  leaveQuestion = null;
   linesInFlight = null;
   return {
     generation: null,
@@ -242,7 +251,33 @@ function clearDraftFields(requestSeq: number) {
     attemptKey: null,
     retryOf: null,
     checking: false,
+    leaving: null,
   };
+}
+
+let leaveQuestion: Promise<boolean> | null = null;
+
+/**
+ * The one "Leave Add products?" question of a visit (review B3). Every guard
+ * asks through here, so removals that arrive while it is open share its
+ * answer instead of stacking a second sheet. Leave marks the visit `leaving`
+ * (`scope`: who takes the screens off); nothing is cleared until they are gone.
+ */
+export function askLeaveVisit(scope: "self" | "flow"): Promise<boolean> {
+  if (leaveQuestion) return leaveQuestion;
+  const copy = ADD_PRODUCTS_COPY.leave;
+  leaveQuestion = askConfirm(
+    { question: copy.question, consequence: copy.consequence, confirmLabel: copy.confirm, cancelLabel: copy.cancel, destructive: true },
+    "/shop/confirm" as Href,
+  )
+    .then((leave) => {
+      if (leave && useAddProducts.getState().activeScreens > 0) useAddProducts.setState({ leaving: scope });
+      return leave;
+    })
+    .finally(() => {
+      leaveQuestion = null;
+    });
+  return leaveQuestion;
 }
 
 /** A fresh `Idempotency-Key` for one save attempt. */
@@ -367,6 +402,7 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
   attemptKey: null,
   retryOf: null,
   checking: false,
+  leaving: null,
   enterFlow: () =>
     set((state) => {
       const stale = state.activeScreens === 0 || state.generation !== liveGeneration();
@@ -998,20 +1034,24 @@ async function readAttemptEvidence(
   for (const entry of body.services) {
     const id = String(entry.addProductsServiceId);
     const service = sequence.find((s) => s.id === id);
-    const itemId = fresh.value.services.find((s) => s.id === id)?.addedItemIds[0] ?? null;
+    const listed = fresh.value.services.find((s) => s.id === id);
     if (!service) return null;
+    // A catalogue that does not list the service proves nothing about it (review C1).
+    if (!listed) {
+      evidence[id] = { kind: "unreadable" };
+      continue;
+    }
+    const itemId = listed.addedItemIds[0] ?? null;
     if (!itemId) {
       evidence[id] = typeof entry.expectedVersion === "number" ? { kind: "gone" } : { kind: "none" };
       continue;
     }
     const table = await loadExistingAddProductsTable(itemId);
     if (!isCurrent()) return "stale";
-    if (table.status === "not_open_yet") {
-      evidence[id] = { kind: "gone" };
-      continue;
-    }
+    // The catalogue lists a listing its own read cannot find: the reads disagree, so nothing is proved.
     const current = table.status === "ok" ? hydrateServiceDraft(service, table.value) : null;
-    evidence[id] = current ? { kind: "listing", current } : { kind: "unreadable" };
+    const catalogueVersion = listed.added.find((listing) => listing.id === itemId)?.version ?? null;
+    evidence[id] = current ? { kind: "listing", current, catalogueVersion } : { kind: "unreadable" };
   }
   let lines: ShopServiceLine[] | null = null;
   if (body.acceptedFormats) {

@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
-import { router, useLocalSearchParams, type Href } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddProductsProgress } from "@/components/addProducts/AddProductsProgress";
@@ -8,6 +8,7 @@ import { ExpressPairChoice, ServiceRow } from "@/components/addProducts/ServiceR
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { SecondaryButton } from "@/components/SecondaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
 import {
@@ -63,6 +64,20 @@ export default function AddProductsServicesScreen() {
       active = false;
     };
   }, [attempt, liveGen]);
+
+  // Back on this screen, the lines are read again: Operations may have settled them meanwhile (review C3).
+  // The first focus (and a new acting context) already loads them with the visit.
+  const shownGen = useRef<number | null>(null);
+  useFocusEffect(
+    useCallback(() => {
+      if (shownGen.current !== liveGen) {
+        shownGen.current = liveGen;
+        return;
+      }
+      void useAddProducts.getState().recheckLines(liveGen);
+    }, [liveGen]),
+  );
+  const recheckLines = () => void useAddProducts.getState().recheckLines(liveGen);
 
   const category = catalogue?.categories.find((row) => row.code === code) ?? null;
   const services = catalogue ? servicesIn(catalogue, code) : [];
@@ -151,6 +166,17 @@ export default function AddProductsServicesScreen() {
                         onToggle={pair?.ok ? togglePairWithPlans : undefined}
                         unavailableReason={pairReason}
                       />
+                    ) : null}
+                    {/* Lines only Operations can settle: the same re-read as after a refused save (review C3). */}
+                    {pair && !pair.ok && pair.reason === "contact_operations" ? (
+                      <View className="ml-4" testID={`add-products-pair-recheck-${companion!.id}`}>
+                        <SecondaryButton
+                          label={COPY.review.checkLinesAgain}
+                          accessibilityLabel={COPY.review.checkLinesAgain}
+                          onPress={recheckLines}
+                          disabled={checking}
+                        />
+                      </View>
                     ) : null}
                   </View>
                 );

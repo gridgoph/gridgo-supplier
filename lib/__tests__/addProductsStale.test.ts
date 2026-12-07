@@ -1,9 +1,10 @@
-import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
+import { SERVER, clone } from "@/lib/__fixtures__/addProductsServerFixtures";
 import { normalizeAddProducts } from "@/lib/addProducts";
 import { derivePricedOptions, hydrateServiceDraft, type ServicePriceDraft } from "@/lib/addProductsPricing";
 import { applyField, rebaseDraft } from "@/lib/addProductsStale";
 
-const catalogue = normalizeAddProducts(SAMPLE_ADD_PRODUCTS_PAYLOAD);
+// GRIDGO's own catalogue and tables (scripts/add-products-server-fixtures.mjs), never hand-written.
+const catalogue = normalizeAddProducts(clone(SERVER.catalogue));
 const plans = catalogue.services.find((s) => s.id === "ap_plans")!;
 
 function setCellOf(service: typeof plans, draft: ServicePriceDraft, key: string, value: string): ServicePriceDraft {
@@ -13,12 +14,16 @@ function setCellOf(service: typeof plans, draft: ServicePriceDraft, key: string,
   return { ...draft, cellInputs, prices: derivePricedOptions(service, cellInputs) };
 }
 
-/** GRIDGO's table for Plans as `GET /me/template-products/:id` sends it. */
-function table(id: string, version: number, prices: Record<string, number>, readyTime: unknown = "same_day") {
-  return hydrateServiceDraft(plans, {
-    item: { id, version, template: { addProductsServiceId: "ap_plans", readyTime } },
-    prices: Object.entries(prices).map(([optionKey, priceMinor]) => ({ optionKey, priceMinor })),
-  })!;
+/**
+ * A real Plans table from GRIDGO: its Same day listing, or its one-hour one
+ * (`ready` 60), at another id, version and set of prices.
+ */
+function table(id: string, version: number, prices: Record<string, number>, ready: "same_day" | 60 = "same_day") {
+  const read = clone(ready === "same_day" ? SERVER.sameDay.table! : SERVER.justThisUpdate.before.table!);
+  read.item.id = id;
+  read.item.version = version;
+  read.prices = Object.entries(prices).map(([optionKey, priceMinor]) => ({ optionKey, priceMinor }));
+  return hydrateServiceDraft(plans, read)!;
 }
 
 describe("rebasing a listing that moved on (review B2)", () => {
@@ -67,31 +72,30 @@ describe("rebasing a listing that moved on (review B2)", () => {
 });
 
 describe("the ready time GRIDGO projects (review C2)", () => {
-  const read = (readyTime: unknown, productionTime: unknown) =>
-    hydrateServiceDraft(plans, {
-      item: { id: "sci_1", version: 2, template: { addProductsServiceId: "ap_plans", readyTime }, productionTime },
-      prices: [{ optionKey: "whiteprint_bw.a0", priceMinor: 2000 }],
-    })!;
+  const read = (scenario: { table?: unknown }) => hydrateServiceDraft(plans, clone(scenario.table))!;
 
-  it("reads a bulk edit from the production time, not the chip left behind", () => {
-    expect(read("same_day", { mode: "same_day", hours: 1 })).toMatchObject({ expressReadyTime: 60, readyNeedsChoice: false });
-    expect(read(120, { mode: "same_day", hours: 0.5 })).toMatchObject({ expressReadyTime: 30 });
+  it("reads a real Same day listing as Same day", () => {
+    expect(read(SERVER.sameDay)).toMatchObject({ expressReadyTime: "same_day", readyNeedsChoice: false });
   });
 
-  it("keeps Same day only while the production time still proves it", () => {
-    expect(read("same_day", { mode: "same_day", hours: 2 }).expressReadyTime).toBe("same_day");
+  it("reads the bulk route's two hours as 2 hours: the stored same_day outlived Express", () => {
+    expect(read(SERVER.bulkTwoHours)).toMatchObject({ expressReadyTime: 120, readyNeedsChoice: false });
   });
 
-  it("chooses nothing for a time the chips cannot show, so GRIDGO's value is never sent over unseen", () => {
-    expect(read("same_day", { mode: "same_day", hours: 1.5 })).toMatchObject({ expressReadyTime: null, readyNeedsChoice: true });
-    expect(read(60, { mode: "days", minDays: 1, maxDays: 1 })).toMatchObject({ expressReadyTime: null, readyNeedsChoice: true });
+  it("chooses nothing for the bulk route's 90 minutes, which the chips cannot show", () => {
+    expect(read(SERVER.bulkNinetyMinutes)).toMatchObject({ expressReadyTime: null, readyNeedsChoice: true });
+  });
+
+  it("takes the bulk two hours over Same day, and says so", () => {
+    const rebase = rebaseDraft(plans, read(SERVER.sameDay), read(SERVER.bulkTwoHours), catalogue.readyTimes);
+    expect(rebase.draft).toMatchObject({ expressReadyTime: 120, existingItemVersion: 2 });
+    expect(rebase.taken).toEqual(["Ready in: Same day → 2 hours"]);
   });
 
   it("asks the shop when GRIDGO's untouched time cannot be shown", () => {
-    const opened = read(120, { mode: "same_day", hours: 2 });
-    const latest = read(120, { mode: "same_day", hours: 1.5 });
-    const rebase = rebaseDraft(plans, opened, latest, catalogue.readyTimes);
+    const opened = table(String(clone(SERVER.bulkNinetyMinutes.table!).item.id), 1, { "whiteprint_bw.a0": 2000 }, 60);
+    const rebase = rebaseDraft(plans, opened, read(SERVER.bulkNinetyMinutes), catalogue.readyTimes);
     expect(rebase.draft).toMatchObject({ expressReadyTime: null, readyNeedsChoice: true });
-    expect(rebase.taken).toEqual(["Ready in: 2 hours → another time"]);
+    expect(rebase.taken).toEqual(["Ready in: 1 hour → another time"]);
   });
 });

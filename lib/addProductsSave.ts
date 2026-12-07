@@ -80,6 +80,9 @@ export const DEFAULT_FILES_CHOICE: FilesChoice = { mode: "same_for_all", formatC
 
 const CHIP_ORDER = [...FILE_CHIPS, ...LINK_CHIPS].map((chip) => chip.code);
 
+/** The file types an Express order can be started with: the uploads GRIDGO stores as artwork. */
+const UPLOAD_CODES = new Set(FILE_CHIPS.map((chip) => chip.code));
+
 /** Tick or untick one chip, keeping the drawn order. */
 export function toggleFormat(codes: string[], code: string): string[] {
   const next = codes.includes(code) ? codes.filter((c) => c !== code) : [...codes, code];
@@ -391,12 +394,12 @@ export function listingMatchesSent(
 
 /** One sent service as GRIDGO holds it now. */
 export type ServiceEvidence =
-  /** No listing, and none was sent as existing. */
+  /** The catalogue lists the service with no listing. */
   | { kind: "none" }
-  /** The listing this visit sent a version for is gone. */
+  /** The listing this visit sent a version for is gone (its read answered not found). */
   | { kind: "gone" }
-  /** GRIDGO's listing as read now. */
-  | { kind: "listing"; current: ServicePriceDraft }
+  /** GRIDGO's listing as read now; `catalogueVersion` is the version `GET /me/add-products` lists for it. */
+  | { kind: "listing"; current: ServicePriceDraft; catalogueVersion: number | null }
   /** The read failed or could not be understood. */
   | { kind: "unreadable" };
 
@@ -409,7 +412,13 @@ export type ServiceEvidence =
  * - `not_landed`: nothing moved anywhere; the same attempt may be sent again;
  * - `moved`: something moved but is not exactly what was sent: shown to the
  *   shop as a listing that changed, never written over on its own;
- * - `unknown`: a read failed; nothing is concluded and nothing is sent.
+ * - `unknown`: a read failed or left anything unproved; nothing is concluded
+ *   and nothing is sent.
+ *
+ * Proof is all or nothing: a service with no evidence, a listing with no
+ * version, a catalogue and table that disagree on the version, a line missing
+ * from the read or read without a version: each is `unknown`, never a
+ * difference.
  */
 export type AttemptVerdict =
   | { kind: "landed" }
@@ -443,10 +452,13 @@ export function judgeAttempt(input: {
       continue;
     }
     const version = seen.current.existingItemVersion;
+    // A version is proved only when the table and the catalogue both give it and agree.
+    if (version === null || seen.catalogueVersion !== version) return { kind: "unknown" };
     if (sentVersion !== null && version === sentVersion) {
       unchanged += 1;
       continue;
     }
+    if (sentVersion !== null && version < sentVersion) return { kind: "unknown" };
     if (tableMatchesSent(service, sent, seen.current) && listingMatchesSent(service, sent, input.body, seen.current)) matched += 1;
     else moved.push(service.id);
   }
@@ -456,8 +468,9 @@ export function judgeAttempt(input: {
     if (!input.lines) return { kind: "unknown" };
     for (const [lineId, version] of Object.entries(formats.expectedVersions)) {
       const line = input.lines.find((row) => row.id === lineId);
-      if (line && line.version === version) unchanged += 1;
-      else if (line && sameSet(line.acceptedFormats, formats.formatCodes)) matched += 1;
+      if (!line || line.versionRead === false || line.version < version) return { kind: "unknown" };
+      if (line.version === version) unchanged += 1;
+      else if (sameSet(line.acceptedFormats, formats.formatCodes)) matched += 1;
       else linesMoved = true;
     }
   }
@@ -496,7 +509,11 @@ export function standingResult(sequence: AddProductsService[], catalogue: AddPro
  *   shop-wide hold is waiting;
  * - no rule of its own against it: a home printer sells Document printing
  *   only (gridgo-api `home_documents_only`), and an unread home-printer
- *   answer cannot rule that out.
+ *   answer cannot rule that out;
+ * - an Express order can start from the files it takes: Express needs an
+ *   uploaded file of a type the listing accepts (gridgo-api
+ *   `listingAcceptsArtwork`), so links alone cannot. This visit sends one
+ *   set for every listing it saves, in either Files mode.
  *
  * Where any of this cannot be told, the line is left out.
  */
@@ -508,9 +525,11 @@ export function expressGoesLiveAtSave(input: {
   drafts: Record<string, ServicePriceDraft>;
   /** true / false from `GET /me/home-printer`; null while unknown. */
   homePrinter: boolean | null;
+  files: FilesChoice;
 }): boolean {
   const express = input.sequence.filter((s) => s.express);
   if (!input.autoApprove || !express.length || !input.lines) return false;
+  if (!input.files.formatCodes.some((code) => UPLOAD_CODES.has(code))) return false;
   const allAdded = input.catalogue.services.flatMap((s) => s.added);
   if (allAdded.some((listing) => listing.status === "held")) return false;
   const shopClear = allAdded.some((listing) => listing.status === "live");
