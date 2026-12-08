@@ -1,3 +1,4 @@
+import { readTemplateFacts } from "@/lib/productTemplates";
 import { Package } from "lucide-react-native";
 
 import { iconForSymbol } from "@/components/addProducts/AddProductsSymbol";
@@ -15,8 +16,7 @@ import {
   selectedLine,
   selectedNamesLine,
   selectedServicesFor,
-  servicesIn,
-} from "@/lib/addProducts";
+  servicesIn, savedAddProductsOnBoard } from "@/lib/addProducts";
 import { loadAddProducts, loadExistingAddProductsTable } from "@/lib/addProductsApi";
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 
@@ -306,5 +306,25 @@ describe("loadExistingAddProductsTable", () => {
     if (offline.status === "failed") {
       expect(offline.message).toContain("Cannot reach GRIDGO");
     }
+  });
+});
+
+describe("Home's Change prices or times (CEO answer of 7 December 2026, Q5)", () => {
+  const ap = { template: { addProductsServiceId: "ap_flyers" } };
+  const plain = { template: null };
+
+  it("reads a saved service off the board page Home already holds", () => {
+    expect(savedAddProductsOnBoard([plain, ap], 2)).toBe(true);
+    expect(savedAddProductsOnBoard([plain, ap], 40)).toBe(true);
+    expect(savedAddProductsOnBoard([plain], 1)).toBe(false);
+    expect(savedAddProductsOnBoard([], 0)).toBe(false);
+    // The page is not the whole board: it cannot say.
+    expect(savedAddProductsOnBoard([plain], 40)).toBeNull();
+    expect(savedAddProductsOnBoard([plain], undefined)).toBeNull();
+  });
+
+  it("keeps a listing's Add products service from GRIDGO's template facts", () => {
+    expect(readTemplateFacts({ addProductsServiceId: "ap_flyers" })?.addProductsServiceId).toBe("ap_flyers");
+    expect(readTemplateFacts({ templateId: "tpl_1" })?.addProductsServiceId).toBeUndefined();
   });
 });

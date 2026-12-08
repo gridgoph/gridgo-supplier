@@ -20,6 +20,7 @@ export function FormatChipCard({
   ticked,
   refusedCode = null,
   onToggle,
+  disabled = false,
   testID,
 }: {
   icon: keyof typeof ICONS;
@@ -30,6 +31,8 @@ export function FormatChipCard({
   /** The chip GRIDGO refused, marked until the shop changes it. */
   refusedCode?: string | null;
   onToggle: (code: string) => void;
+  /** Not yet answerable: the shop's current files are still being read (review of #364, 2). */
+  disabled?: boolean;
   testID: string;
 }) {
   const colors = useThemeColors();
@@ -52,8 +55,9 @@ export function FormatChipCard({
             <Pressable
               key={chip.code}
               onPress={() => onToggle(chip.code)}
+              disabled={disabled}
               accessibilityRole="checkbox"
-              accessibilityState={{ checked: on }}
+              accessibilityState={{ checked: on, disabled }}
               accessibilityLabel={chip.label}
               testID={`files-chip-${chip.code}`}
               className={
@@ -65,7 +69,7 @@ export function FormatChipCard({
                     ? "gg-touch items-center justify-center rounded-pill border-2 border-error px-3"
                     : "gg-touch items-center justify-center rounded-pill border border-outline px-3"
               }
-              style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
+              style={({ pressed }) => (disabled ? { opacity: 0.5 } : pressed ? { opacity: 0.85 } : undefined)}
             >
               {on ? <Check size={13} color={colors.actionYellowOn} strokeWidth={3} aria-hidden /> : null}
               <Text className={on ? "text-body font-bold text-action-yellow-on" : "text-body text-text-primary"}>
@@ -91,11 +95,13 @@ export function FilesScopeChoice<T extends string>({
   value,
   onChange,
   accessibilityLabel,
+  disabled = false,
 }: {
   options: readonly { value: T; label: string }[];
   value: T;
   onChange: (value: T) => void;
   accessibilityLabel: string;
+  disabled?: boolean;
 }) {
   const colors = useThemeColors();
   const dark = useThemeName() === "dark";
@@ -111,15 +117,15 @@ export function FilesScopeChoice<T extends string>({
           <Pressable
             key={option.value}
             onPress={() => onChange(option.value)}
+            disabled={disabled}
             accessibilityRole="radio"
-            accessibilityState={{ selected: on }}
+            accessibilityState={{ selected: on, disabled }}
             accessibilityLabel={option.label}
             className="gg-touch min-w-0 flex-1 items-center justify-center rounded-field px-1 py-1"
-            style={
-              on
-                ? { backgroundColor: dark ? colors.accent : colors.surface }
-                : undefined
-            }
+            style={{
+              ...(on ? { backgroundColor: dark ? colors.accent : colors.surface } : {}),
+              ...(disabled ? { opacity: 0.5 } : {}),
+            }}
           >
             <Text
               className="text-center text-body font-bold"

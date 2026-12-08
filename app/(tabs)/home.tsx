@@ -52,7 +52,8 @@ import { useVerifyOffer } from "@/store/verifyOffer";
 import { HomeSwitchCard } from "@/components/home/HomeSwitchCard";
 import { MoreOrdersCard } from "@/components/home/MoreOrdersCard";
 import { AskPriceBanner } from "@/components/home/AskPriceBanner";
-import { useNoPricesYet } from "@/hooks/useNoPricesYet";
+import { useHomeSettings, useSavedAddProducts } from "@/hooks/useHomeSettings";
+import { ADD_PRODUCTS_COPY, savedAddProductsOnBoard } from "@/lib/addProducts";
 import { documentsSetupHref } from "@/lib/askPrice";
 import { expressDocumentsStanding, onlyExpressDocuments } from "@/lib/productNudge";
 import {
@@ -287,8 +288,25 @@ export default function HomeScreen() {
   // A new Express offer has a minute on it: nothing may cover it, the tour included.
   const offerPending = todo.express.some((job) => expressStage(job) === "offer");
   useTourScreen("home", (waitingOnOps || !firstLoad) && !offerPending);
+  /*
+    "Change prices or times" (CEO answer of 7 December 2026, Q5): the Owner's
+    way back into Add products, which Review promises. Decided from the board
+    page this screen already read and the settings read it already makes; only
+    a board longer than that page, with the switch on, asks GRIDGO once more.
+    A shop with Operations makes no settings read today: it makes one only
+    when its board page shows an Add products listing or cannot tell (the
+    board is longer than the page), because Review told it it could change
+    prices from Home. A complete page with none still asks nothing.
+  */
+  const savedOnBoard = boardOpen ? savedAddProductsOnBoard(listings, boardTotal) : boardRead.error ? null : false;
   // No live Documents price yet (gridgo-api#530): the Owner is invited to set them.
-  const askPriceBanner = useNoPricesYet(isShopOwner(user) && !waitingOnOps);
+  const { noPricesYet: askPriceBanner, addProductsOn } = useHomeSettings(
+    isShopOwner(user) && !waitingOnOps,
+    // A page that cannot tell (a longer board, or a failed read) asks once, for a shop with Operations too:
+    // its first saved table can sit beyond the page Home reads, and Review promised it this entry.
+    isShopOwner(user) && !staff && savedOnBoard !== false,
+  );
+  const changePrices = useSavedAddProducts(addProductsOn, savedOnBoard);
   // Not over a half-finished sign-up: its card is the one thing to do first.
   const guided = useGuidedSignup((st) => st.signup);
   const shopRead = useGuidedSignup((st) => st.shopRead);
@@ -327,6 +345,10 @@ export default function HomeScreen() {
   const documentsSetup = documentsSetupHref(listings);
   // With Not ready up, setting prices is its first step: one card, not two that disagree.
   const askInNotReady = askPriceBanner && notReady;
+
+  function openChangePrices() {
+    router.push({ pathname: "/shop/add-products", params: { from: "home" } } as unknown as Href);
+  }
 
   function openJob(orderId: string) {
     router.push({ pathname: "/job/[id]", params: { id: orderId } });
@@ -510,6 +532,12 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
+        {waitingOnOps && changePrices ? (
+          <View className="mt-4 flex-row flex-wrap gap-2">
+            <LinkPill label={ADD_PRODUCTS_COPY.home.entry} onPress={openChangePrices} testID="home-change-prices" />
+          </View>
+        ) : null}
+
         {askPriceBanner && !askInNotReady ? (
           <AskPriceBanner takesYellow={nudgeTakesYellow} href={documentsSetup} />
         ) : null}
@@ -682,6 +710,9 @@ export default function HomeScreen() {
               {staff ? null : (
                 <LinkPill label="Schedule" onPress={() => router.push("/(tabs)/schedule")} testID="todo-schedule" />
               )}
+              {changePrices ? (
+                <LinkPill label={ADD_PRODUCTS_COPY.home.entry} onPress={openChangePrices} testID="home-change-prices" />
+              ) : null}
             </View>
 
             {/*

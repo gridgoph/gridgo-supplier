@@ -1,6 +1,6 @@
 import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, isNonSupplierIdentity, isUnmappedIdentity } from "@/lib/apiErrors";
-import { awaitClerkSessionToken, clerkSessionToken, type ClerkAccess, type ClerkGetToken } from "@/lib/clerk";
+import { awaitClerkSessionToken, clerkTokenProvider, type ClerkAccess, type ClerkGetToken } from "@/lib/clerk";
 import { debugAuth } from "@/lib/debugAuth";
 import { APP_ROLE, useSession } from "@/store/session";
 import { isJoiningTeam, useTeamJoin } from "@/store/teamJoin";
@@ -66,7 +66,7 @@ export function leftoverActionForTypedEmail(input: {
 export async function supplierDoorForClerkSession(
   getToken: ClerkGetToken,
 ): Promise<SupplierDoor> {
-  api.setTokenProvider((options) => clerkSessionToken(getToken, options));
+  api.setTokenProvider(clerkTokenProvider(getToken));
   const token = await awaitClerkSessionToken(getToken);
   if (!token) return "unknown";
   try {
@@ -91,7 +91,7 @@ export async function supplierDoorForClerkSession(
 export async function enterAfterClerkSession(
   getToken: ClerkGetToken,
 ): Promise<AfterClerkAuth> {
-  api.setTokenProvider((options) => clerkSessionToken(getToken, options));
+  api.setTokenProvider(clerkTokenProvider(getToken));
   const token = await awaitClerkSessionToken(getToken);
   debugAuth("after-clerk-session", { hasToken: Boolean(token) });
   if (!token) {

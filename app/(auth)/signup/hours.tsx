@@ -13,7 +13,7 @@ import { TickRow } from "@/components/onboarding/TickRow";
 import { useGuidedStepDraft } from "@/hooks/useApplyEntry";
 import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
-import { awaitClerkSessionToken } from "@/lib/clerk";
+import { awaitClerkSessionToken, clerkTokenProvider } from "@/lib/clerk";
 import {
   APPLY_CONSENT_REFUSED,
   applyAgreementLabel,
@@ -112,7 +112,7 @@ export default function SignupHoursStep() {
         setError(saved.status === "failed" ? saved.message : "Try again in a moment.");
         return;
       }
-      api.setTokenProvider(getToken);
+      api.setTokenProvider(clerkTokenProvider(getToken));
       if (!(await awaitClerkSessionToken(getToken))) {
         setError("GRIDGO could not confirm your sign-in. Wait a moment and try again.");
         return;
