@@ -1,0 +1,16 @@
+plugins {
+  id 'com.android.library'
+  id 'expo-module-gradle-plugin'
+}
+
+android {
+  namespace 'ph.gridgo.httpkeepalive'
+  defaultConfig {
+    versionName '1.0.0'
+  }
+}
+
+dependencies {
+  // React Native's own networking classes (OkHttpClientProvider), already in the app.
+  compileOnly 'com.facebook.react:react-android'
+}
