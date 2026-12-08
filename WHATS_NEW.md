@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.645 (Fix)
+
+- A new shop no longer loses its connection to GRIDGO until restart after a sign-in refresh gets stuck.
+
 ## 1.0.623 (Fix)
 
 - "It's ready" on Express now says when it waits on the payment check, with Check again where needed.
