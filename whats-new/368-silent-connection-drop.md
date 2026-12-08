@@ -1,2 +1,2 @@
 Kind: fix
-- The app no longer stays on "Cannot reach GRIDGO" until you restart it after a connection drops silently.
+- On Android, the board reconnects by itself after a connection drops silently, instead of waiting for a restart.
