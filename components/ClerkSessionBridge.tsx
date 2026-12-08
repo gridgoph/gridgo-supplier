@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import * as api from "@/lib/api";
 import { apiErrorCode, isUnmappedIdentity, supplierProjectionErrorMessage } from "@/lib/apiErrors";
-import { awaitClerkSessionToken, clerkAccessFor, clerkSessionToken } from "@/lib/clerk";
+import { awaitClerkSessionToken, clerkAccessFor, clerkTokenProvider } from "@/lib/clerk";
 import {
   ACCESS_WITHDRAWN_MESSAGE,
   restoreTeamRemovedNotice,
@@ -60,7 +60,7 @@ export function ClerkSessionBridge({ children }: Props) {
       api.setTokenProvider(null);
       return;
     }
-    api.setTokenProvider((options) => clerkSessionToken((tokenOptions) => getTokenRef.current(tokenOptions), options));
+    api.setTokenProvider(clerkTokenProvider((tokenOptions) => getTokenRef.current(tokenOptions)));
   }, [isLoaded, isSignedIn, sessionEnded]);
 
   useEffect(() => {
