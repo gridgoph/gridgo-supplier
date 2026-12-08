@@ -3,7 +3,7 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 
 import * as api from "@/lib/api";
-import { awaitClerkSessionToken, clerkErrorMessage, isAlreadySignedInError } from "@/lib/clerk";
+import { awaitClerkSessionToken, clerkErrorMessage, clerkTokenProvider, isAlreadySignedInError } from "@/lib/clerk";
 import { clerkOffersPhoneNumbers } from "@/lib/clerkPhone";
 import { continuationAfterSignUp } from "@/lib/clerkSignUp";
 import { applyRoute } from "@/lib/onboardingSteps";
@@ -30,7 +30,7 @@ export function useApplyEntry() {
     setEntering(true);
     setEntryError(null);
     try {
-      api.setTokenProvider(getToken);
+      api.setTokenProvider(clerkTokenProvider(getToken));
       const token = await awaitClerkSessionToken(getToken);
       if (!token) {
         setEntryError("GRIDGO could not confirm your sign-in. Wait a moment and try again.");
@@ -189,7 +189,7 @@ export function useGuidedStepDraft() {
     if (terms) return;
     let live = true;
     void (async () => {
-      api.setTokenProvider(getToken);
+      api.setTokenProvider(clerkTokenProvider(getToken));
       await awaitClerkSessionToken(getToken);
       if (live) await useGuidedSignup.getState().load();
     })();

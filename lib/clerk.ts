@@ -178,6 +178,19 @@ export async function clerkSessionToken(
 }
 
 /**
+ * The provider `lib/api.ts` asks for a bearer. Every caller installs this,
+ * never Clerk's raw `getToken`: Clerk caches a token request as its pending
+ * promise with no timeout, so one lost on the wire would hold every later
+ * request until the app restarted. `clerkSessionToken`'s deadlines and forced
+ * mint replace that stuck entry.
+ */
+export function clerkTokenProvider(
+  getToken: ClerkGetToken,
+): (options?: { skipCache?: boolean }) => Promise<string | null> {
+  return (options) => clerkSessionToken(getToken, options);
+}
+
+/**
  * A completing Clerk step does not mint a JWT in the same tick. Sending
  * enroll with no Bearer is the same 401 an unmapped identity gets.
  */

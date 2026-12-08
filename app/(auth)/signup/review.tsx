@@ -19,6 +19,7 @@ import * as api from "@/lib/api";
 import {
   awaitClerkSessionToken,
   clerkErrorMessage,
+  clerkTokenProvider,
   isAlreadySignedInError,
   splitPersonName,
 } from "@/lib/clerk";
@@ -188,7 +189,7 @@ export default function ReviewStep() {
     const key = enrollmentIdempotencyKey(draft.enrollKey);
     if (key !== draft.enrollKey) patch({ enrollKey: key });
 
-    api.setTokenProvider(getToken);
+    api.setTokenProvider(clerkTokenProvider(getToken));
     const token = await awaitClerkSessionToken(getToken);
     debugAuth("enroll-token", { hasToken: Boolean(token), clerkSignedIn: Boolean(isSignedIn) });
     if (!token) {
