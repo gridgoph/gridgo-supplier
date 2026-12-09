@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import type { StoredFile } from "@/lib/api";
 import { resolveFileSize, sizeFailure, type UploadSource } from "@/lib/fileUploadPolicy";
 import { isUploadBusy, newUploadItem, uploadFile, uploadNeedsReplacement, type UploadItem } from "@/lib/files";
+import { willShrinkPhoto } from "@/lib/photoCompress";
 import { withSystemPicker } from "@/lib/sharedDevice";
 import { canPickOnWeb, pickFileOnWeb, pickFilesOnWeb, type WebPickedAsset } from "@/lib/webFilePick";
 
@@ -95,7 +96,12 @@ export function useFileUpload(purpose: StoredFile["purpose"]) {
     if (!selection || selection.attempt) return;
     const attempt = new AbortController();
     selection.attempt = attempt;
-    patch(item.key, { stage: "uploading", progress: 0, error: null });
+    // A big photo is made smaller first; the first byte sent moves it on.
+    const shrinking = willShrinkPhoto(
+      { uri: item.uri, name: item.fileName, mimeType: item.mimeType, size: item.sizeBytes, file: item.file },
+      purpose,
+    );
+    patch(item.key, { stage: shrinking ? "preparing" : "uploading", progress: 0, error: null });
 
     try {
       const result = await uploadFile(item, purpose, (fraction) => {
@@ -130,7 +136,12 @@ export function useFileUpload(purpose: StoredFile["purpose"]) {
       const sizeBytes = await resolveFileSize(item);
       if (!selections.current.has(item.key)) return null;
       const sized = { ...item, sizeBytes };
-      const failure = sizeFailure(sized, purpose);
+      // A photo that will be made smaller is weighed after shrinking, in `uploadFile`.
+      const shrinks = willShrinkPhoto(
+        { uri: item.uri, name: item.fileName, mimeType: item.mimeType, size: sizeBytes, file: item.file },
+        purpose,
+      );
+      const failure = sizeBytes === 0 || !shrinks ? sizeFailure(sized, purpose) : null;
       if (failure) {
         patch(item.key, { sizeBytes, stage: "failed", error: failure.error, needsReplacement: true });
         return null;

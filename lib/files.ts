@@ -5,6 +5,7 @@ import * as api from "@/lib/api";
 import { sendMultipart, TRANSFER_MESSAGES, type TransferCode } from "@/lib/fileTransfer";
 import { resolveFileSize, sizeFailure, tooLargeMessage, type UploadSource } from "@/lib/fileUploadPolicy";
 import { liveGeneration } from "@/lib/live";
+import { preparePhoto } from "@/lib/photoCompress";
 
 export { MAX_PROOF_BYTES, tooLargeMessage } from "@/lib/fileUploadPolicy";
 
@@ -20,6 +21,7 @@ export { MAX_PROOF_BYTES, tooLargeMessage } from "@/lib/fileUploadPolicy";
 
 export type UploadStage =
   | "idle"
+  | "preparing"
   | "uploading"
   | "processing"
   | "stored"
@@ -59,7 +61,7 @@ export function newUploadItem(input: UploadSource & { key: string; uploadKey?: s
 }
 
 export function isUploadBusy(items: UploadItem[]): boolean {
-  return items.some((i) => i.stage === "uploading" || i.stage === "processing");
+  return items.some((i) => i.stage === "preparing" || i.stage === "uploading" || i.stage === "processing");
 }
 
 /** Files GRIDGO has confirmed it stored. Anything else does not count. */
@@ -97,6 +99,8 @@ export function proofDocumentKind(item: { mimeType: string | null; fileName: str
  */
 export function uploadStageLabel(item: UploadItem, wording: "proof" | "photo" = "proof"): string {
   switch (item.stage) {
+    case "preparing":
+      return "Preparing photo…";
     case "uploading":
       return `Sending ${Math.floor(item.progress * 100)}%`;
     case "processing":
@@ -206,8 +210,21 @@ export async function uploadFile(
       if (!blob) return { ok: false, code: "file_unreadable", error: "Choose this file again to send it." };
       file = new File([blob], item.fileName, { type: item.mimeType || blob.type });
     }
-    const sizeBytes = await resolveFileSize({ ...item, file });
-    const invalid = sizeFailure({ ...item, file, sizeBytes }, purpose);
+    // A big camera photo is made smaller first (`lib/photoPlan.ts`); the
+    // same smaller copy is reused by a retry, so the key still names one file.
+    let source: UploadSource = item;
+    if (!file) {
+      const shrunk = await preparePhoto(
+        { uri: item.uri, name: item.fileName, mimeType: item.mimeType, size: item.sizeBytes },
+        purpose,
+      );
+      if (stopped()) return transferFailure("upload_cancelled");
+      if (shrunk.uri !== item.uri) {
+        source = { ...item, uri: shrunk.uri, fileName: shrunk.name, mimeType: shrunk.mimeType, sizeBytes: shrunk.size };
+      }
+    }
+    const sizeBytes = await resolveFileSize({ ...source, file });
+    const invalid = sizeFailure({ ...source, file, sizeBytes }, purpose);
     if (stopped()) return transferFailure("upload_cancelled");
     if (invalid) return invalid;
     if (sizeBytes == null) return transferFailure("upload_network_error");
@@ -219,7 +236,7 @@ export async function uploadFile(
       if (!token) return { ok: false, error: "Your session ended. Sign in again to send this file." };
 
       const response = await sendMultipart({
-        source: { ...item, file, sizeBytes },
+        source: { ...source, file, sizeBytes },
         url,
         purpose,
         headers: {

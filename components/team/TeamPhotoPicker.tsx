@@ -6,6 +6,7 @@ import { Pressable } from "@/components/Pressable";
 
 import { TeamFace } from "@/components/team/TeamFace";
 import { useFileUpload } from "@/hooks/useFileUpload";
+import { uploadStageLabel } from "@/lib/files";
 import { useThemeColors } from "@/hooks/useTheme";
 
 /** GRIDGO's own ceiling for a team photo. */
@@ -41,7 +42,7 @@ export function TeamPhotoPicker({ name, photoFileId, onStored, disabled = false 
     }
   }, [latest, onStored]);
 
-  const sending = latest?.stage === "uploading" || latest?.stage === "processing";
+  const sending = latest?.stage === "preparing" || latest?.stage === "uploading" || latest?.stage === "processing";
   const hasPhoto = Boolean(photoFileId) || latest?.stage === "stored";
 
   return (
@@ -73,7 +74,7 @@ export function TeamPhotoPicker({ name, photoFileId, onStored, disabled = false 
             Photo <Text className="text-body text-text-muted">· optional</Text>
           </Text>
           <Text className="text-caption text-text-muted">
-            {sending ? "Sending the photo…" : hasPhoto ? "Tap to change it" : "Helps everyone know who's who"}
+            {sending && latest ? uploadStageLabel(latest, "photo") : hasPhoto ? "Tap to change it" : "Helps everyone know who's who"}
           </Text>
         </View>
       </Pressable>

@@ -11,7 +11,7 @@ import { FieldShell } from "@/components/controls/FieldShell";
 import { NoteField } from "@/components/controls/NoteField";
 import * as api from "@/lib/api";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
-import { pickChatImages, takeChatPhoto, uploadChatImage } from "@/lib/chatImages";
+import { chatUploadLine, pickChatImages, takeChatPhoto, uploadChatImage } from "@/lib/chatImages";
 import { chatThreadRoute } from "@/lib/chatThreads";
 import { orderReference } from "@/lib/orderReference";
 import {
@@ -43,6 +43,7 @@ export default function ReportProblemScreen() {
   const [what, setWhat] = useState("");
   const [showErrors, setShowErrors] = useState(false);
   const [sending, setSending] = useState(false);
+  const [uploadLine, setUploadLine] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [screenshots, setScreenshots] = useState<ProblemReportScreenshot[]>([]);
   const [screenshotError, setScreenshotError] = useState<string | null>(null);
@@ -84,10 +85,11 @@ export default function ReportProblemScreen() {
     setSendError(null);
     const fileIds: string[] = [];
     try {
-      for (const shot of screenshots) {
+      for (const [index, shot] of screenshots.entries()) {
         let fileId = uploaded.current.get(shot.uri);
         if (!fileId) {
-          fileId = await uploadChatImage(shot);
+          setUploadLine(chatUploadLine(index, screenshots.length, null, "screenshot"));
+          fileId = await uploadChatImage(shot, undefined, (fraction) => setUploadLine(chatUploadLine(index, screenshots.length, fraction, "screenshot")));
           uploaded.current.set(shot.uri, fileId);
         }
         fileIds.push(fileId);
@@ -99,6 +101,7 @@ export default function ReportProblemScreen() {
         "A screenshot did not upload, so nothing was sent. Check this phone's connection and send it again — what you wrote and your screenshots are still here. If it keeps failing, remove the screenshots and send without them.",
       );
       setSending(false);
+      setUploadLine(null);
       return;
     }
     try {
@@ -112,6 +115,7 @@ export default function ReportProblemScreen() {
     } catch (err) {
       setSendError(humanizeApiError(err, offlineMessage("send this report")));
       setSending(false);
+      setUploadLine(null);
     }
   }
 
@@ -131,7 +135,7 @@ export default function ReportProblemScreen() {
       footer={
         <>
           <PrimaryButton
-            label={sending ? "Sending…" : "Send to Operations"}
+            label={sending ? uploadLine ?? "Sending…" : "Send to Operations"}
             disabled={sending}
             onPress={() => void send()}
           />

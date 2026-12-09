@@ -31,7 +31,7 @@ import {
   clientChatUnavailable,
   type PickupChatUnavailable,
 } from "@/lib/apiErrors";
-import { pickChatImages, uploadChatFile } from "@/lib/chatImages";
+import { chatUploadLine, pickChatImages, uploadChatFile } from "@/lib/chatImages";
 import { isAtChatEnd, shouldRepinOnResize } from "@/lib/chatScroll";
 import {
   CHAT_CHANGES_NOTE,
@@ -93,6 +93,7 @@ export function ClientChatConversation({ orderId, onOpenJob }: { orderId: string
   const [unavailable, setUnavailable] = useState<PickupChatUnavailable | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [uploadLine, setUploadLine] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingFile[]>([]);
   const [reported, setReported] = useState<Set<string>>(() => new Set());
@@ -244,7 +245,11 @@ export function ClientChatConversation({ orderId, onOpenJob }: { orderId: string
     setSendError(null);
     try {
       const fileIds: string[] = [];
-      for (const file of pending) fileIds.push(await uploadChatFile(file, CLIENT_CHAT_PURPOSE));
+      for (const [index, file] of pending.entries()) {
+        setUploadLine(chatUploadLine(index, pending.length, null, "file"));
+        fileIds.push(await uploadChatFile(file, CLIENT_CHAT_PURPOSE, (fraction) => setUploadLine(chatUploadLine(index, pending.length, fraction, "file"))));
+      }
+      setUploadLine(null);
       const posted = await api.sendClientChatMessage(orderId, body, fileIds);
       useShopInboxStore.getState().markChanged();
       setDraft("");
@@ -263,6 +268,7 @@ export function ClientChatConversation({ orderId, onOpenJob }: { orderId: string
       void load();
     } finally {
       setSending(false);
+      setUploadLine(null);
     }
   }, [draft, load, orderId, pending, sending]);
 
@@ -411,6 +417,11 @@ export function ClientChatConversation({ orderId, onOpenJob }: { orderId: string
           {reportError ? (
             <Text className="text-caption text-error" accessibilityLiveRegion="polite">
               {reportError}
+            </Text>
+          ) : null}
+          {uploadLine ? (
+            <Text className="text-caption text-text-muted" accessibilityLiveRegion="polite">
+              {uploadLine}
             </Text>
           ) : null}
           {sendError ? (

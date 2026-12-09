@@ -3,6 +3,7 @@ import * as ImagePicker from "expo-image-picker";
 import * as api from "@/lib/api";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { newUploadItem, uploadFile } from "@/lib/files";
+import { willShrinkPhoto } from "@/lib/photoCompress";
 import { isPhoneish } from "@/lib/onboardingSteps";
 import { takePhoto, type PickOutcome } from "@/lib/pickFile";
 import { canPickOnWeb, pickFileOnWeb } from "@/lib/webFilePick";
@@ -357,7 +358,13 @@ export async function sendQrPicture(
   picked: PickedQr,
   onProgress: (fraction: number) => void = () => {},
 ): Promise<QrUploadOutcome> {
-  if (picked.sizeBytes != null && picked.sizeBytes > MAX_QR_BYTES) {
+  // A big camera photo is made smaller before it is sent (2048 px keeps the
+  // code scannable), so only a picture that stays as picked is weighed here.
+  const shrinks = willShrinkPhoto(
+    { uri: picked.uri, name: picked.fileName, mimeType: picked.mimeType, size: picked.sizeBytes },
+    "supplier_payout_qr",
+  );
+  if (!shrinks && picked.sizeBytes != null && picked.sizeBytes > MAX_QR_BYTES) {
     return {
       status: "failed",
       message: "That picture is over 5 MB. Take a plain photo of the plate instead of a scan.",

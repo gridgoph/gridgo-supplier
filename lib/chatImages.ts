@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { withSystemPicker } from "@/lib/sharedDevice";
 import * as api from "@/lib/api";
 import { ApiError } from "@/lib/apiErrors";
+import { preparePhoto } from "@/lib/photoCompress";
 
 export const SUPPORT_CHAT_IMAGE_PURPOSE = "support_chat_image" as const;
 export const SUPPORT_CHAT_IMAGE_MAX_BYTES = 15 * 1024 * 1024;
@@ -82,14 +83,32 @@ export async function takeChatPhoto(): Promise<Array<{
   }];
 }
 
-type ChatUpload = { uri: string; name: string; mimeType: string };
+type ChatUpload = { uri: string; name: string; mimeType: string; size?: number | null };
+
+/** Bytes sent so far, 0–1. Reaching 1 means GRIDGO is now checking the file. */
+export type ChatUploadProgress = (fraction: number) => void;
+
+/**
+ * The line under the send button while photos go up: which one, and how far.
+ * Never "100%" — once every byte is out GRIDGO is checking the file.
+ */
+export function chatUploadLine(index: number, count: number, fraction: number | null, noun = "photo"): string {
+  const which = count > 1 ? `${noun} ${index + 1} of ${count}` : noun;
+  if (fraction == null) return `Preparing ${which}…`;
+  if (fraction >= 1) return `Checking ${which}…`;
+  return `Sending ${which} · ${Math.min(99, Math.max(0, Math.floor(fraction * 100)))}%`;
+}
 
 /** Sends one file to `POST /files`. Rejects only when it never reached GRIDGO. */
 async function postChatFile(
   asset: ChatUpload,
   purpose: string,
   noun: string,
+  onProgress?: ChatUploadProgress,
 ): Promise<{ status: number; data: { file?: { fileId?: unknown }; error?: unknown } | null }> {
+  // A big camera photo is made smaller first (`lib/photoPlan.ts`); a PDF is not.
+  const shrunk = await preparePhoto({ ...asset, size: asset.size ?? null }, purpose);
+  asset = { ...asset, uri: shrunk.uri, name: shrunk.name, mimeType: shrunk.mimeType ?? asset.mimeType };
   const token = await api.getAuthToken();
   if (!token) throw new Error(`Sign in again to send this ${noun}.`);
   const form = new FormData();
@@ -114,6 +133,11 @@ async function postChatFile(
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     if (turn) xhr.setRequestHeader("X-GRIDGO-Worker-Token", turn);
     xhr.setRequestHeader("X-GRIDGO-Role", "supplier");
+    if (onProgress && xhr.upload) {
+      xhr.upload.onprogress = (event) => {
+        if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+      };
+    }
     xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
     xhr.onerror = () => reject(new Error(`That ${noun} did not reach GRIDGO. Try again.`));
     xhr.ontimeout = () => reject(new Error(`That ${noun} took too long to send. Try again.`));
@@ -135,8 +159,9 @@ export async function uploadChatImage(
   asset: ChatUpload,
   // Operations chat by default; the pick-up chat with a rider names its own.
   purpose: string = SUPPORT_CHAT_IMAGE_PURPOSE,
+  onProgress?: ChatUploadProgress,
 ): Promise<string> {
-  const { status, data } = await postChatFile(asset, purpose, "photo");
+  const { status, data } = await postChatFile(asset, purpose, "photo", onProgress);
   if (status !== 201 || typeof data?.file?.fileId !== "string" || !data.file.fileId) {
     throw new Error("That photo did not reach GRIDGO. Try again.");
   }
@@ -148,8 +173,8 @@ export async function uploadChatImage(
  * GRIDGO's code (`ApiError`), because "too large", "not a PDF" and "could not
  * clean this photo" each need their own sentence (`clientChatSendError`).
  */
-export async function uploadChatFile(asset: ChatUpload, purpose: string): Promise<string> {
-  const { status, data } = await postChatFile(asset, purpose, "file");
+export async function uploadChatFile(asset: ChatUpload, purpose: string, onProgress?: ChatUploadProgress): Promise<string> {
+  const { status, data } = await postChatFile(asset, purpose, "file", onProgress);
   if (status === 201 && typeof data?.file?.fileId === "string" && data.file.fileId) return data.file.fileId;
   if (status >= 400 && status < 500) throw new ApiError(status, data);
   throw new Error("That file did not reach GRIDGO. Try again.");

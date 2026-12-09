@@ -84,7 +84,7 @@ export function UploadList({ items, emptyHint, wording = "proof", ...actions }: 
               <UploadRowControls item={item} {...actions} />
             </View>
 
-            {item.stage === "uploading" ? (
+            {item.stage === "uploading" || item.stage === "preparing" ? (
               <View
                 className="h-1 w-full overflow-hidden rounded-pill bg-outline"
                 accessibilityRole="progressbar"

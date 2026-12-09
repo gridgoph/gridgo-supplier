@@ -30,6 +30,7 @@ import {
   SUPPORT_CHAT_IMAGE_MAX_COUNT,
   pickChatImages,
   uploadChatImage,
+  chatUploadLine,
   validateChatImageAsset,
 } from "@/lib/chatImages";
 import { openSupportChatStream } from "@/lib/supportChatStream";
@@ -61,6 +62,7 @@ export function SupportChatConversation({ threadId }: { threadId?: string }) {
   const [gone, setGone] = useState(false);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [uploadLine, setUploadLine] = useState<string | null>(null);
   const [detailsOpen, setDetailsOpen] = useState(false);
   const [query, setQuery] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
@@ -169,9 +171,11 @@ export function SupportChatConversation({ threadId }: { threadId?: string }) {
     setError(null);
     try {
       const fileIds: string[] = [];
-      for (const asset of pending) {
-        fileIds.push(await uploadChatImage(asset));
+      for (const [index, asset] of pending.entries()) {
+        setUploadLine(chatUploadLine(index, pending.length, null));
+        fileIds.push(await uploadChatImage(asset, undefined, (fraction) => setUploadLine(chatUploadLine(index, pending.length, fraction))));
       }
+      setUploadLine(null);
       const posted = fileIds.length
         ? await api.sendSupportChatMessage(body, activeId, { attachmentFileIds: fileIds })
         : await api.sendSupportChatMessage(body, activeId);
@@ -186,6 +190,7 @@ export function SupportChatConversation({ threadId }: { threadId?: string }) {
       setError(humanizeApiError(err, offlineMessage("send that message")));
     } finally {
       setSending(false);
+      setUploadLine(null);
     }
   }, [activeId, draft, pending, sending]);
 
@@ -284,6 +289,11 @@ export function SupportChatConversation({ threadId }: { threadId?: string }) {
               </Pressable>
             ) : null}
           </View>
+          {uploadLine ? (
+            <Text className="text-caption text-text-muted" accessibilityLiveRegion="polite">
+              {uploadLine}
+            </Text>
+          ) : null}
           {error ? (
             <ErrorNotice
               message={error}
