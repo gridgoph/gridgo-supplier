@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 import { preparePhoto, resetPhotoCompress, willShrinkPhoto } from "@/lib/photoCompress";
 import { COMPRESS_MIN_BYTES, jpegName, photoPlan, resizeTarget } from "@/lib/photoPlan";
 
+const mockSaves: Array<{ compress?: number; format: string }> = [];
 const mockRenders: Array<{ uri: string; resize?: { width?: number; height?: number } }> = [];
 let mockShape = { width: 4000, height: 3000 };
 
@@ -11,7 +12,7 @@ jest.mock("expo-modules-core", () => ({
   requireOptionalNativeModule: (name: string) => (name === "ExpoImageManipulator" ? {} : null),
 }));
 jest.mock("expo-image-manipulator", () => ({
-  SaveFormat: { JPEG: "jpeg" },
+  SaveFormat: { JPEG: "jpeg", PNG: "png" },
   ImageManipulator: {
     manipulate: (uri: string) => {
       const step: { uri: string; resize?: { width?: number; height?: number } } = { uri };
@@ -26,7 +27,7 @@ jest.mock("expo-image-manipulator", () => ({
             // The decoder has applied EXIF orientation: these are the upright pixels.
             width: mockShape.width,
             height: mockShape.height,
-            saveAsync: async (options: { compress: number; format: string }) => ({
+            saveAsync: async (options: { compress?: number; format: string }) => (mockSaves.push(options), {
               uri: `file:///cache/small-${mockRenders.length}.jpg`,
               options,
             }),
@@ -44,6 +45,7 @@ const originalOS = Platform.OS;
 beforeEach(() => {
   Platform.OS = "android";
   mockRenders.length = 0;
+  mockSaves.length = 0;
   mockShape = { width: 4000, height: 3000 };
   resetPhotoCompress({ manipulatorInJest: true });
 });
@@ -54,9 +56,9 @@ afterAll(() => {
 
 describe("photoPlan", () => {
   it("shrinks big photos to a 2048 px long edge at JPEG 0.8", () => {
-    expect(photoPlan("production_photo", big)).toEqual({ longEdge: 2048, quality: 0.8 });
-    expect(photoPlan("supplier_payout_qr", big)).toEqual({ longEdge: 2048, quality: 0.8 });
-    expect(photoPlan("support_chat_image", big)).toEqual({ longEdge: 2048, quality: 0.8 });
+    expect(photoPlan("production_photo", big)).toEqual({ longEdge: 2048, quality: 0.8, format: "jpeg" });
+    expect(photoPlan("supplier_payout_qr", big)).toEqual({ longEdge: 2048, quality: 0.8, format: "jpeg" });
+    expect(photoPlan("support_chat_image", big)).toEqual({ longEdge: 2048, quality: 0.8, format: "jpeg" });
   });
 
   it("keeps more pixels for verification papers", () => {
@@ -67,6 +69,9 @@ describe("photoPlan", () => {
     expect(photoPlan("fulfilment_proof", { ...big, mimeType: "application/pdf", name: "proof.pdf" })).toBeNull();
     expect(photoPlan("verification_document", { mimeType: null, name: "permit.pdf", size: 9_000_000 })).toBeNull();
     expect(photoPlan("artwork", big)).toBeNull();
+    // Die-lines and templates GRIDGO builds a product from are artwork too.
+    expect(photoPlan("product_setup", big)).toBeNull();
+    expect(photoPlan("product_setup", { ...big, mimeType: "image/png", name: "dieline.png" })).toBeNull();
     expect(photoPlan("production_photo", { ...big, size: COMPRESS_MIN_BYTES - 1 })).toBeNull();
     expect(photoPlan("production_photo", { ...big, size: null })).toBeNull();
   });
@@ -90,6 +95,7 @@ describe("photoPlan", () => {
 describe("preparePhoto", () => {
   it("sends a 12 MP photo as a 2048 px JPEG and leaves its size to be weighed", async () => {
     const out = await preparePhoto(big, "production_photo");
+    expect(mockSaves.at(-1)).toEqual({ compress: 0.8, format: "jpeg" });
     expect(mockRenders.map((r) => r.resize)).toEqual([undefined, { width: 2048 }]);
     expect(out).toEqual({ uri: "file:///cache/small-2.jpg", name: "IMG_0001.jpg", mimeType: "image/jpeg", size: null });
   });
@@ -105,6 +111,15 @@ describe("preparePhoto", () => {
     const out = await preparePhoto(big, "supplier_payout_qr");
     expect(mockRenders).toHaveLength(1);
     expect(out.mimeType).toBe("image/jpeg");
+  });
+
+  it("keeps a PNG as a PNG, so a clear logo or QR background stays clear", async () => {
+    const png = { uri: "file:///cache/qr.png", name: "qr.png", mimeType: "image/png", size: 3_000_000 };
+    expect(photoPlan("supplier_payout_qr", png)?.format).toBe("png");
+    expect(photoPlan("supplier_shop_image", { ...png, mimeType: null })?.format).toBe("png");
+    const out = await preparePhoto(png, "supplier_payout_qr");
+    expect(out).toMatchObject({ name: "qr.png", mimeType: "image/png" });
+    expect(mockSaves.at(-1)).toEqual({ format: "png" });
   });
 
   it("reuses the smaller copy on a retry", async () => {

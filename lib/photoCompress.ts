@@ -12,7 +12,7 @@
 
 import { Platform } from "react-native";
 
-import { jpegName, photoPlan, resizeTarget } from "@/lib/photoPlan";
+import { jpegName, photoPlan, pngName, resizeTarget } from "@/lib/photoPlan";
 
 type Manipulator = typeof import("expo-image-manipulator");
 
@@ -73,11 +73,15 @@ export async function preparePhoto<T extends PhotoSource>(source: T, purpose: st
     const image = target
       ? await ImageManipulator.manipulate(source.uri).resize(target).renderAsync()
       : original;
-    const saved = await image.saveAsync({ compress: plan.quality, format: SaveFormat.JPEG });
+    // A PNG keeps its format (and its transparency); it gains from the resize.
+    const png = plan.format === "png";
+    const saved = await image.saveAsync(
+      png ? { format: SaveFormat.PNG } : { compress: plan.quality, format: SaveFormat.JPEG },
+    );
     const result: PhotoSource = {
       uri: saved.uri,
-      name: jpegName(source.name),
-      mimeType: "image/jpeg",
+      name: png ? pngName(source.name) : jpegName(source.name),
+      mimeType: png ? "image/png" : "image/jpeg",
       // The picked size is the big photo's: left unknown, so the send weighs
       // the smaller copy itself before checking its limit.
       size: null,

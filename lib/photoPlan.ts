@@ -7,8 +7,11 @@
  * readable and turns a 3–8 MB camera photo into well under a megabyte.
  * Verification papers keep more pixels for small print.
  *
- * Artwork and mockups are never touched: they are what gets printed. PDFs and
- * other documents are never touched either — only photos are re-encoded.
+ * Artwork and mockups are never touched: they are what gets printed. Neither
+ * are product setup files (die-lines and templates GRIDGO builds a product
+ * from), PDFs or other documents — only photos are re-encoded. A PNG stays a
+ * PNG: JPEG has no transparency, so a clear logo or QR background would turn
+ * black.
  */
 
 const PHOTO_PURPOSES: Record<string, number> = {
@@ -18,7 +21,6 @@ const PHOTO_PURPOSES: Record<string, number> = {
   fulfilment_proof: 2048,
   supplier_invoice: 2048,
   catalog_item_photo: 2048,
-  product_setup: 2048,
   service_image: 2048,
   supplier_shop_image: 2048,
   shop_team_photo: 2048,
@@ -41,7 +43,7 @@ export const COMPRESS_MIN_BYTES = 1_000_000;
 const COMPRESSIBLE_TYPES = /^image\/(jpeg|jpg|pjpeg|png|heic|heif|webp)$/i;
 const COMPRESSIBLE_NAMES = /\.(jpe?g|png|heic|heif|webp)$/i;
 
-export type PhotoPlan = { longEdge: number; quality: number };
+export type PhotoPlan = { longEdge: number; quality: number; format: "jpeg" | "png" };
 
 /**
  * How to shrink this file before sending, or null to send it as picked.
@@ -60,7 +62,8 @@ export function photoPlan(
   if (!isImage) return null;
   const heic = /heic|heif/.test(type) || /\.(heic|heif)$/i.test(file.name ?? "");
   if (!heic && (file.size == null || file.size < COMPRESS_MIN_BYTES)) return null;
-  return { longEdge, quality: PHOTO_JPEG_QUALITY };
+  const png = type === "image/png" || (generic && /\.png$/i.test(file.name ?? ""));
+  return { longEdge, quality: PHOTO_JPEG_QUALITY, format: png ? "png" : "jpeg" };
 }
 
 /** The resize for an image of this shape, or null when it is already small enough. */
@@ -72,6 +75,12 @@ export function resizeTarget(
   if (!(width > 0 && height > 0)) return null;
   if (Math.max(width, height) <= longEdge) return null;
   return width >= height ? { width: longEdge } : { height: longEdge };
+}
+
+/** The picked name with a `.png` ending, once the bytes are PNG. */
+export function pngName(name: string): string {
+  const base = name.replace(/\.(jpe?g|png|heic|heif|webp)$/i, "");
+  return `${base || "photo"}.png`;
 }
 
 /** The picked name with a `.jpg` ending, once the bytes are JPEG. */
