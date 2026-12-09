@@ -11,7 +11,7 @@ import { TextField } from "@/components/controls/TextField";
 import { useShopMoney } from "@/hooks/useShopMoney";
 import * as api from "@/lib/api";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
-import { pickChatImages, takeChatPhoto, uploadChatImage, validateChatImageAsset } from "@/lib/chatImages";
+import { chatUploadLine, pickChatImages, takeChatPhoto, uploadChatImage, validateChatImageAsset } from "@/lib/chatImages";
 import { formatPhp } from "@/lib/money";
 import type { ProblemReportScreenshot } from "@/lib/problemReport";
 import { receiptReferenceIssue, RECEIPT_REFERENCE_MAX } from "@/lib/weeklySettlement";
@@ -31,6 +31,7 @@ export default function PayReceiptScreen() {
   const [reference, setReference] = useState("");
   const [showErrors, setShowErrors] = useState(false);
   const [sending, setSending] = useState(false);
+  const [uploadLine, setUploadLine] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const uploaded = useRef(new Map<string, string>());
 
@@ -64,7 +65,8 @@ export default function PayReceiptScreen() {
     try {
       let fileId = uploaded.current.get(photo.uri);
       if (!fileId) {
-        fileId = await uploadChatImage(photo, "shop_payment_receipt");
+        setUploadLine(chatUploadLine(0, 1, null));
+        fileId = await uploadChatImage(photo, "shop_payment_receipt", (fraction) => setUploadLine(chatUploadLine(0, 1, fraction)));
         uploaded.current.set(photo.uri, fileId);
       }
       await api.submitShopPaymentReceipt(pay.requestId, {
@@ -76,6 +78,7 @@ export default function PayReceiptScreen() {
     } catch (err) {
       setSendError(humanizeApiError(err, offlineMessage("send this receipt")));
       setSending(false);
+      setUploadLine(null);
     }
   }
 
@@ -95,7 +98,7 @@ export default function PayReceiptScreen() {
         pay ? (
           <>
             <PrimaryButton
-              label={sending ? "Sending…" : "Send receipt"}
+              label={sending ? uploadLine ?? "Sending…" : "Send receipt"}
               disabled={sending}
               onPress={() => void send()}
               testID="pay-receipt-send"

@@ -44,6 +44,7 @@ import {
   type PickedQr,
 } from "@/lib/payoutAccount";
 import { askConfirm } from "@/store/sheets";
+import { uploadProgressLine } from "@/lib/files";
 import { useThemeColors } from "@/hooks/useTheme";
 import { WhyWeAsk } from "@/components/legal/WhyWeAsk";
 import { WHY_WE_ASK } from "@/lib/legal";
@@ -81,6 +82,7 @@ export default function PayoutAccountScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [sending, setSending] = useState(false);
+  const [sendProgress, setSendProgress] = useState<number | null>(null);
   const [showProblems, setShowProblems] = useState(false);
   const [refusals, setRefusals] = useState<PayoutProblems>({});
   const [loadProblem, setLoadProblem] = useState<{
@@ -164,7 +166,8 @@ export default function PayoutAccountScreen() {
   async function send(picked: PickedQr) {
     edit({ qr: { fileId: null, localUri: picked.uri, removed: false } });
     setSending(true);
-    const sent = await sendQrPicture(picked);
+    setSendProgress(null);
+    const sent = await sendQrPicture(picked, setSendProgress);
     setSending(false);
     if (sent.status === "ok") {
       edit({ qr: { fileId: sent.fileId, localUri: picked.uri, removed: false } });
@@ -268,6 +271,7 @@ export default function PayoutAccountScreen() {
               fileId={plateFileId}
               localUri={plateLocalUri}
               sending={sending}
+              sendingLine={uploadProgressLine(0, 1, sendProgress, "QR")}
               caption={
                 plateUnsaved
                   ? "Sent to GRIDGO. Save below to make it the one Operations scans."

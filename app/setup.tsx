@@ -25,6 +25,7 @@ import {
 } from "@/lib/payoutAccount";
 import { hasOwnPrices, lineStepLabel, maskedName, maskedNumber, QR_HOLDERS } from "@/lib/shopOnboarding";
 import { useGuidedSignup } from "@/store/guidedSignup";
+import { uploadProgressLine } from "@/lib/files";
 import { isShopOwner, useSession } from "@/store/session";
 
 type Holder = (typeof QR_HOLDERS)[number]["value"];
@@ -54,6 +55,7 @@ export default function SetupPayoutStep() {
   const [holder, setHolder] = useState<Holder>("mine");
   const [consented, setConsented] = useState(false);
   const [sending, setSending] = useState(false);
+  const [sendProgress, setSendProgress] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
   const [showProblems, setShowProblems] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -99,7 +101,8 @@ export default function SetupPayoutStep() {
     }
     setQr({ fileId: null, localUri: picked.document.uri });
     setSending(true);
-    const sent = await sendQrPicture(picked.document);
+    setSendProgress(null);
+    const sent = await sendQrPicture(picked.document, setSendProgress);
     setSending(false);
     if (sent.status === "ok") setQr({ fileId: sent.fileId, localUri: picked.document.uri });
     else {
@@ -195,7 +198,7 @@ export default function SetupPayoutStep() {
       <View className="flex-row items-center gap-4 rounded-card bg-surface-variant p-3" testID="payout-qr-card">
         <View className="w-24">
           {qr.fileId || qr.localUri ? (
-            <PayoutQrPlate fileId={qr.fileId} localUri={qr.localUri} sending={sending} />
+            <PayoutQrPlate fileId={qr.fileId} localUri={qr.localUri} sending={sending} sendingLine={uploadProgressLine(0, 1, sendProgress, "QR")} />
           ) : (
             <View className="aspect-square items-center justify-center rounded-card border border-dashed border-outline bg-surface">
               <QrCode size={36} color={colors.textMuted} strokeWidth={1.5} aria-hidden />
@@ -204,7 +207,7 @@ export default function SetupPayoutStep() {
         </View>
         <View className="min-w-0 flex-1 gap-1">
           <Text className="text-body-lg font-bold text-text-primary">
-            {qr.fileId ? "QR added" : sending ? "Adding your QR…" : "Add your payout QR"}
+            {qr.fileId ? "QR added" : sending ? uploadProgressLine(0, 1, sendProgress, "QR") : "Add your payout QR"}
           </Text>
           {qr.fileId && masked ? <Text className="text-body text-text-secondary">{masked}</Text> : null}
           {!qr.fileId && !sending ? (

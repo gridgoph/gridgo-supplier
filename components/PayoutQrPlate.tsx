@@ -13,6 +13,8 @@ type Props = {
   localUri?: string | null;
   /** Drawn over the picture while the bytes are still travelling. */
   sending?: boolean;
+  /** What the send is doing ("Sending QR · 40%"); "Sending…" when unknown. */
+  sendingLine?: string | null;
   /** One line under the plate, in the plate's own voice. */
   caption?: string | null;
 };
@@ -37,7 +39,7 @@ export function PayoutQrPlate(props: Props) {
   return <Plate key={JSON.stringify([props.fileId, props.localUri])} {...props} />;
 }
 
-function Plate({ fileId, localUri, sending, caption }: Props) {
+function Plate({ fileId, localUri, sending, sendingLine, caption }: Props) {
   const colors = useThemeColors();
   const [localRefused, setLocalRefused] = useState(false);
   // The plate as just photographed wins until GRIDGO's own copy is asked for.
@@ -82,7 +84,7 @@ function Plate({ fileId, localUri, sending, caption }: Props) {
         )}
         {sending ? (
           <View className="absolute inset-0 items-center justify-center bg-scrim">
-            <Text className="text-caption text-accent-on">Sending…</Text>
+            <Text className="text-caption text-accent-on" accessibilityLiveRegion="polite">{sendingLine ?? "Sending…"}</Text>
           </View>
         ) : null}
       </View>
