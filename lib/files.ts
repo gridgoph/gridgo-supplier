@@ -181,6 +181,17 @@ export function uploadNeedsReplacement(code?: string): boolean {
     || code === "idempotency_key_conflict" || code === "idempotency_file_unavailable";
 }
 
+/**
+ * The line under a running photo upload: which one, and how far.
+ * Never "100%" — once every byte is out GRIDGO is checking the file.
+ */
+export function uploadProgressLine(index: number, count: number, fraction: number | null, noun = "photo"): string {
+  const which = count > 1 ? `${noun} ${index + 1} of ${count}` : noun;
+  if (fraction == null) return `Preparing ${which}…`;
+  if (fraction >= 1) return `Checking ${which}…`;
+  return `Sending ${which} · ${Math.min(99, Math.max(0, Math.floor(fraction * 100)))}%`;
+}
+
 function transferFailure(code: TransferCode): UploadResult {
   return { ok: false, code, error: TRANSFER_MESSAGES[code] };
 }

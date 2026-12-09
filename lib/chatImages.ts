@@ -88,16 +88,7 @@ type ChatUpload = { uri: string; name: string; mimeType: string; size?: number |
 /** Bytes sent so far, 0–1. Reaching 1 means GRIDGO is now checking the file. */
 export type ChatUploadProgress = (fraction: number) => void;
 
-/**
- * The line under the send button while photos go up: which one, and how far.
- * Never "100%" — once every byte is out GRIDGO is checking the file.
- */
-export function chatUploadLine(index: number, count: number, fraction: number | null, noun = "photo"): string {
-  const which = count > 1 ? `${noun} ${index + 1} of ${count}` : noun;
-  if (fraction == null) return `Preparing ${which}…`;
-  if (fraction >= 1) return `Checking ${which}…`;
-  return `Sending ${which} · ${Math.min(99, Math.max(0, Math.floor(fraction * 100)))}%`;
-}
+export { uploadProgressLine as chatUploadLine } from "@/lib/files";
 
 /** Sends one file to `POST /files`. Rejects only when it never reached GRIDGO. */
 async function postChatFile(
