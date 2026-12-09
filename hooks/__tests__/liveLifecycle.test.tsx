@@ -1,6 +1,6 @@
 import { act, renderHook } from "@testing-library/react-native";
 import { AppState } from "react-native";
-import { useAlertStream } from "@/hooks/useAlertStream";
+import { RESUME_RECONCILE_MS, useAlertStream } from "@/hooks/useAlertStream";
 import { openAlertStream } from "@/lib/alertStream";
 import { subscribeLive } from "@/lib/live";
 import { useSession } from "@/store/session";
@@ -76,16 +76,33 @@ describe("authenticated app stream lifecycle", () => {
     await renderHook(() => useAlertStream());
     await act(async () => {jest.advanceTimersByTime(100);});
     const before = everything(onResource);
-    await act(async () => {useSession.setState({user:{...staff, shopId:"sup_b"}});jest.advanceTimersByTime(100);});
+    await act(async () => {useSession.setState({user:{...staff, shopId:"sup_b"}});jest.advanceTimersByTime(RESUME_RECONCILE_MS);});
     expect(everything(onResource)).toBeGreaterThan(before);
     unsubscribe();
   });
-  it("a return to the foreground still reconciles every screen", async () => {
+  it("a return to the foreground reconciles every screen once, when the stream is back (perf run, 9 Dec)", async () => {
     const onResource = jest.fn(); const unsubscribe=subscribeLive(onResource);
     await renderHook(() => useAlertStream());
     await act(async () => {change("background");});
+    const before = everything(onResource);
     await act(async () => {change("active");jest.advanceTimersByTime(100);});
-    expect(onResource).toHaveBeenCalledWith("*");
+    // Not before the reopened stream is subscribed: that read would be repeated.
+    expect(everything(onResource)).toBe(before);
+    const reopened=(openAlertStream as jest.Mock).mock.calls[1][0];
+    await act(async () => {reopened.onStatus(true);jest.advanceTimersByTime(RESUME_RECONCILE_MS * 2);});
+    expect(everything(onResource)).toBe(before + 1);
+    unsubscribe();
+  });
+  it("a return to the foreground reconciles anyway when the stream is slow to come back", async () => {
+    const onResource = jest.fn(); const unsubscribe=subscribeLive(onResource);
+    await renderHook(() => useAlertStream());
+    await act(async () => {change("background");});
+    const before = everything(onResource);
+    await act(async () => {change("active");jest.advanceTimersByTime(RESUME_RECONCILE_MS);});
+    expect(everything(onResource)).toBe(before + 1);
+    // Going to the background again before it fires cancels the wait.
+    await act(async () => {change("background");change("active");change("background");jest.advanceTimersByTime(RESUME_RECONCILE_MS * 2);});
+    expect(everything(onResource)).toBe(before + 1);
     unsubscribe();
   });
   it("closes in background and reconnects with resource reconciliation on foreground", async () => {

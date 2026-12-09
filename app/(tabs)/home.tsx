@@ -140,6 +140,10 @@ export default function HomeScreen() {
       setBoardTotal(board.status === "ok" ? board.value.total : undefined);
       setBoardOpen(board.status === "ok");
       setBoardRead({ loading: false, error: board.status === "failed" ? board.message : null });
+      // Whether a product takes Express, from this same read (UX review S-02).
+      if (canRunShop(useSession.getState().user)) {
+        void (board.status === "ok" ? useExpressReach.getState().loadFrom(board.value) : useExpressReach.getState().load());
+      }
       // Keep the last verdict through a failed read rather than blanking it.
       if (verdict) setReadiness(verdict);
     } catch (e) {
@@ -221,9 +225,10 @@ export default function HomeScreen() {
   const loadStatus = useCallback(async () => {
     // Whether a product takes Express, so "Express on" is said only when true
     // (UX review S-02). Only those who run the board read it; Staff see the plain pill.
-    if (canRunShop(useSession.getState().user)) void useExpressReach.getState().load();
+    // An Owner's comes with Home's board read; a Manager's floor reads no board.
+    if (staff && canRunShop(useSession.getState().user)) void useExpressReach.getState().load();
     await useShopStatus.getState().load();
-  }, []);
+  }, [staff]);
   useFocusEffect(
     useCallback(() => {
       void loadStatus();

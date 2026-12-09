@@ -2,7 +2,7 @@ import { create } from "zustand";
 
 import * as api from "@/lib/api";
 import { expressReach, type ExpressReach } from "@/lib/expressReach";
-import { normalizeBoardPage } from "@/lib/listings";
+import { normalizeBoardPage, type BoardPage } from "@/lib/listings";
 
 /**
  * Whether any product takes Express, for the "Express on" chip, the To do
@@ -13,12 +13,18 @@ import { normalizeBoardPage } from "@/lib/listings";
 type State = {
   reach: ExpressReach;
   load: () => Promise<void>;
+  /**
+   * Answer from a board page already read, when it holds the whole board (no
+   * next page): the same answer `load` would read again. Home's own board read
+   * is that page for most shops, so Home does not read the board twice.
+   */
+  loadFrom: (page: BoardPage) => Promise<void>;
   reset: () => void;
 };
 
 let generation = 0;
 
-export const useExpressReach = create<State>((set) => ({
+export const useExpressReach = create<State>((set, get) => ({
   reach: { kind: "unknown" },
   load: async () => {
     const mine = ++generation;
@@ -30,6 +36,11 @@ export const useExpressReach = create<State>((set) => ({
       next = { kind: "unknown" };
     }
     if (mine === generation) set({ reach: next });
+  },
+  loadFrom: async (page) => {
+    if (page.nextCursor) return get().load();
+    generation += 1;
+    set({ reach: expressReach(page) });
   },
   reset: () => {
     generation += 1;

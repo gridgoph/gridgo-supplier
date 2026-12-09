@@ -36,8 +36,16 @@ import { shouldToast, useToasts, useViewing } from "@/store/toasts";
  * shop, role or worker acting, an approval) is not a fresh mount: the screens
  * on show hold the previous context's data, so it reconciles every resource.
  * Resume, reconnect, fallback and a new notification reconcile as before.
+ *
+ * A resume (or a context change) reconciles once, when the reopened stream is
+ * subscribed, not also the moment the app comes back: reconciling at both
+ * doubled every read on a return from the background (26 requests and 174 KB
+ * on Home over a 3G-like link, perf run 9 Dec). If the stream is not up within
+ * `RESUME_RECONCILE_MS`, the screens reconcile anyway, so a dead connection
+ * never leaves them stale.
  */
 const REPLAY_GRACE_MS = 3_000;
+export const RESUME_RECONCILE_MS = 2_500;
 const RETRY_MS = 5_000;
 const RETRY_MAX_MS = 30_000;
 
@@ -70,6 +78,9 @@ export function useAlertStream(enabled = true): void {
     let replayUntil = 0;
     let retryMs = RETRY_MS;
     let retry: ReturnType<typeof setTimeout> | null = null;
+    // A resume's reconciliation, waiting for the stream to subscribe.
+    let resumeReconcile: ReturnType<typeof setTimeout> | null = null;
+    const clearResumeReconcile = () => { if (resumeReconcile) clearTimeout(resumeReconcile); resumeReconcile = null; };
     const current = () => !stopped && generation === liveGeneration();
     async function flush() {
       timer = null;
@@ -116,7 +127,13 @@ export function useAlertStream(enabled = true): void {
         pending.add("notifications");
         if (!timer && !refreshing) timer = setTimeout(() => void flush(), 80);
       } else {
-        invalidate("*");
+        // The connect below reconciles every resource; only a stream that is
+        // slow to subscribe reconciles here first.
+        clearResumeReconcile();
+        resumeReconcile = setTimeout(() => {
+          resumeReconcile = null;
+          if (current() && foreground && !live) invalidate("*");
+        }, RESUME_RECONCILE_MS);
       }
       handle = openAlertStream({
         onStatus: (connected) => {
@@ -127,6 +144,7 @@ export function useAlertStream(enabled = true): void {
             return;
           }
           // Subscribed: one read of everything catches what moved before this.
+          clearResumeReconcile();
           connectedAt = Date.now();
           replayUntil = connectedAt + REPLAY_GRACE_MS;
           invalidate("*");
@@ -161,7 +179,7 @@ export function useAlertStream(enabled = true): void {
     if (foreground) start(!sameLogin);
     const appState = AppState.addEventListener("change", (next) => {
       foreground = next === "active";
-      if (!foreground) { live = false; handle?.close(); handle = null; }
+      if (!foreground) { live = false; clearResumeReconcile(); handle?.close(); handle = null; }
       else start(false);
     });
     // Resilience for unsupported streams, network errors and unavailable native push.
@@ -170,6 +188,7 @@ export function useAlertStream(enabled = true): void {
       stopped = true; handle?.close(); appState.remove(); unsubscribe(); clearInterval(fallback);
       if (timer) clearTimeout(timer);
       if (retry) clearTimeout(retry);
+      clearResumeReconcile();
     };
   }, [enabled, userId, verification, held, acting]);
 }
