@@ -42,7 +42,9 @@ export function DocumentSlot({
   const colors = useThemeColors();
   const phase = progress == null ? null : progress >= 1 ? "Checking file…" : "Sending file";
   const status = progress == null ? "Sent when your account opens"
-    : progress >= 1 ? "Checking file…" : `Sending ${Math.floor(progress * 100)}%`;
+    : progress >= 1 ? "Checking file…"
+    // A photo is made smaller before its first byte leaves the phone.
+    : progress === 0 ? "Preparing file…" : `Sending ${Math.floor(progress * 100)}%`;
 
   return (
     <View className="gg-card gap-3">

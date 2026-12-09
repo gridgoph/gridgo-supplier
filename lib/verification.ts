@@ -1,6 +1,7 @@
 import * as api from "@/lib/api";
 import { messageFor, newUploadItem, uploadFile, uploadKeyFor, uploadNeedsReplacement } from "@/lib/files";
 import { resolveFileSize, sizeFailure } from "@/lib/fileUploadPolicy";
+import { willShrinkPhoto } from "@/lib/photoCompress";
 import type { DocumentKind, PickedDocument } from "@/store/signupDraft";
 import type { ShopPin } from "@/lib/shopLocation";
 
@@ -123,7 +124,11 @@ export async function sendDocument(
   const invalid = sizeFailure(item, "verification_document");
   // An older web queue may have a blob URL and no File. The web sender
   // restores that blob and checks its actual length before posting.
-  if (invalid && (invalid.code !== "file_unreadable" || !item.uri.startsWith("blob:"))) {
+  const shrinks = willShrinkPhoto(
+    { uri: item.uri, name: item.fileName, mimeType: item.mimeType, size: sizeBytes, file: item.file },
+    "verification_document",
+  );
+  if (invalid && !(shrinks && invalid.code === "file_too_large") && (invalid.code !== "file_unreadable" || !item.uri.startsWith("blob:"))) {
     return { status: "failed", message: invalid.error, needsReplacement: true };
   }
 

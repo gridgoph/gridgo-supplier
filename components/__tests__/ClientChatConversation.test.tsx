@@ -39,6 +39,7 @@ jest.mock("@/lib/api", () => ({
 }));
 
 jest.mock("@/lib/chatImages", () => ({
+  chatUploadLine: () => "Sending photo",
   pickChatImages: jest.fn(async () => [
     { uri: "file:///shop-front.jpg", name: "shop-front.jpg", mimeType: "image/jpeg", size: 2048 },
   ]),
@@ -111,6 +112,7 @@ it("sends a photo with the conversation's own purpose, so GRIDGO strips its deta
   expect(uploadChatFile).toHaveBeenCalledWith(
     expect.objectContaining({ uri: "file:///shop-front.jpg", mimeType: "image/jpeg" }),
     "client_shop_chat_attachment",
+    expect.any(Function),
   );
   expect(api.sendClientChatMessage).toHaveBeenCalledWith("ord_1", "Our proof", ["file_up_1"]);
   expect(await screen.findByText("Our proof")).toBeTruthy();

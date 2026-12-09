@@ -134,6 +134,7 @@ describe("pickup chat screen", () => {
     expect(uploadChatImage).toHaveBeenCalledWith(
       { uri: "file:///front.jpg", name: "front.jpg", mimeType: "image/jpeg" },
       "pickup_chat_image",
+      expect.any(Function),
     );
     expect(sendPickupMessage).toHaveBeenCalledWith("ord_1", "", { attachmentFileIds: ["file_front"] });
   });

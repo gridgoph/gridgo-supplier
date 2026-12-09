@@ -25,7 +25,7 @@ import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { pickupChatUnavailable, pickupSendError, type PickupChatUnavailable } from "@/lib/apiErrors";
-import { pickChatImages, uploadChatImage, validateChatImageAsset } from "@/lib/chatImages";
+import { chatUploadLine, pickChatImages, uploadChatImage, validateChatImageAsset } from "@/lib/chatImages";
 import { isAtChatEnd, shouldRepinOnResize } from "@/lib/chatScroll";
 import {
   PICKUP_CHAT_IMAGE_MAX_COUNT,
@@ -66,6 +66,7 @@ export function PickupChatConversation({ orderId, onOpenJob }: { orderId: string
   const [unavailable, setUnavailable] = useState<PickupChatUnavailable | null>(null);
   const [draft, setDraft] = useState("");
   const [sending, setSending] = useState(false);
+  const [uploadLine, setUploadLine] = useState<string | null>(null);
   const [sendError, setSendError] = useState<string | null>(null);
   const [pending, setPending] = useState<PendingPhoto[]>([]);
 
@@ -163,9 +164,11 @@ export function PickupChatConversation({ orderId, onOpenJob }: { orderId: string
     setSendError(null);
     try {
       const fileIds: string[] = [];
-      for (const asset of pending) {
-        fileIds.push(await uploadChatImage(asset, PICKUP_CHAT_IMAGE_PURPOSE));
+      for (const [index, asset] of pending.entries()) {
+        setUploadLine(chatUploadLine(index, pending.length, null));
+        fileIds.push(await uploadChatImage(asset, PICKUP_CHAT_IMAGE_PURPOSE, (fraction) => setUploadLine(chatUploadLine(index, pending.length, fraction))));
       }
+      setUploadLine(null);
       const posted = fileIds.length
         ? await api.sendPickupMessage(orderId, body, { attachmentFileIds: fileIds })
         : await api.sendPickupMessage(orderId, body);
@@ -183,6 +186,7 @@ export function PickupChatConversation({ orderId, onOpenJob }: { orderId: string
       void load();
     } finally {
       setSending(false);
+      setUploadLine(null);
     }
   }, [draft, load, orderId, pending, sending]);
 
@@ -303,6 +307,11 @@ export function PickupChatConversation({ orderId, onOpenJob }: { orderId: string
             </ScrollView>
           )}
 
+          {uploadLine ? (
+            <Text className="text-caption text-text-muted" accessibilityLiveRegion="polite">
+              {uploadLine}
+            </Text>
+          ) : null}
           {sendError ? (
             <Text className="text-caption text-error" accessibilityLiveRegion="polite">
               {sendError}
