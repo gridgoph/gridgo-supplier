@@ -207,6 +207,7 @@ export default function AddProductsPricesScreen() {
   const showReadyChips = Boolean(activeService.readyChips && activeService.readyChips.choices.length > 1);
   const clientsSee = clientsSeeParts(activeService, draft, catalogue?.readyTimes ?? []);
   const nextLabel = priceNextButtonLabel(activeService, nextService);
+  const unshownLine = unshownPricesLine(activeService, draft);
 
   function openPackSheet(unitCode: "pack" | "box") {
     router.push({
@@ -259,10 +260,10 @@ export default function AddProductsPricesScreen() {
         </View>
 
         {refusal ? <ErrorNotice message={refusal.message} announce /> : null}
-        {/* Saved prices this table can no longer show: kept on GRIDGO, never dropped (review of #364, 3). */}
-        {draft && unshownPricesLine(service, draft) ? (
+        {/* Saved prices this table can no longer show: kept on GRIDGO, never dropped (CEO answer of 8 December 2026, 2A). */}
+        {unshownLine ? (
           <View testID="price-unshown">
-            <ErrorNotice message={unshownPricesLine(service, draft)!} />
+            <ErrorNotice message={unshownLine} />
           </View>
         ) : null}
         {refusal?.details?.map((line) => (

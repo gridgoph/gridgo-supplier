@@ -1,9 +1,10 @@
+import { useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AddProductsProgress } from "@/components/addProducts/AddProductsProgress";
-import { FilesScopeChoice, FormatChipCard } from "@/components/addProducts/FilesControls";
+import { FilesScopeChoice, FilesServiceTabs, FormatChipCard } from "@/components/addProducts/FilesControls";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
@@ -11,7 +12,7 @@ import { spacing } from "@/constants/theme";
 import { useAddProductsStep } from "@/hooks/useAddProductsStep";
 import { ADD_PRODUCTS_COPY, resolvePriceSequence } from "@/lib/addProducts";
 import { serviceShortName } from "@/lib/addProductsPricing";
-import { FILE_CHIPS, LINK_CHIPS, filesClientsSee, type FilesMode } from "@/lib/addProductsSave";
+import { FILE_CHIPS, LINK_CHIPS, filesClientsSee, formatCodesForService, type FilesMode } from "@/lib/addProductsSave";
 import { offlineMessage } from "@/lib/apiErrors";
 import { useAddProducts, useAllPicked, useShownFiles, useVisitField } from "@/store/addProducts";
 
@@ -28,7 +29,9 @@ const MODES = [
  * goes out with "Save and go live" in the one save. "Same for all my services"
  * becomes the shop-wide set on every service line; "Just this service" stays
  * on the listings saved in this visit. It opens on the shop's current files
- * and, left untouched, changes none of them (CEO answer of 7 December 2026, Q1).
+ * ("Same for all my services" only when every selected service accepts
+ * identical file types, otherwise "Just this service"; CEO answers of 7 Dec
+ * 2026 Q1 and 8 Dec 2026 3A) and, left untouched, changes none of them.
  */
 export default function AddProductsFilesScreen() {
   const insets = useSafeAreaInsets();
@@ -57,9 +60,29 @@ export default function AddProductsFilesScreen() {
         editSaved,
       )
     : [];
-  // The shop's current files until it changes one (CEO answer of 7 December 2026, Q1).
+  // The shop's current files until it changes one (CEO answers of 7 Dec 2026 Q1 and 8 Dec 2026 3A).
   const files = useShownFiles(sequence);
-  const scopeNames = files.mode === "just_this" && sequence.length > 1 ? sequence.map(serviceShortName).join(", ") : null;
+  const multiJustThis = files.mode === "just_this" && sequence.length > 1;
+  const scopeNames = multiJustThis ? sequence.map(serviceShortName).join(", ") : null;
+  const [pickedTab, setPickedTab] = useState<{ serviceId: string; refusalKey: string | null } | null>(null);
+  const refusalKey = refusal ? `${refusal.serviceId ?? ""}:${refusal.formatCode ?? ""}:${refusal.message}` : null;
+  const preferredServiceId =
+    pickedTab && pickedTab.refusalKey === refusalKey
+      ? pickedTab.serviceId
+      : (refusal?.serviceId ?? pickedTab?.serviceId ?? null);
+  const activeService = multiJustThis
+    ? (sequence.find((service) => service.id === preferredServiceId) ?? sequence[0] ?? null)
+    : (sequence[0] ?? null);
+  const activeServiceId = activeService?.id ?? null;
+
+  const activeCodes = formatCodesForService(files, activeServiceId);
+  const activeRefusedCode =
+    refusal && (!refusal.serviceId || refusal.serviceId === activeServiceId) ? refusal.formatCode : null;
+  const canSave = multiJustThis
+    ? sequence.every((service) => formatCodesForService(files, service.id).length > 0)
+    : activeCodes.length > 0;
+  const clientsSeeLabel =
+    multiJustThis && activeService ? `${COPY.clientsSee} · ${serviceShortName(activeService)}` : COPY.clientsSee;
 
   function goToReview() {
     const scope: Record<string, string> = {};
@@ -101,7 +124,14 @@ export default function AddProductsFilesScreen() {
                 <FilesScopeChoice<FilesMode>
                   options={MODES}
                   value={files.mode}
-                  onChange={(mode) => setFilesMode(mode, files)}
+                  onChange={(mode) =>
+                    setFilesMode(
+                      mode,
+                      files,
+                      sequence.map((service) => service.id),
+                      activeServiceId ?? undefined,
+                    )
+                  }
                   accessibilityLabel={COPY.title}
                   disabled={!linesKnown}
                 />
@@ -110,15 +140,26 @@ export default function AddProductsFilesScreen() {
                     {scopeNames}
                   </Text>
                 ) : null}
+                {multiJustThis && activeServiceId ? (
+                  <FilesServiceTabs
+                    services={sequence.map((service) => ({
+                      id: service.id,
+                      label: serviceShortName(service),
+                    }))}
+                    value={activeServiceId}
+                    onChange={(serviceId) => setPickedTab({ serviceId, refusalKey })}
+                    disabled={!linesKnown}
+                  />
+                ) : null}
               </View>
               <FormatChipCard
                 icon="upload"
                 title={COPY.uploadTitle}
                 hint={COPY.uploadHint}
                 chips={FILE_CHIPS}
-                ticked={files.formatCodes}
-                refusedCode={refusal?.formatCode ?? null}
-                onToggle={(code) => toggleFileFormat(code, files)}
+                ticked={activeCodes}
+                refusedCode={activeRefusedCode}
+                onToggle={(code) => toggleFileFormat(code, files, activeServiceId ?? undefined)}
                 disabled={!linesKnown}
                 testID="files-upload-card"
               />
@@ -127,9 +168,9 @@ export default function AddProductsFilesScreen() {
                 title={COPY.linksTitle}
                 hint={COPY.linksHint}
                 chips={LINK_CHIPS}
-                ticked={files.formatCodes}
-                refusedCode={refusal?.formatCode ?? null}
-                onToggle={(code) => toggleFileFormat(code, files)}
+                ticked={activeCodes}
+                refusedCode={activeRefusedCode}
+                onToggle={(code) => toggleFileFormat(code, files, activeServiceId ?? undefined)}
                 disabled={!linesKnown}
                 testID="files-links-card"
               />
@@ -145,13 +186,13 @@ export default function AddProductsFilesScreen() {
           style={{ paddingBottom: insets.bottom + spacing.md }}
         >
           <View className="flex-row items-baseline justify-between gap-3">
-            <Text className="shrink-0 text-body text-text-muted">{COPY.clientsSee}</Text>
+            <Text className="shrink-0 text-body text-text-muted">{clientsSeeLabel}</Text>
             <Text className="min-w-0 flex-1 text-right text-body text-text-primary" testID="files-clients-see">
-              {filesClientsSee(files.formatCodes)}
+              {filesClientsSee(activeCodes)}
             </Text>
           </View>
           {/* GRIDGO takes at least one file type or link; with none ticked there is nothing to save. */}
-          {files.formatCodes.length ? (
+          {canSave ? (
             <PrimaryButton label={COPY.save} hint={COPY.saveLocal} testID="files-save" onPress={goToReview} />
           ) : null}
         </View>
