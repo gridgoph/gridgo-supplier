@@ -136,7 +136,7 @@ function board(listings: Listing[], total = listings.length) {
 }
 
 function switchOn(enabled: boolean) {
-  (getSettings as jest.Mock).mockResolvedValue({ expressAskPriceVisible: true, addProducts: { enabled, autoApprove: false } });
+  (getSettings as jest.Mock).mockResolvedValue({ expressAskPriceVisible: true, addProducts: { shopFlowEnabled: enabled, autoApprove: false } });
 }
 
 beforeEach(() => {
@@ -206,7 +206,7 @@ describe("Home's Change prices or times", () => {
     (getSettings as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
     await refocus();
     expect(screen.queryByTestId("home-change-prices")).toBeNull();
-    await act(async () => answer({ expressAskPriceVisible: true, addProducts: { enabled: false, autoApprove: false } }));
+    await act(async () => answer({ expressAskPriceVisible: true, addProducts: { shopFlowEnabled: false, autoApprove: false } }));
     expect(screen.queryByTestId("home-change-prices")).toBeNull();
     expect(getAddProducts).not.toHaveBeenCalled();
   });

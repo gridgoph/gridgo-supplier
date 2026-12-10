@@ -87,7 +87,7 @@ beforeEach(() => {
   useAddProducts.getState().reset();
   useAddProducts.setState({ activeScreens: 0 });
   useAddProductsResult.setState({ generation: null, items: [] });
-  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: true } });
+  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: true, autoApprove: true } });
   (api.getAddProducts as jest.Mock).mockResolvedValue(SAMPLE_ADD_PRODUCTS_PAYLOAD);
   (api.listMyCatalogServices as jest.Mock).mockResolvedValue(LINES);
 });
@@ -163,7 +163,7 @@ describe("Review and go live", () => {
   });
 
   it("does not promise going live at save while auto-approve is off, and lists regular services apart", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: true, autoApprove: false } });
     useAddProducts.getState().enterFlow();
     await useAddProducts.getState().loadForVisit(liveGeneration());
     const flyers = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_flyers")!;
@@ -479,7 +479,7 @@ describe("navigation", () => {
 
 describe("the switch", () => {
   it("hands Files and Review to today's flow when the switch is off, saving nothing", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
     const files = await render(<AddProductsFilesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
     await files.unmount();
@@ -1050,7 +1050,7 @@ describe("Opened from Home to change prices or times (CEO answer of 7 December 2
   });
 
   it("hands the shop to today's add flow when the switch is off, as from anywhere else", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
     (useLocalSearchParams as jest.Mock).mockReturnValue({ from: "home" });
     const category = await render(<AddProductsCategoryScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));

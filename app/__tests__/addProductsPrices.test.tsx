@@ -57,7 +57,7 @@ beforeEach(() => {
   setLiveOwner("shop_1|open|||");
   useAddProducts.getState().reset();
   useAddProducts.setState({ activeScreens: 0 });
-  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: false } });
+  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: true, autoApprove: false } });
   (api.getAddProducts as jest.Mock).mockResolvedValue(SAMPLE_ADD_PRODUCTS_PAYLOAD);
 });
 
@@ -614,7 +614,7 @@ describe("Add products A2: Plans row rename, paging, back persistence, and switc
   });
 
   it("hands off to today's flow when the switch is off on Prices or Files cold deep link", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
 
     const pricesOff = await render(<AddProductsPricesScreen />);
@@ -985,7 +985,7 @@ describe("Add products A2b: Express pair (Q5) and Stickers subtitle (Q6)", () =>
   });
 
   it("hands off to today's flow when the switch is off on an Express pair deep link without reading Plans (Q5)", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
     (useLocalSearchParams as jest.Mock).mockReturnValue({
       services: "ap_document_printing,ap_plans",
       index: "1",
