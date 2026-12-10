@@ -215,8 +215,8 @@ type AddProductsState = {
   setActiveExtraKey: (service: AddProductsService, extraKey: string) => void;
   setExpressReadyTime: (service: AddProductsService, ready: ExpressReady) => void;
   /** `from` is the choice the step showed; the first change starts from it. */
-  setFilesMode: (mode: FilesMode, from?: FilesChoice) => void;
-  toggleFileFormat: (code: string, from?: FilesChoice) => void;
+  setFilesMode: (mode: FilesMode, from?: FilesChoice, serviceIds?: string[], activeServiceId?: string) => void;
+  toggleFileFormat: (code: string, from?: FilesChoice, serviceId?: string) => void;
   /** Open saved services again in this visit (from Home, CEO answer of 7 December 2026, Q5). */
   startEditSaved: () => void;
   clearRefusal: () => void;
@@ -727,26 +727,58 @@ export const useAddProducts = create<AddProductsState>((set, get) => ({
         { kind: "readyTime" },
       ),
     ),
-  setFilesMode: (mode, from) =>
+  setFilesMode: (mode, from, serviceIds, activeServiceId) =>
     set((state) => {
       if (!editable(state)) return state;
       const base = filesBase(state.files, from);
       if (base.mode === mode) return state;
       // A refusal of the whole step is answered by any change to it; a named chip only by that chip.
       const answered = state.refusal?.step === "files" && !state.refusal.formatCode;
+      let perService = base.perService
+        ? Object.fromEntries(Object.entries(base.perService).map(([k, v]) => [k, [...v]]))
+        : undefined;
+      if (mode === "just_this" && !perService && serviceIds && serviceIds.length > 1) {
+        perService = Object.fromEntries(serviceIds.map((id) => [id, [...base.formatCodes]]));
+      }
+      const nextCodes =
+        mode === "same_for_all" && activeServiceId && perService?.[activeServiceId]
+          ? [...perService[activeServiceId]]
+          : [...base.formatCodes];
       return {
-        files: { mode, formatCodes: [...base.formatCodes] },
+        files: {
+          mode,
+          formatCodes: nextCodes,
+          ...(perService ? { perService } : {}),
+        },
         filesBaseline: state.files ? state.filesBaseline : (from ?? null),
         ...NEW_ATTEMPT,
         ...(answered ? { refusal: null } : {}),
       };
     }),
-  toggleFileFormat: (code, from) =>
+  toggleFileFormat: (code, from, serviceId) =>
     set((state) => {
       if (!editable(state)) return state;
       const base = filesBase(state.files, from);
       const refusal = state.refusal;
-      const answered = refusal?.step === "files" && (!refusal.formatCode || refusal.formatCode === code);
+      const answered =
+        refusal?.step === "files" &&
+        (!refusal.serviceId || !serviceId || refusal.serviceId === serviceId) &&
+        (!refusal.formatCode || refusal.formatCode === code);
+      if (base.mode === "just_this" && serviceId && base.perService && serviceId in base.perService) {
+        const nextCodes = toggleFormat(base.perService[serviceId], code);
+        const perService = { ...base.perService, [serviceId]: nextCodes };
+        const firstId = Object.keys(perService)[0];
+        return {
+          files: {
+            mode: "just_this",
+            formatCodes: firstId ? [...perService[firstId]] : nextCodes,
+            perService,
+          },
+          filesBaseline: state.files ? state.filesBaseline : (from ?? null),
+          ...NEW_ATTEMPT,
+          ...(answered ? { refusal: null } : {}),
+        };
+      }
       return {
         files: { mode: base.mode, formatCodes: toggleFormat(base.formatCodes, code) },
         filesBaseline: state.files ? state.filesBaseline : (from ?? null),
@@ -1199,11 +1231,11 @@ async function refreshServiceTable(
   // A price GRIDGO holds for this listing in a box the new table no longer has is never saved over:
   // the same rule as the first load holds the service out of the save (review of #364, 3; CEO 8 Dec 2026, 2A).
   const unshown = [...(draft.unshownPrices ?? [])];
-  const savedGoneKeys = new Set<string>();
+  const savedGonePesos = new Map<string, string>();
   for (const saved of draft.savedPrices) {
     if (keys.has(saved.optionKey)) continue;
-    savedGoneKeys.add(saved.optionKey);
     const pesos = saved.priceMinor % 100 === 0 ? String(saved.priceMinor / 100) : (saved.priceMinor / 100).toFixed(2);
+    savedGonePesos.set(saved.optionKey, pesos);
     const label = `${boxLabel(service, saved.optionKey)} (₱${pesos})`;
     if (!unshown.includes(label)) unshown.push(label);
   }
@@ -1212,8 +1244,9 @@ async function refreshServiceTable(
   const cellInputs: Record<string, string> = {};
   for (const [key, value] of Object.entries(draft.cellInputs)) {
     if (!keys.has(key)) {
-      // Saved prices that fell off the table are named once with the 2A support wording in `price-unshown`.
-      if (!savedGoneKeys.has(key)) gone.push(`${boxLabel(service, key)} (₱${value})`);
+      // Unchanged saved prices are named once with the 2A support wording in `price-unshown`;
+      // a different value the shop typed in this visit is still named in refusal details.
+      if (savedGonePesos.get(key) !== value.trim()) gone.push(`${boxLabel(service, key)} (₱${value})`);
       continue;
     }
     cellInputs[key] = value;

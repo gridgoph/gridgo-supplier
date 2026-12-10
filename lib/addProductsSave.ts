@@ -44,6 +44,17 @@ export type FilesChoice = {
   /** Ticked format codes, in chip order. */
   formatCodes: string[];
   /**
+   * Per-service ticked format codes (keyed by `service.id`) in `just_this`
+   * mode when the visit covers more than one service (CEO answer of 8 December
+   * 2026, 3A). Toggling a chip on one service never overwrites another's set.
+   */
+  perService?: Record<string, string[]>;
+  /**
+   * Service IDs whose `just_this` ticks still match their untouched baseline,
+   * so saving leaves those services' files untouched on GRIDGO.
+   */
+  keptServices?: string[];
+  /**
    * The shop's own files as GRIDGO holds them, not touched in this visit (CEO
    * answer of 7 December 2026, Q1): the save sends nothing about files, so
    * nothing the shop already takes changes, here or outside this visit.
@@ -146,18 +157,27 @@ function serviceFormats(
   return lineOf(service, lines, draft)?.acceptedFormats ?? [];
 }
 
+/** The ticked format codes for one service (its own set in per-service `just_this`, else the shared set). */
+export function formatCodesForService(files: FilesChoice, serviceId?: string | null): string[] {
+  if (files.mode === "just_this" && serviceId && files.perService && serviceId in files.perService) {
+    return files.perService[serviceId];
+  }
+  return files.formatCodes;
+}
+
 /**
  * Where "Files you accept" starts (CEO answers of 7 December 2026 Q1 and
  * 8 December 2026 3A): the shop's current files, and the drawn ticks only for
  * a shop with none.
  *
  * - every service in the visit is a saved listing with its own files
- *   (`just_this`): "Just this service" with the first service's files;
+ *   (`just_this`): "Just this service" with each service's own files;
  * - otherwise, compare every selected service's accepted file types (saved
  *   listing's own, else its line's):
  *   - "Same for all my services" only when every selected service accepts
  *     identical file types;
- *   - otherwise "Just this service" (with the first service's accepted files);
+ *   - otherwise "Just this service", carrying each selected service's own
+ *     current ticks in `perService`;
  * - none on any selected service: another of the shop's lines if one has files;
  * - none anywhere: the drawn ticks, saved as before.
  */
@@ -167,25 +187,58 @@ export function currentFilesChoice(input: {
   lines: ShopServiceLine[] | null;
 }): FilesChoice {
   const saved = input.sequence.map((service) => input.drafts[service.id]?.savedListing ?? null);
+  const perServiceRaw = input.sequence.map((service) => serviceFormats(service, input.drafts[service.id], input.lines));
+  const firstWithFiles = perServiceRaw.find((codes) => codes.length > 0);
+  const anyLine = input.lines?.find((line) => line.acceptedFormats.length);
+  const fallback = firstWithFiles ?? anyLine?.acceptedFormats ?? DEFAULT_FORMAT_CODES;
+
+  const buildPerService = (): Record<string, string[]> =>
+    Object.fromEntries(
+      input.sequence.map((service, index) => {
+        const own = perServiceRaw[index];
+        return [service.id, inChipOrder(own.length ? own : [...fallback])];
+      }),
+    );
+
   const allOwn =
     input.sequence.length > 0 &&
     saved.every((listing) => listing?.filesMode === "just_this" && listing.acceptedFormats.length > 0);
   if (allOwn) {
-    return { mode: "just_this", formatCodes: inChipOrder(saved[0]!.acceptedFormats), kept: true };
-  }
-  const perService = input.sequence.map((service) => serviceFormats(service, input.drafts[service.id], input.lines));
-  const firstWithFiles = perService.find((codes) => codes.length > 0);
-  if (firstWithFiles) {
-    const identical = perService.every((codes) => sameSet(codes, firstWithFiles));
     return {
-      mode: identical ? "same_for_all" : "just_this",
-      formatCodes: inChipOrder(firstWithFiles),
+      mode: "just_this",
+      formatCodes: inChipOrder(saved[0]!.acceptedFormats),
+      ...(input.sequence.length > 1 ? { perService: buildPerService() } : {}),
       kept: true,
     };
   }
-  const any = input.lines?.find((line) => line.acceptedFormats.length);
-  if (any) return { mode: "same_for_all", formatCodes: inChipOrder(any.acceptedFormats), kept: true };
+  if (firstWithFiles) {
+    const identical = perServiceRaw.every((codes) => sameSet(codes, firstWithFiles));
+    if (identical) {
+      return { mode: "same_for_all", formatCodes: inChipOrder(firstWithFiles), kept: true };
+    }
+    return {
+      mode: "just_this",
+      formatCodes: inChipOrder(firstWithFiles),
+      ...(input.sequence.length > 1 ? { perService: buildPerService() } : {}),
+      kept: true,
+    };
+  }
+  if (anyLine) return { mode: "same_for_all", formatCodes: inChipOrder(anyLine.acceptedFormats), kept: true };
   return { ...DEFAULT_FILES_CHOICE, formatCodes: [...DEFAULT_FILES_CHOICE.formatCodes] };
+}
+
+function clonePerService(perService: Record<string, string[]> | undefined): Record<string, string[]> | undefined {
+  if (!perService) return undefined;
+  return Object.fromEntries(Object.entries(perService).map(([id, codes]) => [id, [...codes]]));
+}
+
+function samePerService(a: FilesChoice, b: FilesChoice): boolean {
+  const keys = new Set([...Object.keys(a.perService ?? {}), ...Object.keys(b.perService ?? {})]);
+  if (!keys.size) return sameSet(a.formatCodes, b.formatCodes);
+  for (const id of keys) {
+    if (!sameSet(formatCodesForService(a, id), formatCodesForService(b, id))) return false;
+  }
+  return true;
 }
 
 /**
@@ -193,11 +246,34 @@ export function currentFilesChoice(input: {
  * Files started. A choice put back to where it started (the same scope and
  * the same files) is kept, exactly like one never touched: ticking and
  * unticking, or switching scope and back, writes nothing (review of #364, 2).
+ * In per-service `just_this`, any service whose own ticks still match its
+ * untouched baseline is recorded in `keptServices` so saving leaves it alone.
  */
 export function resolveFilesChoice(files: FilesChoice | null, initial: FilesChoice): FilesChoice {
   if (!files) return initial;
-  if (initial.kept && files.mode === initial.mode && sameSet(files.formatCodes, initial.formatCodes)) return initial;
-  return { mode: files.mode, formatCodes: [...files.formatCodes] };
+  if (initial.kept && files.mode === initial.mode) {
+    if (files.mode === "just_this" && (files.perService || initial.perService)) {
+      if (samePerService(files, initial)) return initial;
+      const keys = new Set([...Object.keys(files.perService ?? {}), ...Object.keys(initial.perService ?? {})]);
+      const keptServices = [...keys].filter((id) =>
+        sameSet(formatCodesForService(files, id), formatCodesForService(initial, id)),
+      );
+      const perService = clonePerService(files.perService);
+      return {
+        mode: files.mode,
+        formatCodes: [...files.formatCodes],
+        ...(perService ? { perService } : {}),
+        ...(keptServices.length ? { keptServices } : {}),
+      };
+    }
+    if (sameSet(files.formatCodes, initial.formatCodes)) return initial;
+  }
+  const perService = files.mode === "just_this" ? clonePerService(files.perService) : undefined;
+  return {
+    mode: files.mode,
+    formatCodes: [...files.formatCodes],
+    ...(perService ? { perService } : {}),
+  };
 }
 
 /**
@@ -211,16 +287,20 @@ function filesAfterSave(
   files: FilesChoice,
   lines: ShopServiceLine[] | null,
 ): { codes: string[]; send: Record<string, unknown> | undefined } {
-  if (!files.kept) {
+  const codes = formatCodesForService(files, service.id);
+  const serviceKept = Boolean(
+    files.kept || (files.mode === "just_this" && files.keptServices?.includes(service.id)),
+  );
+  if (!serviceKept) {
     return {
-      codes: files.formatCodes,
-      send: files.mode === "same_for_all" ? { mode: "same_for_all" } : { mode: "just_this", formatCodes: [...files.formatCodes] },
+      codes,
+      send: files.mode === "same_for_all" ? { mode: "same_for_all" } : { mode: "just_this", formatCodes: [...codes] },
     };
   }
-  if (draft?.existingItemId) return { codes: draft.savedListing?.acceptedFormats ?? files.formatCodes, send: undefined };
+  if (draft?.existingItemId) return { codes: draft.savedListing?.acceptedFormats ?? codes, send: undefined };
   const inherited = lineOf(service, lines, draft)?.acceptedFormats ?? [];
   if (inherited.length) return { codes: inherited, send: undefined };
-  return { codes: files.formatCodes, send: { mode: "just_this", formatCodes: [...files.formatCodes] } };
+  return { codes, send: { mode: "just_this", formatCodes: [...codes] } };
 }
 
 /* ------------------------------------------------------------------ */
@@ -674,7 +754,10 @@ export function visitGoesLiveAtSave(input: {
     if (draft.unshownPrices?.length) return false;
     // Files proved active by GRIDGO's own records only: a saved listing whose files stay as they are.
     // Codes the app would send, or a line's bare codes, say nothing of whether GRIDGO still takes them.
-    const active = input.files.kept && draft.existingItemId ? (draft.savedListing?.activeFormats ?? null) : null;
+    const serviceKept = Boolean(
+      input.files.kept || (input.files.mode === "just_this" && input.files.keptServices?.includes(service.id)),
+    );
+    const active = serviceKept && draft.existingItemId ? (draft.savedListing?.activeFormats ?? null) : null;
     if (!active?.length) return false;
     if (service.express && !active.some((code) => UPLOAD_CODES.has(code))) return false;
     const line = lineOf(service, input.lines, draft);

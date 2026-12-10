@@ -140,3 +140,50 @@ export function FilesScopeChoice<T extends string>({
     </View>
   );
 }
+
+/**
+ * Per-service tabs under "Just this service" when a visit saves more than one
+ * service (CEO answer of 8 December 2026, 3A): lets the shop inspect and edit
+ * each service's own ticks without overwriting the others.
+ */
+export function FilesServiceTabs({
+  services,
+  value,
+  onChange,
+  disabled = false,
+}: {
+  services: readonly { id: string; label: string }[];
+  value: string;
+  onChange: (serviceId: string) => void;
+  disabled?: boolean;
+}) {
+  return (
+    <View className="flex-row flex-wrap gap-2" accessibilityRole="tablist">
+      {services.map((service) => {
+        const on = service.id === value;
+        return (
+          <Pressable
+            key={service.id}
+            onPress={() => onChange(service.id)}
+            disabled={disabled}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: on, disabled }}
+            aria-selected={on}
+            accessibilityLabel={service.label}
+            testID={`files-service-${service.id}`}
+            className={
+              on
+                ? "gg-touch items-center justify-center rounded-pill border border-accent bg-accent px-4"
+                : "gg-touch items-center justify-center rounded-pill border border-outline bg-surface px-4"
+            }
+            style={({ pressed }) => (disabled ? { opacity: 0.5 } : pressed ? { opacity: 0.85 } : undefined)}
+          >
+            <Text className={on ? "text-body font-bold text-accent-on" : "text-body text-text-primary"}>
+              {service.label}
+            </Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}

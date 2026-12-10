@@ -6,7 +6,10 @@ import {
   DEFAULT_FILES_CHOICE,
   buildSaveBody,
   currentFilesChoice,
+  formatCodesForService,
   judgeAttempt,
+  listingMatchesSent,
+  resolveFilesChoice,
   reviewGoLiveLine,
   visitGoesLiveAtSave,
   type ServiceEvidence,
@@ -626,15 +629,20 @@ describe("3A: Files starting choice follows identical-file-types rule", () => {
     expect(currentFilesChoice({ sequence: [docs, plans, flyers], drafts, lines })).toEqual({
       mode: "just_this",
       formatCodes: ["pdf", "png", "canva_link"],
+      perService: {
+        ap_document_printing: ["pdf", "png", "canva_link"],
+        ap_plans: ["pdf", "png", "canva_link"],
+        ap_flyers: ["psd"],
+      },
       kept: true,
     });
   });
 
-  it("opens on Just this service when selected services accept different file types, including one extra or one empty", () => {
+  it("opens on Just this service with each service's own ticks when selected services differ", () => {
     const docs = svc("ap_document_printing");
     const plans = svc("ap_plans");
 
-    // Completely different sets.
+    // Completely different sets: each service carries its own ticks.
     const disjoint = withFiles({
       svc_document_publication: ["pdf", "png"],
       svc_specialized_prototyping: ["psd", "google_drive"],
@@ -642,6 +650,10 @@ describe("3A: Files starting choice follows identical-file-types rule", () => {
     expect(currentFilesChoice({ sequence: [docs, plans], drafts: {}, lines: disjoint })).toEqual({
       mode: "just_this",
       formatCodes: ["pdf", "png"],
+      perService: {
+        ap_document_printing: ["pdf", "png"],
+        ap_plans: ["psd", "google_drive"],
+      },
       kept: true,
     });
 
@@ -653,6 +665,10 @@ describe("3A: Files starting choice follows identical-file-types rule", () => {
     expect(currentFilesChoice({ sequence: [docs, plans], drafts: {}, lines: subset })).toEqual({
       mode: "just_this",
       formatCodes: ["pdf", "png"],
+      perService: {
+        ap_document_printing: ["pdf", "png"],
+        ap_plans: ["pdf", "png", "webp"],
+      },
       kept: true,
     });
 
@@ -661,11 +677,19 @@ describe("3A: Files starting choice follows identical-file-types rule", () => {
     expect(currentFilesChoice({ sequence: [docs, plans], drafts: {}, lines: oneEmpty })).toEqual({
       mode: "just_this",
       formatCodes: ["pdf", "png"],
+      perService: {
+        ap_document_printing: ["pdf", "png"],
+        ap_plans: ["pdf", "png"],
+      },
       kept: true,
     });
     expect(currentFilesChoice({ sequence: [plans, docs], drafts: {}, lines: oneEmpty })).toEqual({
       mode: "just_this",
       formatCodes: ["pdf", "png"],
+      perService: {
+        ap_plans: ["pdf", "png"],
+        ap_document_printing: ["pdf", "png"],
+      },
       kept: true,
     });
 
@@ -688,6 +712,10 @@ describe("3A: Files starting choice follows identical-file-types rule", () => {
     expect(currentFilesChoice({ sequence: [docs, plans], drafts, lines: sameLines })).toEqual({
       mode: "just_this",
       formatCodes: ["png"],
+      perService: {
+        ap_document_printing: ["png"],
+        ap_plans: ["pdf", "png"],
+      },
       kept: true,
     });
   });
@@ -705,10 +733,129 @@ describe("3A: Files starting choice follows identical-file-types rule", () => {
       ap_plans: draftWith(plans, { "whiteprint_bw.a0": "20" }),
     };
     const files = currentFilesChoice({ sequence: [docs, plans], drafts, lines });
-    expect(files).toEqual({ mode: "just_this", formatCodes: ["pdf", "png"], kept: true });
+    expect(files).toEqual({
+      mode: "just_this",
+      formatCodes: ["pdf", "png"],
+      perService: {
+        ap_document_printing: ["pdf", "png"],
+        ap_plans: ["psd", "google_drive"],
+      },
+      kept: true,
+    });
     const built = buildSaveBody({ sequence: [docs, plans], drafts, files, lines });
     if (!built.ok) throw new Error("refused");
     expect(built.body.acceptedFormats).toBeUndefined();
     expect(built.body.services.map((s) => s.files)).toEqual([undefined, undefined]);
+  });
+
+  it("toggling one chip on one service in a mixed visit keeps the other service's set (F1)", () => {
+    const docs = svc("ap_document_printing");
+    const plans = svc("ap_plans");
+    const lines = withFiles({
+      svc_document_publication: ["pdf", "png"],
+      svc_specialized_prototyping: ["psd", "google_drive"],
+    });
+    const drafts = {
+      ap_document_printing: draftWith(docs, { "bw.a4": "3" }),
+      ap_plans: draftWith(plans, { "whiteprint_bw.a0": "20" }),
+    };
+    const initial = currentFilesChoice({ sequence: [docs, plans], drafts, lines });
+    expect(formatCodesForService(initial, docs.id)).toEqual(["pdf", "png"]);
+    expect(formatCodesForService(initial, plans.id)).toEqual(["psd", "google_drive"]);
+
+    // Toggle JPG on Documents only: Documents sends its updated set, Plans stays untouched (keeping PSD + Drive).
+    const editedDocs = resolveFilesChoice(
+      {
+        mode: "just_this",
+        formatCodes: ["pdf", "jpeg", "png"],
+        perService: { ap_document_printing: ["pdf", "jpeg", "png"], ap_plans: ["psd", "google_drive"] },
+      },
+      initial,
+    );
+    expect(editedDocs.keptServices).toEqual(["ap_plans"]);
+    const builtOne = buildSaveBody({ sequence: [docs, plans], drafts, files: editedDocs, lines });
+    if (!builtOne.ok) throw new Error("refused");
+    expect(builtOne.body.acceptedFormats).toBeUndefined();
+    expect(builtOne.body.services[0].files).toEqual({ mode: "just_this", formatCodes: ["pdf", "jpeg", "png"] });
+    expect(builtOne.body.services[1].files).toBeUndefined();
+
+    // Editing both sends each service's own set without crossing them.
+    const editedBoth = resolveFilesChoice(
+      {
+        mode: "just_this",
+        formatCodes: ["pdf", "jpeg", "png"],
+        perService: { ap_document_printing: ["pdf", "jpeg", "png"], ap_plans: ["pdf", "psd", "google_drive"] },
+      },
+      initial,
+    );
+    const builtBoth = buildSaveBody({ sequence: [docs, plans], drafts, files: editedBoth, lines });
+    if (!builtBoth.ok) throw new Error("refused");
+    expect(builtBoth.body.acceptedFormats).toBeUndefined();
+    expect(builtBoth.body.services[0].files).toEqual({ mode: "just_this", formatCodes: ["pdf", "jpeg", "png"] });
+    expect(builtBoth.body.services[1].files).toEqual({ mode: "just_this", formatCodes: ["pdf", "psd", "google_drive"] });
+
+    // Reverting Documents back to its baseline resolves to kept again (nothing sent).
+    const reverted = resolveFilesChoice(
+      {
+        mode: "just_this",
+        formatCodes: ["pdf", "png"],
+        perService: { ap_document_printing: ["pdf", "png"], ap_plans: ["psd", "google_drive"] },
+      },
+      initial,
+    );
+    expect(reverted.kept).toBe(true);
+  });
+});
+
+describe("F4: set-based format comparison handles duplicate codes across callers", () => {
+  it("treats duplicate format codes as the same set in listingMatchesSent, judgeAttempt, and resolveFilesChoice", () => {
+    const realPlans = normalizeAddProducts(clone(SERVER.catalogue)).services.find((s) => s.id === "ap_plans")!;
+    const body = clone(SERVER.justThisUpdate.body) as unknown as SaveBody;
+    const afterTable = clone(SERVER.justThisUpdate.after.table!) as { item: { acceptedFormats: unknown[] } };
+    // Duplicate one format record in GRIDGO's listing echo.
+    afterTable.item.acceptedFormats.push(clone(afterTable.item.acceptedFormats[0]));
+    const currentWithDup = hydrateServiceDraft(realPlans, afterTable)!;
+    expect(listingMatchesSent(realPlans, body.services[0], body, currentWithDup)).toBe(true);
+
+    // A genuinely different format set still fails listingMatchesSent.
+    const mismatchTable = clone(SERVER.justThisUpdate.after.table!) as unknown as { item: { acceptedFormats: { code: string }[] } };
+    mismatchTable.item.acceptedFormats = mismatchTable.item.acceptedFormats.filter((f) => f.code !== "webp");
+    const currentMissing = hydrateServiceDraft(realPlans, mismatchTable)!;
+    expect(listingMatchesSent(realPlans, body.services[0], body, currentMissing)).toBe(false);
+
+    // judgeAttempt treats duplicate codes on a shop line read as landed against acceptedFormats.
+    const realDocs = normalizeAddProducts(clone(SERVER.catalogue)).services.find((s) => s.id === "ap_document_printing")!;
+    const newBody = clone(SERVER.newListing.body) as unknown as SaveBody;
+    const afterDocs = hydrateServiceDraft(realDocs, clone(SERVER.newListing.after.table))!;
+    const afterLines = clone(SERVER.newListing.after.lines!.services).map((line: Record<string, unknown>) => ({
+      id: String(line.id),
+      categoryCode: String(line.categoryCode),
+      state: String(line.state),
+      version: Number(line.version),
+      acceptedFormats: [...(line.acceptedFormats as string[]), "pdf"],
+    }));
+    expect(
+      judgeAttempt({
+        body: newBody,
+        sequence: [realDocs],
+        evidence: { ap_document_printing: { kind: "listing", current: afterDocs, catalogueVersion: afterDocs.existingItemVersion } },
+        lines: afterLines,
+      }),
+    ).toEqual({ kind: "landed" });
+
+    // A line with a genuinely different format set still reports moved.
+    const movedLines = afterLines.map((line, i) => (i === 0 ? { ...line, acceptedFormats: ["pdf"] } : line));
+    expect(
+      judgeAttempt({
+        body: newBody,
+        sequence: [realDocs],
+        evidence: { ap_document_printing: { kind: "listing", current: afterDocs, catalogueVersion: afterDocs.existingItemVersion } },
+        lines: movedLines,
+      }),
+    ).toMatchObject({ kind: "moved", linesMoved: true });
+
+    // resolveFilesChoice treats duplicates matching the baseline set as kept.
+    const baseline = { mode: "same_for_all" as const, formatCodes: ["pdf", "png"], kept: true as const };
+    expect(resolveFilesChoice({ mode: "same_for_all", formatCodes: ["png", "pdf", "pdf"] }, baseline)).toBe(baseline);
   });
 });
