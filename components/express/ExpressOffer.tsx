@@ -1,11 +1,13 @@
 import { Text, View } from "react-native";
 import { Banknote, Layers } from "lucide-react-native";
 
+import { DesignLinkChip } from "@/components/DesignLinks";
 import { ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { ExpressCountdown } from "@/components/ExpressCountdown";
 import { ExpressPrintList } from "@/components/ExpressPrintList";
 import { useThemeColors } from "@/hooks/useTheme";
 import type { Order } from "@/lib/api";
+import { orderDesignLinks } from "@/lib/designLink";
 import { formatPhp } from "@/lib/money";
 import { lastLowered, loweredLine } from "@/lib/priceLowering";
 import type { ExpressView } from "@/lib/expressOrder";
@@ -27,6 +29,7 @@ export function ExpressOffer({ order, view, hideEarnings = false, onExpire }: Pr
   const price = order.supplierPriceMinor;
   // A lower price applied at once (`lib/priceLowering.ts`): the figure above is already the new one.
   const lowered = lastLowered(order);
+  const hasDesignLinks = orderDesignLinks(order).length > 0;
   return (
     <View className="gap-3" testID="express-offer">
       <ExpressCountdown order={order} onExpire={onExpire} />
@@ -57,6 +60,11 @@ export function ExpressOffer({ order, view, hideEarnings = false, onExpire }: Pr
         </View>
       </View>
       <ResentOfferArtwork order={order} />
+      {hasDesignLinks ? (
+        <View className="flex-row">
+          <DesignLinkChip />
+        </View>
+      ) : null}
       <ExpressPrintList view={view} />
     </View>
   );

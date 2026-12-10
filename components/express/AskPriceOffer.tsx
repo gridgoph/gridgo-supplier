@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlarmClock, ArrowLeft } from "lucide-react-native";
 
+import { DesignLinkChip } from "@/components/DesignLinks";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { ASK_PRICE_RESEND_LINE, ASK_PRICE_RESEND_TITLE, ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { FormScrollView } from "@/components/FormScrollView";
@@ -38,6 +39,7 @@ import {
   type AskPriceDraft,
 } from "@/lib/askPrice";
 import type { ExpressPrintRow } from "@/lib/expressAlert";
+import { orderDesignLinks } from "@/lib/designLink";
 import { unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { loadBoard } from "@/lib/listingsApi";
 import { formatPhpShort } from "@/lib/money";
@@ -224,6 +226,7 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
   // The client changed the file before paying and GRIDGO sent it back here (gridgo-api#559):
   // the replacement and its preview come from the live, authorized read only, and go with it.
   const resent = Boolean(live && unpaidReplacementOutcome(live));
+  const hasDesignLinks = orderDesignLinks(job).length > 0;
   const hurry = running && clockKnown && remainingMs != null && remainingMs <= HURRY_MS;
 
   return (
@@ -315,7 +318,7 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
                 </Text>
               </View>
 
-              {rows.length || resent ? (
+              {rows.length || resent || hasDesignLinks ? (
                 <View className="gap-2 rounded-card bg-surface p-4" testID="ask-price-job">
                   <Text className="text-overline text-text-secondary">TO PRINT</Text>
                   {live && resent ? <ResentOfferArtwork order={live} line={ASK_PRICE_RESEND_LINE} /> : null}
@@ -328,6 +331,11 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
                       {row.colour ? <Text className="text-body text-text-secondary">{row.colour}</Text> : null}
                     </View>
                   ))}
+                  {hasDesignLinks ? (
+                    <View className="flex-row pt-1">
+                      <DesignLinkChip />
+                    </View>
+                  ) : null}
                 </View>
               ) : null}
 

@@ -49,6 +49,21 @@ it("shows the offer: clock, the shop's price, pages and what to print", async ()
   expect(screen.queryByText(api.formatPhp(2500))).toBeNull();
   expect(screen.getByText("6")).toBeTruthy();
   for (const chip of ["3 pages", "× 2", "A4", "B&W", "2-sided", "Fit to page"]) expect(screen.getByText(chip)).toBeTruthy();
+  expect(screen.queryByTestId("design-link-chip")).toBeNull();
+  await view.unmount();
+});
+
+it("shows Design link attached on the Express offer when the job carries a link", async () => {
+  const withLink = {
+    ...offer(),
+    productionItems: [
+      { id: "l1", itemName: "Docs", artworkLinks: [{ formatCode: "canva_link", url: "https://www.canva.com/design/DAG1/view" }] },
+    ],
+  } as unknown as api.Order;
+  (api.getOrder as jest.Mock).mockResolvedValue(withLink);
+  const view = await render(<AcceptJobScreen />);
+  expect(await screen.findByTestId("express-offer")).toBeTruthy();
+  expect(screen.getByText("Design link attached")).toBeTruthy();
   await view.unmount();
 });
 

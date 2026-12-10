@@ -42,6 +42,8 @@ export function ArtworkPanel({ order, kinds }: Props) {
     return <Text className="text-body text-text-secondary">Start printing to open the production file.</Text>;
   }
   const files = orderArtwork(order).filter((file) => !kinds || kinds.includes(file.kind));
+  const links = !kinds || kinds.includes("artwork") ? orderDesignLinks(order) : [];
+  const showItem = (order.productionItems?.length ?? 0) > 1;
   const scoped = expressArtworkReads(order);
   if (scoped.length && (!kinds || kinds.includes("artwork"))) {
     return (
@@ -49,6 +51,14 @@ export function ArtworkPanel({ order, kinds }: Props) {
         {scoped.map((read, index) => (
           <ExpressArtwork key={read.downloadPath} read={read} label={scoped.length === 1 ? "Print file" : `Print file ${index + 1}`} />
         ))}
+        {links.length ? (
+          <View className="gap-2">
+            <Text className="text-body text-text-secondary">
+              {`The client also sent ${links.length === 1 ? "a design link" : "design links"}.`}
+            </Text>
+            <DesignLinks links={links} showItem={showItem} />
+          </View>
+        ) : null}
         {files.filter((file) => file.kind === "mockup").map((file) => (
           <ArtworkFile key={file.fileId} orderId={order.id} reference={file} />
         ))}
@@ -69,8 +79,6 @@ export function ArtworkPanel({ order, kinds }: Props) {
       </View>
     );
   }
-  const links = !kinds || kinds.includes("artwork") ? orderDesignLinks(order) : [];
-  const showItem = (order.productionItems?.length ?? 0) > 1;
   if (!files.length && !links.length) {
     return <Text className="text-body text-text-secondary">{emptyCopy(order, kinds)}</Text>;
   }

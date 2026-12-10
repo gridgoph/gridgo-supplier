@@ -99,6 +99,21 @@ it("draws no colour line on a B&W file", async () => {
   const view = await render(<ExpressOfferScreen />);
   await screen.findByText("12 pages · A4 · B&W · 3 copies");
   expect(screen.queryByTestId("express-alert-colour")).toBeNull();
+  expect(screen.queryByTestId("design-link-chip")).toBeNull();
+  await view.unmount();
+});
+
+it("shows Design link attached in the alert card when the client attached a link", async () => {
+  const withLink = {
+    ...offer(),
+    productionItems: [
+      { id: "l1", itemName: "Docs", artworkLinks: [{ formatCode: "canva_link", url: "https://www.canva.com/design/DAG1/view" }] },
+    ],
+  } as unknown as api.Order;
+  (api.getOrder as jest.Mock).mockResolvedValue(withLink);
+  const view = await render(<ExpressOfferScreen />);
+  expect(await screen.findByText("Design link attached")).toBeTruthy();
+  expect(screen.getByTestId("design-link-chip")).toBeTruthy();
   await view.unmount();
 });
 

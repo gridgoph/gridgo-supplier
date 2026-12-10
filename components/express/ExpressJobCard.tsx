@@ -6,6 +6,7 @@ import { Printer, Zap } from "lucide-react-native";
 import { RESEND_TITLE, ResentOfferArtwork } from "@/components/express/ExpressArtwork";
 import { FileReplacementPanel } from "@/components/express/FileReplacementPanel";
 import { CountdownPill } from "@/components/express/CountdownPill";
+import { DesignLinkChip } from "@/components/DesignLinks";
 import { GroupOrderChip } from "@/components/GroupOrderChip";
 import { OnTheWayCard } from "@/components/express/OnTheWayCard";
 import { OrderReference } from "@/components/OrderReference";
@@ -18,6 +19,7 @@ import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
+import { orderDesignLinks } from "@/lib/designLink";
 import { expressGroup, fileReplacement, pinHandover, replacementStatus, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { isDiscussing, priceDiscussionOf } from "@/lib/priceDiscussion";
 import { ASK_PRICE_UNPAID_LINE, isAskPriceJob, isAwaitingPrices } from "@/lib/askPrice";
@@ -60,6 +62,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   const givable = home && !offer && canGiveBack(job);
   const giveBack = giveBackWindow(job, now);
   const group = expressGroup(job);
+  const hasDesignLinks = orderDesignLinks(job).length > 0;
   // Discuss price holds the minute (report 14BC3220): the card leads back to the chat, not to an Accept GRIDGO would refuse.
   const discussion = offer ? priceDiscussionOf(job) : null;
   const discussing = isDiscussing(discussion);
@@ -145,9 +148,10 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
           <Text className="text-body text-text-secondary" testID="express-card-meta">
             {[fulfilmentLine(job), paid].filter(Boolean).join(" · ")}
           </Text>
-          {group ? (
-            <View className="mt-1 flex-row">
-              <GroupOrderChip group={group} />
+          {group || hasDesignLinks ? (
+            <View className="mt-1 flex-row flex-wrap gap-2">
+              {group ? <GroupOrderChip group={group} /> : null}
+              {hasDesignLinks ? <DesignLinkChip /> : null}
             </View>
           ) : null}
         </View>

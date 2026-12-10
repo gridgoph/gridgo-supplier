@@ -11,6 +11,7 @@ jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   getFile: jest.fn(() => new Promise(() => undefined)),
   getDownloadUrl: jest.fn(() => new Promise(() => undefined)),
+  scopedArtworkUrl: jest.fn(() => new Promise(() => undefined)),
 }));
 
 const CANVA = "https://www.canva.com/design/DAG123/TOKEN/view";
@@ -74,5 +75,97 @@ describe("ArtworkPanel design links", () => {
   it("keeps links out of the reference-picture row", async () => {
     await render(<ArtworkPanel order={order([item({ artworkLinks: [{ formatCode: "canva_link", url: CANVA }] })])} kinds={["mockup"]} />);
     expect(screen.queryByTestId("design-links")).toBeNull();
+  });
+
+  describe("Express document orders", () => {
+    const read = (fileId: string) => ({
+      fileId,
+      previewPath: `/orders/ord_1/express/artwork/${fileId}/preview`,
+      downloadPath: `/orders/ord_1/express/artwork/${fileId}/download`,
+    });
+
+    function expressOrder(items: ProductionItem[], partial: Partial<Order> = {}): Order {
+      return order(items, {
+        orderType: "express",
+        state: "production",
+        expressOrder: { status: "printing", artworkReads: [read("f1")], printSettings: [] },
+        ...partial,
+      });
+    }
+
+    it("draws design-link rows below the print files on an Express job with a link", async () => {
+      const openURL = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+      await render(
+        <ArtworkPanel
+          order={expressOrder([item({ itemName: "Documents", artworkFileId: "f1", artworkLinks: [{ formatCode: "canva_link", url: CANVA }] })])}
+        />,
+      );
+
+      expect(screen.getByText("Open print file")).toBeTruthy();
+      expect(screen.getByText("The client also sent a design link.")).toBeTruthy();
+      expect(screen.getByTestId("design-links")).toBeTruthy();
+      expect(screen.getByText("Canva link")).toBeTruthy();
+      expect(screen.getByText("canva.com/design/DAG123/TOKEN/view")).toBeTruthy();
+
+      await fireEvent.press(screen.getByRole("link", { name: /Canva link/ }));
+      expect(openURL).toHaveBeenCalledWith(CANVA);
+      await fireEvent.press(screen.getByRole("button", { name: "Copy Canva link" }));
+      await waitFor(() => expect(screen.getByText("Copied")).toBeTruthy());
+      expect(Clipboard.setStringAsync).toHaveBeenCalledWith(CANVA);
+    });
+
+    it("draws multiple design links and item names on a multi-file Express job", async () => {
+      await render(
+        <ArtworkPanel
+          order={expressOrder(
+            [
+              item({ id: "l1", itemName: "Cover", artworkFileId: "f1", artworkLinks: [{ formatCode: "canva_link", url: CANVA }] }),
+              item({ id: "l2", itemName: "Pages", artworkFileId: "f2", artworkLinks: [{ formatCode: "google_drive", url: "https://drive.google.com/file/d/B/view" }] }),
+            ],
+            { expressOrder: { status: "printing", artworkReads: [read("f1"), read("f2")], printSettings: [] } },
+          )}
+        />,
+      );
+
+      expect(screen.getByText("Open print file 1")).toBeTruthy();
+      expect(screen.getByText("Open print file 2")).toBeTruthy();
+      expect(screen.getByText("The client also sent design links.")).toBeTruthy();
+      expect(screen.getByText("Canva link")).toBeTruthy();
+      expect(screen.getByText("Google Drive link")).toBeTruthy();
+      expect(screen.getByText("Cover")).toBeTruthy();
+      expect(screen.getByText("Pages")).toBeTruthy();
+    });
+
+    it("draws print files only when an Express job has no design links", async () => {
+      await render(<ArtworkPanel order={expressOrder([item({ itemName: "Documents", artworkFileId: "f1" })])} />);
+
+      expect(screen.getByText("Open print file")).toBeTruthy();
+      expect(screen.queryByTestId("design-links")).toBeNull();
+      expect(screen.queryByText(/design link/i)).toBeNull();
+    });
+
+    it("holds links behind Start printing before production begins", async () => {
+      await render(
+        <ArtworkPanel
+          order={expressOrder([item({ itemName: "Documents", artworkFileId: "f1", artworkLinks: [{ formatCode: "canva_link", url: CANVA }] })], {
+            state: "supplier_assigned",
+          })}
+        />,
+      );
+
+      expect(screen.getByText("Start printing to open the production file.")).toBeTruthy();
+      expect(screen.queryByTestId("design-links")).toBeNull();
+    });
+
+    it("keeps Express links out of the mockup row", async () => {
+      await render(
+        <ArtworkPanel
+          order={expressOrder([item({ itemName: "Documents", artworkFileId: "f1", artworkLinks: [{ formatCode: "canva_link", url: CANVA }] })])}
+          kinds={["mockup"]}
+        />,
+      );
+
+      expect(screen.queryByTestId("design-links")).toBeNull();
+    });
   });
 });
