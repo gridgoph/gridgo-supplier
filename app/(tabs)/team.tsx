@@ -17,9 +17,11 @@ import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { roleLabel } from "@/lib/shopTeam";
+import { confirmSignOut } from "@/lib/signOut";
 import { canManageTeam, teamLayout, type TeamPerson } from "@/lib/teamRoster";
-import { useSession } from "@/store/session";
+import { isShopStaff, useSession } from "@/store/session";
 import { askConfirm } from "@/store/sheets";
+import { useShopWorker } from "@/store/shopWorker";
 
 /**
  * The Team tab (report 628471C9): the shop's people, and for an Owner or a
@@ -31,8 +33,9 @@ import { askConfirm } from "@/store/sheets";
  * people only — and refuses every change a role may not make; this screen only
  * leaves out what a role cannot do.
  *
- * My shop (products, hours, account) is a page inside this place, opened from
- * the masthead.
+ * My shop (products, hours, account) opens onto the root stack from the
+ * masthead shop icon. Sign out sits at the foot of this tab too so every role
+ * can reach it without hunting (issue #365).
  */
 export default function TeamTab() {
   const colors = useThemeColors();
@@ -40,7 +43,12 @@ export default function TeamTab() {
   const { role, selfKey } = useTeamViewer();
   const manage = canManageTeam(role);
   const owner = role === "owner";
-  const fallbackShopName = useSession((s) => s.user?.supplierName ?? null);
+  const user = useSession((s) => s.user);
+  const logout = useSession((s) => s.logout);
+  const lockPhone = useShopWorker((s) => s.lock);
+  const fallbackShopName = user?.supplierName ?? null;
+  const staff = isShopStaff(user);
+  const sharedWorker = user?.worker != null;
   const [working, setWorking] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -82,15 +90,19 @@ export default function TeamTab() {
     router.push({ pathname: "/team-person", params: { key: person.key } } as unknown as Href);
   }
 
+  async function signOut() {
+    if (await confirmSignOut(staff)) void logout();
+  }
+
   return (
     <View className="gg-screen">
-      <ScrollView className="flex-1" contentContainerClassName="gg-page gap-4 pb-4">
+      <ScrollView className="flex-1" contentContainerClassName="gg-page gap-4 pb-6">
         <ScreenHeader
           title="Team"
           right={
             <View className="flex-row items-center gap-1">
               <Pressable
-                onPress={() => router.push("/(tabs)/account")}
+                onPress={() => router.push("/account")}
                 accessibilityRole="button"
                 accessibilityLabel="My shop"
                 className="gg-touch h-11 w-11 items-center justify-center rounded-pill"
@@ -207,6 +219,15 @@ export default function TeamTab() {
             ) : null}
           </>
         ) : null}
+
+        <View className="mt-2">
+          {sharedWorker ? (
+            // Signing out here would end the shop phone's login for everyone.
+            <SecondaryButton label="Switch person" onPress={() => void lockPhone()} />
+          ) : (
+            <SecondaryButton label="Sign out" onPress={() => void signOut()} />
+          )}
+        </View>
       </ScrollView>
     </View>
   );

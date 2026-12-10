@@ -13,10 +13,9 @@ const TAB_SCREENS = [
   "app/(tabs)/home.tsx",
   "app/(tabs)/messages.tsx",
   "app/(tabs)/money.tsx",
+  "app/(tabs)/team.tsx",
   "app/(tabs)/jobs.tsx",
   "app/(tabs)/schedule.tsx",
-  "app/(tabs)/catalogues.tsx",
-  "app/(tabs)/account.tsx",
 ];
 
 /**
@@ -60,24 +59,33 @@ describe("the four places and the one inbox", () => {
     ]);
   });
 
-  /** Moved, not deleted: every older page is still a tab route inside a place. */
-  it("keeps All jobs, Schedule, Products and My shop as pages inside a place", () => {
-    expect([...SECTION_TABS]).toEqual(["account", "jobs", "schedule", "catalogues", "score"]);
+  /** Moved, not deleted: remaining section pages stay tab routes inside a place; My shop and Products are pushed root stack screens. */
+  it("keeps All jobs, Schedule and Your score as pages inside a place, and pushes My shop and Products on the root stack", () => {
+    expect([...SECTION_TABS]).toEqual(["jobs", "schedule", "score"]);
     expect(TAB_SECTION.jobs).toBe("home");
     expect(TAB_SECTION.schedule).toBe("home");
-    expect(TAB_SECTION.account).toBe("team");
-    expect(TAB_SECTION.catalogues).toBe("team");
     expect(TAB_SECTION.score).toBe("leaderboards");
     // "Your score" draws the report's arrow beside its title (862A3564, 6.1).
     expect(source("app/(tabs)/score.tsx")).toContain('accessibilityLabel="Back to Leaderboard"');
     for (const page of SECTION_TABS.filter((name) => name !== "score")) {
-      expect(masthead(`app/(tabs)/${page}.tsx`)).toMatch(/back=\{(\{|TEAM_BACK\})/);
+      expect(masthead(`app/(tabs)/${page}.tsx`)).toMatch(/back=\{\{/);
     }
+
+    // My shop and Products live on the root stack with standard stack headers, not fake ScreenHeader back links (issue #365).
+    expect(fs.existsSync(path.join(ROOT, "app/(tabs)/account.tsx"))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, "app/(tabs)/catalogues.tsx"))).toBe(false);
+    expect(fs.existsSync(path.join(ROOT, "app/account.tsx"))).toBe(true);
+    expect(fs.existsSync(path.join(ROOT, "app/catalogues.tsx"))).toBe(true);
+    const root = source("app/_layout.tsx");
+    expect(root).toMatch(/name="account"[\s\S]*?title: "My shop"[\s\S]*?headerRight: renderHeaderActions/);
+    expect(root).toMatch(/name="catalogues"[\s\S]*?title: "Products"[\s\S]*?headerRight: renderHeaderActions/);
+    expect(source("app/account.tsx")).not.toContain("<ScreenHeader");
+    expect(source("app/catalogues.tsx")).not.toContain("<ScreenHeader");
   });
 
   /** The page is the board, now called Products. */
   it("mounts the shop's own board on the Products page", () => {
-    const board = source("app/(tabs)/catalogues.tsx");
+    const board = source("app/catalogues.tsx");
 
     expect(board).toContain("useBoard");
     expect(board).toContain("<ListingCard");
@@ -98,11 +106,10 @@ describe("the four places and the one inbox", () => {
    * The title already names the place. A second line under Jobs, Schedule or
    * Catalogues was a restatement the captain asked off the masthead.
    */
-  it("does not restate Jobs, Schedule or Catalogues under the title", () => {
+  it("does not restate Jobs or Schedule under the title", () => {
     for (const file of [
       "app/(tabs)/jobs.tsx",
       "app/(tabs)/schedule.tsx",
-      "app/(tabs)/catalogues.tsx",
     ]) {
       expect({ file, subtitle: masthead(file).includes("subtitle=") }).toEqual({
         file,
@@ -111,13 +118,15 @@ describe("the four places and the one inbox", () => {
     }
   });
 
-  it("puts the bell in every tab's masthead", () => {
+  it("puts the bell in every tab's masthead and in the pushed shop header actions", () => {
     for (const file of TAB_SCREENS) {
       expect({ file, bell: masthead(file).includes("<AlertsBell") }).toEqual({
         file,
         bell: true,
       });
     }
+    expect(source("components/HeaderActions.tsx")).toContain("<AlertsBell");
+    expect(source("components/HeaderActions.tsx")).toContain("<ChatButton");
   });
 
   /** Not on the screen it opens — the shop is already standing in it. */

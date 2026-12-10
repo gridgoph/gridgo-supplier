@@ -21,6 +21,7 @@ import { loadServiceLines } from "@/hooks/useBoard";
 import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { isActiveLine } from "@/lib/supplierServices";
+import { returnToCatalogues } from "@/lib/shopReturn";
 import { isPrinterCapSet, needsPrinterCap, type Listing, type ServiceLine } from "@/lib/listings";
 import {
   draftRows,
@@ -554,6 +555,7 @@ function NotInTheList() {
 
 /** The end of the flow: what was saved, what happens next, and the optional extras. */
 function SavedScreen({ saved, expressDocuments }: { saved: { name: string; listing: Listing }[]; expressDocuments: boolean }) {
+  const navigation = useNavigation();
   // Came to set Documents prices: the saved listing still needs Express turned on.
   const documents = expressDocuments ? saved.find(({ listing }) => listing.subcategoryCode === "document_printing") : undefined;
   return (
@@ -598,7 +600,7 @@ function SavedScreen({ saved, expressDocuments }: { saved: { name: string; listi
             testID="add-express-documents-next"
           />
         ) : (
-          <PrimaryButton label="Done" hint="Human na" onPress={() => router.navigate("/(tabs)/catalogues")} />
+          <PrimaryButton label="Done" hint="Human na" onPress={() => returnToCatalogues(navigation)} />
         )}
       </View>
     </View>

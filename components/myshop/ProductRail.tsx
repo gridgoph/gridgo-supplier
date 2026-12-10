@@ -65,7 +65,7 @@ export function ProductRail({ listings, total, services, readiness, shopApproved
           {listings.length ? `Products, ${live} live` : "Products"}
         </Text>
         <Pressable
-          onPress={() => router.push("/(tabs)/catalogues")}
+          onPress={() => router.push("/catalogues")}
           accessibilityRole="button"
           accessibilityLabel={`See all ${total} products`}
           className="gg-touch justify-center"

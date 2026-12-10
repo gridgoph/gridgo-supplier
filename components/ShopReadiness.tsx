@@ -139,7 +139,7 @@ export function ShopNotReadyCard({
                   <StepButton
                     target={{
                       label: `See ${pending.length - LISTINGS_SHOWN} more on your board`,
-                      href: "/(tabs)/catalogues",
+                      href: "/catalogues",
                     }}
                     primary={false}
                   />

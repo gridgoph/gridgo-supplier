@@ -33,7 +33,7 @@ jest.mock("@/lib/api", () => ({
 }));
 
 import { router } from "expo-router";
-import AccountScreen from "@/app/(tabs)/account";
+import AccountScreen from "@/app/account";
 import JoinProfileScreen from "@/app/join-profile";
 import JoinTeamScreen from "@/app/join-team";
 import TeamWaitingScreen from "@/app/team-waiting";
@@ -259,8 +259,8 @@ describe("a Staff member's account", () => {
     expect(screen.getByText("Sam Santos")).toBeTruthy();
     expect(screen.getByText("Print Shop")).toBeTruthy();
     expect(screen.getByText("Staff")).toBeTruthy();
-    // "Team" is only the way back to the Team tab, never a row to manage it.
-    expect(screen.getAllByText("Team")).toHaveLength(1);
+    // Back to Team now lives in the native stack header, not a fake text link.
+    expect(screen.queryByText("Team")).toBeNull();
     for (const ownerOnly of ["Earnings", "Your board", "Shop hours & closures", "Where you get paid", "Report a problem"]) {
       expect(screen.queryByText(ownerOnly)).toBeNull();
     }

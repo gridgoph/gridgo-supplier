@@ -222,7 +222,7 @@ export type StepTarget = {
 };
 
 const CHAT: StepTarget = { label: "Message Operations", href: "/chat" };
-const BOARD: StepTarget = { label: "Open your board", href: "/(tabs)/catalogues" };
+const BOARD: StepTarget = { label: "Open your board", href: "/catalogues" };
 const SERVICES: StepTarget = { label: "Open services", href: "/services" };
 
 function listingTarget(label: string, catalogItemId: string | undefined, photos = false): StepTarget {

@@ -26,6 +26,7 @@ import * as api from "@/lib/api";
 import { joinTeamLink } from "@/lib/shopTeam";
 import { useSession } from "@/store/session";
 import { askConfirm } from "@/store/sheets";
+import { useShopWorker } from "@/store/shopWorker";
 
 const inTwoDays = () => new Date(Date.now() + 47.5 * 3_600_000).toISOString();
 
@@ -196,13 +197,111 @@ describe("the Team tab (report 628471C9)", () => {
     expect(screen.queryByText("Sam Santos")).toBeNull();
   });
 
-  it("opens My shop from the masthead", async () => {
+  it("opens My shop on the root stack from the masthead", async () => {
     await render(<TeamScreen />);
     await screen.findByText("Ben Reyes");
-    await act(async () => {
-      fireEvent.press(screen.getByLabelText("My shop"));
+    await fireEvent.press(screen.getByLabelText("My shop"));
+    expect(router.push).toHaveBeenLastCalledWith("/account");
+  });
+
+  it("lets the Owner sign out from the Team tab after confirming", async () => {
+    const logout = jest.fn(async () => undefined);
+    useSession.setState({ logout });
+    (askConfirm as jest.Mock).mockResolvedValueOnce(true);
+
+    await render(<TeamScreen />);
+    await screen.findByText("Ben Reyes");
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(askConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        question: "Sign out of GRIDGO on this phone?",
+        consequence: expect.stringContaining("Your jobs and earnings stay with GRIDGO"),
+        confirmLabel: "Sign out",
+        destructive: true,
+      }),
+    );
+    expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps the session when the user cancels Sign out on the Team tab", async () => {
+    const logout = jest.fn(async () => undefined);
+    useSession.setState({ logout });
+    (askConfirm as jest.Mock).mockResolvedValueOnce(false);
+
+    await render(<TeamScreen />);
+    await screen.findByText("Ben Reyes");
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    expect(logout).not.toHaveBeenCalled();
+  });
+
+  it.each(["manager", "staff"] as const)("lets %s sign out from the Team tab without hunting", async (role) => {
+    signInAs(role);
+    const logout = jest.fn(async () => undefined);
+    useSession.setState({ logout });
+    (askConfirm as jest.Mock).mockResolvedValueOnce(true);
+    (api.getShopTeam as jest.Mock).mockResolvedValue(
+      asTeam(teamV2({ invites: undefined, members: teamV2().members.filter((m) => m.status === "active") })),
+    );
+
+    await render(<TeamScreen />);
+    await screen.findByText("Print Hub");
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(askConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({
+        question: "Sign out of GRIDGO on this phone?",
+        consequence: "New order alerts stop reaching this phone until you sign in again.",
+        confirmLabel: "Sign out",
+        destructive: true,
+      }),
+    );
+    expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("keeps Sign out reachable on the Team tab even when the team cannot load", async () => {
+    const logout = jest.fn(async () => undefined);
+    useSession.setState({ logout });
+    (api.getShopTeam as jest.Mock).mockRejectedValue(new Error("offline"));
+    (askConfirm as jest.Mock).mockResolvedValueOnce(true);
+
+    await render(<TeamScreen />);
+    await screen.findByText("Your team is not reachable");
+    await fireEvent.press(screen.getByRole("button", { name: "Sign out" }));
+
+    expect(logout).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers Switch person instead of Sign out to a PIN worker on a shared shop phone", async () => {
+    const logout = jest.fn(async () => undefined);
+    const lock = jest.fn(async () => undefined);
+    useSession.setState({
+      user: {
+        id: "supplier_123",
+        email: "owner@shop.ph",
+        name: "Owner",
+        role: "supplier",
+        verificationStatus: "approved",
+        shopRole: "staff",
+        shopId: "supplier_123",
+        shopStatus: "active",
+        worker: { pinStaffId: "shp_lito", name: "Lito" },
+      },
+      identity: { kind: "supplier" },
+      authSource: "clerk",
+      logout,
     });
-    expect(router.push).toHaveBeenLastCalledWith("/(tabs)/account");
+    useShopWorker.setState({ lock });
+
+    await render(<TeamScreen />);
+    await screen.findByText("Ben Reyes");
+    expect(screen.queryByRole("button", { name: "Sign out" })).toBeNull();
+    await fireEvent.press(screen.getByRole("button", { name: "Switch person" }));
+
+    expect(lock).toHaveBeenCalledTimes(1);
+    expect(logout).not.toHaveBeenCalled();
   });
 });
 

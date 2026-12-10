@@ -322,7 +322,7 @@ it("opens the board from a review decision that names no listing", async () => {
   await render(<AlertsScreen />);
 
   fireEvent.press(await screen.findByText("Operations asked for changes"));
-  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/(tabs)/catalogues"));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/catalogues"));
 });
 
 it("opens the exact Operations thread an inbox message names, and chat history when it names none", async () => {

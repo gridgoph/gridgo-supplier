@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { View } from "react-native";
-import { router } from "expo-router";
+import { router, useNavigation } from "expo-router";
 
 import { EmptyState } from "@/components/EmptyState";
 import { SkeletonBlock } from "@/components/Skeleton";
@@ -81,6 +81,7 @@ import {
 } from "@/lib/listingsApi";
 import { minimumOrderProblem, packProblem } from "@/lib/catalogBounds";
 import { parseMoney } from "@/lib/money";
+import { returnToCatalogues } from "@/lib/shopReturn";
 import { seedStarterSample } from "@/lib/starterSample";
 import { useAcceptedFileFormats } from "@/hooks/useAcceptedFileFormats";
 import { useBoard, useListing } from "@/hooks/useBoard";
@@ -99,6 +100,7 @@ import { useListingWizard } from "@/store/listingWizard";
  * pinned yet.
  */
 export default function NewListingScreen() {
+  const navigation = useNavigation();
   const { catalog, services, loading, notOpenYet, error, reload: reloadBoard } = useBoard();
   const approved = isMatchable(useSession((s) => s.user));
   const formats = useAcceptedFileFormats();
@@ -602,7 +604,7 @@ export default function NewListingScreen() {
     }
     endPhotoPolicySubmission(merged.id);
     useListingWizard.getState().clear();
-    router.replace("/(tabs)/catalogues");
+    returnToCatalogues(navigation);
   }
 
   async function cancel() {
