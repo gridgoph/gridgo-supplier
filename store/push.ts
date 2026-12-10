@@ -2,7 +2,11 @@ import { Linking, Platform } from "react-native";
 import { create } from "zustand";
 
 import { withDeadline } from "@/lib/withDeadline";
-import { getNotificationsNative as notifications, pushSupported } from "@/lib/expoNotifications";
+import {
+  getNotificationsNative as notifications,
+  getPushTokenManagerNative,
+  pushSupported,
+} from "@/lib/expoNotifications";
 import * as api from "@/lib/api";
 import { getFirebaseMessaging } from "@/lib/firebaseMessaging";
 import { humanizeApiError } from "@/lib/apiErrors";
@@ -211,18 +215,40 @@ async function fetchToken(
   platform: DevicePlatform,
 ): Promise<{ token: string; provider: PushTokenProvider } | null> {
   const firebase = getFirebaseMessaging();
-  const token = await withDeadline(
-    firebase ? firebase.getToken(readNativeToken) : readNativeToken(),
-    api.API_REQUEST_MS,
-  );
-  return token ? { token, provider: firebase ? "fcm" : pushTokenProvider(platform) } : null;
+  try {
+    const token = await withDeadline(
+      firebase ? firebase.getToken(readNativeToken) : readNativeToken(),
+      api.API_REQUEST_MS,
+    );
+    return token ? { token, provider: firebase ? "fcm" : pushTokenProvider(platform) } : null;
+  } catch (e) {
+    // A rejection or a stall both leave expo-notifications' cached promise
+    // behind; the next attempt goes around it (`getPushTokenManagerNative`).
+    tokenReadFailed = true;
+    throw e;
+  }
 }
+
+/**
+ * Set once a token read has failed in this app session. From then on the
+ * token comes from the native module directly, because expo-notifications'
+ * wrapper would hand every retry the same cached failure.
+ */
+let tokenReadFailed = false;
 
 async function readNativeToken(): Promise<string | null> {
   const Notifications = notifications();
   if (!Notifications) return null;
-  const { data } = await Notifications.getDevicePushTokenAsync();
-  return typeof data === "string" && data ? data : null;
+  const direct = tokenReadFailed ? getPushTokenManagerNative() : null;
+  try {
+    const data = direct
+      ? await direct.getDevicePushTokenAsync()
+      : (await Notifications.getDevicePushTokenAsync()).data;
+    return typeof data === "string" && data ? data : null;
+  } catch (e) {
+    tokenReadFailed = true;
+    throw e;
+  }
 }
 
 /**
