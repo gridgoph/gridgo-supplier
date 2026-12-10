@@ -171,7 +171,7 @@ function StaffShopRows() {
           title="Team"
           detail={team.waiting ? `${team.waiting} waiting for you` : `${team.size} people · this week's mission`}
           badge={team.waiting || undefined}
-          onPress={() => router.navigate("/(tabs)/team" as Href)}
+          onPress={() => router.dismissTo("/(tabs)/team" as Href)}
         />
       ) : null}
       {manager ? (
@@ -435,7 +435,7 @@ function OwnerAccount() {
                   : "Add staff to take orders with you"
             }
             badge={team?.waiting ? team.waiting : undefined}
-            onPress={() => router.navigate("/(tabs)/team" as Href)}
+            onPress={() => router.dismissTo("/(tabs)/team" as Href)}
           />
           {approved ? (
             <DestinationRow
@@ -524,7 +524,7 @@ function OwnerAccount() {
               detail="Where jobs arrive, your schedule, and adding to your catalogue"
               onPress={() => {
                 useTour.getState().replay(user.id);
-                router.navigate("/(tabs)/home");
+                router.dismissTo("/(tabs)/home");
               }}
             />
           ) : null}

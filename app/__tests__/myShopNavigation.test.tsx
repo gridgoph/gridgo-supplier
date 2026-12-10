@@ -1,10 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { StyleSheet } from "react-native";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), navigate: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), navigate: jest.fn(), dismissTo: jest.fn(), back: jest.fn() },
   useFocusEffect: (callback: () => void) => {
     const { useEffect } = require("react");
     useEffect(() => callback(), [callback]);
@@ -51,7 +50,6 @@ jest.mock("@/hooks/useBoard", () => ({
 import { router } from "expo-router";
 import AccountScreen from "@/app/account";
 import { HeaderActions } from "@/components/HeaderActions";
-import { touchTarget } from "@/constants/theme";
 import * as api from "@/lib/api";
 import { useAlertsStore } from "@/store/alerts";
 import { useSession } from "@/store/session";
@@ -122,22 +120,17 @@ describe("My shop and Products stack header and navigation", () => {
     useSession.setState({ user: null, identity: { kind: "signed_out" }, authSource: "none" });
   });
 
-  it("wires HeaderActions with inline layout tokens for native stack headers", async () => {
+  it("wires HeaderActions with horizontal flex classes and 44dp touch targets", async () => {
     const view = await render(<HeaderActions />);
 
     const row = screen.getByTestId("stack-header-actions");
-    expect(StyleSheet.flatten(row.props.style)).toEqual(
-      expect.objectContaining({ flexDirection: "row", alignItems: "center" }),
-    );
+    expect(String(row.props.className ?? "")).toContain("flex-row");
+    expect(String(row.props.className ?? "")).toContain("items-center");
 
     const chat = screen.getByRole("button", { name: "Chat" });
     const alerts = screen.getByRole("button", { name: "Alerts" });
-    expect(StyleSheet.flatten(chat.props.style)).toEqual(
-      expect.objectContaining({ minWidth: touchTarget, minHeight: touchTarget }),
-    );
-    expect(StyleSheet.flatten(alerts.props.style)).toEqual(
-      expect.objectContaining({ minWidth: touchTarget, minHeight: touchTarget }),
-    );
+    expect(String(chat.props.className ?? "")).toContain("gg-touch");
+    expect(String(alerts.props.className ?? "")).toContain("gg-touch");
 
     await fireEvent.press(chat);
     expect(router.push).toHaveBeenCalledWith("/chat");
@@ -191,7 +184,7 @@ describe("My shop and Products stack header and navigation", () => {
     expect(screen.queryByTestId("screen-header-back")).toBeNull();
 
     await fireEvent.press(screen.getByRole("button", { name: "Team" }));
-    expect(router.navigate).toHaveBeenCalledWith("/(tabs)/team");
+    expect(router.dismissTo).toHaveBeenCalledWith("/(tabs)/team");
 
     await fireEvent.press(screen.getByRole("button", { name: /See all/ }));
     expect(router.push).toHaveBeenCalledWith("/catalogues");
