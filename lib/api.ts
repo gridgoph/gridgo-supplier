@@ -2073,11 +2073,14 @@ export async function startPriceDiscussion(orderId: string): Promise<void> {
 
 /**
  * The one agreed-price card. `printingMinor` is the new printing price (what
- * the shop gets) and must be higher than the listed one.
+ * the shop gets) and must be higher than the listed one — or, with GRIDGO's
+ * lowering switch on, below the price in force: a lower price that applies at
+ * once (`lib/priceLowering.ts`).
  */
 export async function sendPriceOffer(
   orderId: string,
-  offer: { printingMinor: number; reason: PriceReason; note?: string; specialInstructionsRead?: boolean },
+  // `reason` is required for the higher-price card; optional on a lower price (`lib/priceLowering.ts`).
+  offer: { printingMinor: number; reason?: PriceReason; note?: string; specialInstructionsRead?: boolean },
 ): Promise<void> {
   await request(`/orders/${encodeURIComponent(orderId)}/express/price-offer`, {
     method: "POST",

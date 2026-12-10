@@ -55,6 +55,7 @@ jest.mock("@/lib/api", () => ({
   startPriceDiscussion: jest.fn(),
   sendPriceOffer: jest.fn(),
   getPriceDiscussion: jest.fn(),
+  getSettings: jest.fn(),
 }));
 
 const listedDiscussion = (overrides: Record<string, unknown> = {}) => ({
@@ -103,6 +104,8 @@ beforeEach(() => {
   (api.getFile as jest.Mock).mockResolvedValue({ originalFilename: "Thesis.pdf" });
   (api.getClientChat as jest.Mock).mockResolvedValue({ chat: null, messages: [], nextAfter: null });
   (api.getPriceDiscussion as jest.Mock).mockResolvedValue(null);
+  // An older GRIDGO with no lowering switch: every test here is the card exactly as before.
+  (api.getSettings as jest.Mock).mockResolvedValue({});
   useSession.setState({ user: owner });
   useToasts.getState().clear();
   resetServerClock();

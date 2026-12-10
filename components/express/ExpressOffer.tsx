@@ -7,6 +7,7 @@ import { ExpressPrintList } from "@/components/ExpressPrintList";
 import { useThemeColors } from "@/hooks/useTheme";
 import type { Order } from "@/lib/api";
 import { formatPhp } from "@/lib/money";
+import { lastLowered, loweredLine } from "@/lib/priceLowering";
 import type { ExpressView } from "@/lib/expressOrder";
 
 type Props = {
@@ -24,6 +25,8 @@ type Props = {
 export function ExpressOffer({ order, view, hideEarnings = false, onExpire }: Props) {
   const colors = useThemeColors();
   const price = order.supplierPriceMinor;
+  // A lower price applied at once (`lib/priceLowering.ts`): the figure above is already the new one.
+  const lowered = lastLowered(order);
   return (
     <View className="gap-3" testID="express-offer">
       <ExpressCountdown order={order} onExpire={onExpire} />
@@ -35,6 +38,11 @@ export function ExpressOffer({ order, view, hideEarnings = false, onExpire }: Pr
               <Text className="text-caption text-text-muted">You earn</Text>
             </View>
             <Text className="text-h2 text-text-primary">{price != null ? formatPhp(price) : "—"}</Text>
+            {lowered ? (
+              <Text className="text-caption text-text-muted" testID="express-earn-lowered">
+                {loweredLine(lowered)}
+              </Text>
+            ) : null}
           </View>
         )}
         <View className="gg-card min-w-0 flex-1 gap-1">
