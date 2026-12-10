@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.658 (Improvement)
+
+- Coming back to the app after switching away loads faster and uses less mobile data.
+
 ## 1.0.652 (Improvement)
 
 - On Android, the board reconnects by itself after a connection drops silently, instead of waiting for a restart.
