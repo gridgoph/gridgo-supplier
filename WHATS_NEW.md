@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.667 (Improvement)
+
+- My shop and Products now use the standard top bar with back navigation, and Sign out is right on the Team tab.
+
 ## 1.0.658 (Improvement)
 
 - Coming back to the app after switching away loads faster and uses less mobile data.
