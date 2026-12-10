@@ -47,6 +47,7 @@ import { authDoorOpen, rootStackKey } from "@/lib/launch";
 import { sheetScreenOptions, stackScreenOptions } from "@/lib/navigationOptions";
 import { resolveClerkPublishableKey } from "@/lib/clerk";
 import { bounceToIsolatedDevWebHost, GRIDGO_DEV_WEB_HOST } from "@/lib/devWebHost";
+import { launchedFromNotification } from "@/lib/expoNotifications";
 import { useAppUpdate } from "@/store/appUpdate";
 import { legalGateFor, useLegalConsent } from "@/store/legalConsent";
 import { usePushPrompt } from "@/store/pushPrompt";
@@ -107,7 +108,9 @@ export default function RootLayout() {
   // The opening plays once per launch, over everything. This layout mounts
   // once, so the flag is the whole gate — no route, no back-stack entry, and
   // nothing about where the launch lands is decided here.
-  const [introPlaying, setIntroPlaying] = useState(true);
+  // Not over a tapped notification: an Express offer's clock is already
+  // running, and the opening would cover it for about four seconds.
+  const [introPlaying, setIntroPlaying] = useState(() => !launchedFromNotification());
   usePlayUpdateCheck(!introPlaying && fontsReady);
 
   if (bounceToIsolatedDevWebHost(GRIDGO_DEV_WEB_HOST)) {

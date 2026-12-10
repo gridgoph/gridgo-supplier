@@ -94,7 +94,7 @@ export function PushEnableCard({ spacing, quietAfterExplainer = false }: Props) 
   }
 
   const copy = pushOfferCopy(offer, signedIn);
-  const busyLabel = isIos && offer === "retry" ? "Trying again…" : "Asking…";
+  const busyLabel = offer === "retry" ? "Trying again…" : "Asking…";
 
   return (
     <View
