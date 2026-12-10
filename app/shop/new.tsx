@@ -602,7 +602,7 @@ export default function NewListingScreen() {
     }
     endPhotoPolicySubmission(merged.id);
     useListingWizard.getState().clear();
-    router.replace("/(tabs)/catalogues");
+    router.replace("/catalogues");
   }
 
   async function cancel() {

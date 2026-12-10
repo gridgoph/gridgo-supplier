@@ -105,6 +105,7 @@ describe("Staff reach only the work", () => {
     expect(staffOnly).toEqual(
       [
         "(tabs)",
+        "account",
         "alerts",
         "confirm",
         "express-extra",
@@ -123,6 +124,7 @@ describe("Staff reach only the work", () => {
   });
 
   it.each([
+    "catalogues",
     "team-invite",
     "team-pin",
     "payout",
@@ -148,7 +150,7 @@ describe("Staff reach only the work", () => {
     expect(reachable(OWNER)).toContain(name);
   });
 
-  it.each(["team-invite", "team-pin", "shop-hours", "shop-closure", "shop", "product-actions", "setup", "setup-ready"])(
+  it.each(["catalogues", "team-invite", "team-pin", "shop-hours", "shop-closure", "shop", "product-actions", "setup", "setup-ready"])(
     "opens %s to a Manager, who runs the team, hours and products",
     (name) => {
       expect(reachable(MANAGER)).toContain(name);
@@ -202,9 +204,9 @@ describe("Staff reach only the work", () => {
     expect(source).toMatch(/<Tabs\.Protected guard=\{owner\}>[\s\S]*!MANAGER_TABS\.includes[\s\S]*<\/Tabs\.Protected>/);
     expect(source).toMatch(/<Tabs\.Protected guard=\{runsShop\}>[\s\S]*MANAGER_TABS\.includes[\s\S]*<\/Tabs\.Protected>/);
     const { MANAGER_TABS, STAFF_TABS, TABS } = jest.requireActual("@/constants/tabs") as typeof import("@/constants/tabs");
-    // A Manager adds the hours (Schedule) and the products, never Money.
-    expect([...MANAGER_TABS].sort()).toEqual(["account", "catalogues", "home", "jobs", "messages", "schedule", "team"]);
-    expect([...STAFF_TABS].sort()).toEqual(["account", "home", "jobs", "messages", "team"]);
+    // A Manager adds the hours (Schedule) in the tab shell and Products on the root stack, never Money.
+    expect([...MANAGER_TABS].sort()).toEqual(["home", "jobs", "messages", "schedule", "team"]);
+    expect([...STAFF_TABS].sort()).toEqual(["home", "jobs", "messages", "team"]);
     expect(STAFF_TABS).not.toContain("money");
     expect(STAFF_TABS).not.toContain("schedule");
     expect(STAFF_TABS).not.toContain("catalogues");

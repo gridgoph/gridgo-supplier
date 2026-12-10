@@ -43,7 +43,7 @@ jest.mock("@/store/sheets", () => ({
   askPick: jest.fn(async () => null),
 }));
 
-import BoardScreen from "@/app/(tabs)/catalogues";
+import BoardScreen from "@/app/catalogues";
 import type { CatalogListQuery } from "@/lib/api";
 import type { Listing } from "@/lib/listings";
 import { loadBoard, loadBoardKinds, removeListing } from "@/lib/listingsApi";

@@ -3,6 +3,8 @@ import { Text, View } from "react-native";
 import { Pressable } from "@/components/Pressable";
 import { router } from "expo-router";
 
+import { fontFamily } from "@/constants/fonts";
+import { radius, spacing, touchTarget, typography } from "@/constants/theme";
 import { useAlertsStore } from "@/store/alerts";
 import { useSession } from "@/store/session";
 import { useThemeColors } from "@/hooks/useTheme";
@@ -42,14 +44,41 @@ export function AlertsBell() {
       // The touch box sits inside the page gutter rather than hanging off it,
       // which puts the badge — the loudest thing here, and the only part that
       // overhangs the glyph — exactly on the 16pt margin the title is set to.
-      className="gg-touch items-center justify-center"
-      style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
+      // Styled with tokens inline so this renders identically inside native
+      // stack headers (where NativeWind classes do not reach) and tab mastheads.
+      style={({ pressed }) => ({
+        minWidth: touchTarget,
+        minHeight: touchTarget,
+        alignItems: "center",
+        justifyContent: "center",
+        opacity: pressed ? 0.6 : 1,
+      })}
     >
-      <View className="relative">
+      <View style={{ position: "relative" }}>
         <Bell size={24} strokeWidth={2} color={colors.textPrimary} />
         {showBadge ? (
-          <View className="absolute -right-2.5 -top-1 min-h-4 min-w-4 items-center justify-center rounded-pill bg-accent px-1">
-            <Text maxFontSizeMultiplier={1} className="text-nav font-medium text-accent-on">
+          <View
+            style={{
+              position: "absolute",
+              right: -10,
+              top: -4,
+              minHeight: 16,
+              minWidth: 16,
+              alignItems: "center",
+              justifyContent: "center",
+              borderRadius: radius.pill,
+              backgroundColor: colors.accent,
+              paddingHorizontal: spacing.xs,
+            }}
+          >
+            <Text
+              maxFontSizeMultiplier={1}
+              style={{
+                ...typography.nav,
+                fontFamily: fontFamily.medium,
+                color: colors.accentOn,
+              }}
+            >
               {unread > 9 ? "9+" : String(unread)}
             </Text>
           </View>

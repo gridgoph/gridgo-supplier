@@ -483,6 +483,6 @@ describe("Add a listing — product types and review", () => {
       expect.objectContaining({ id: "item_1" }),
       expect.objectContaining({ active: true }),
     );
-    expect(router.replace).toHaveBeenCalledWith("/(tabs)/catalogues");
+    expect(router.replace).toHaveBeenCalledWith("/catalogues");
   });
 });

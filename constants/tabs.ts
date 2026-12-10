@@ -8,16 +8,16 @@
  *
  * Jobs is the floor: today's work with Express on top, and the doors to every
  * job and the week. Messages is every conversation. Money is the Owner's.
- * Team is the shop's people; My shop (products, hours, account) is a page
- * inside it, opened from the Team tab.
+ * Team is the shop's people, with the shop icon in its masthead pushing My shop
+ * onto the root stack (issue #365).
  *
  * Alerts are not one of them. An inbox is something a shop glances at while it
  * works, so it lives on a bell in every masthead.
  *
- * All jobs, Schedule, Products, My shop and Your score are still tab routes, so
- * every address that opens them still works, but they are not drawn in the
- * bar: each belongs to one place (`TAB_SECTION`), and the bar lights that place
- * while one of them is open.
+ * All jobs, Schedule and Your score remain tab routes inside a place
+ * (`TAB_SECTION`), so the bar lights that place while one of them is open.
+ * My shop (`account`) and Products (`catalogues`) are pushed root stack screens
+ * so they carry the standard stack header and native back gestures.
  *
  * Leaderboards: the report gives it to Managers too, but GRIDGO's board still
  * refuses every session but the Owner's (`docs/SHOP_LEADERBOARDS_API.md`), so
@@ -30,10 +30,8 @@ export type TabName =
   | "money"
   | "leaderboards"
   | "team"
-  | "account"
   | "jobs"
   | "schedule"
-  | "catalogues"
   | "score";
 
 export type BarTabName = "home" | "messages" | "money" | "leaderboards" | "team";
@@ -53,7 +51,7 @@ export const TABS: readonly TabDefinition[] = [
 ];
 
 /** Tab routes that are pages inside one of the places, not places of their own. */
-export const SECTION_TABS: readonly TabName[] = ["account", "jobs", "schedule", "catalogues", "score"];
+export const SECTION_TABS: readonly TabName[] = ["jobs", "schedule", "score"];
 
 /** Which place in the bar a page belongs to. */
 export const TAB_SECTION: Record<TabName, BarTabName> = {
@@ -62,24 +60,21 @@ export const TAB_SECTION: Record<TabName, BarTabName> = {
   money: "money",
   leaderboards: "leaderboards",
   team: "team",
-  account: "team",
   jobs: "home",
   schedule: "home",
-  catalogues: "team",
   score: "leaderboards",
 };
 
 /**
- * What a shop's Staff member reaches: the work, its conversations, the team
- * and their own account. Money (earnings), Schedule (the shop's hours) and
- * Catalogues (prices and products) are not theirs — GRIDGO refuses their
- * routes to Staff.
+ * What a shop's Staff member reaches in the tab shell: the work, its
+ * conversations and the team. Money (earnings) and Schedule (the shop's hours)
+ * are not theirs — GRIDGO refuses their routes to Staff.
  */
-export const STAFF_TABS: readonly TabName[] = ["home", "messages", "team", "account", "jobs"];
+export const STAFF_TABS: readonly TabName[] = ["home", "messages", "team", "jobs"];
 
 /**
- * A Manager's tabs: Staff's, plus Schedule and Catalogues — the shop's hours
- * and products are theirs to change. Money stays the Owner's
+ * A Manager's tabs: Staff's, plus Schedule — the shop's hours are theirs to
+ * change. Money stays the Owner's
  * (gridgo-api `docs/SHOP_TEAM_API.md`, report 628471C9).
  */
-export const MANAGER_TABS: readonly TabName[] = [...STAFF_TABS, "schedule", "catalogues"];
+export const MANAGER_TABS: readonly TabName[] = [...STAFF_TABS, "schedule"];

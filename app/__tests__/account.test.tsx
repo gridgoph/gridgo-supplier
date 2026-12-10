@@ -45,7 +45,7 @@ jest.mock("@/lib/api", () => ({
   getSupplierProfile: jest.fn(),
 }));
 
-import AccountScreen from "@/app/(tabs)/account";
+import AccountScreen from "@/app/account";
 import { getSupplierProfile, me } from "@/lib/api";
 import { useSession } from "@/store/session";
 import { useShopContact } from "@/store/shopContact";

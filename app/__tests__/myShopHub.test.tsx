@@ -43,7 +43,7 @@ jest.mock("@/store/sheets", () => ({
   askConfirm: jest.fn(),
 }));
 
-import AccountScreen from "@/app/(tabs)/account";
+import AccountScreen from "@/app/account";
 import * as productRail from "@/components/myshop/ProductRail";
 import {
   getMyReviews,
@@ -200,7 +200,7 @@ describe("My shop hub", () => {
     expect(await screen.findByText("Open your products")).toBeTruthy();
     expect(screen.getByText("Sign out")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("Open your products"));
-    expect(router.push).toHaveBeenCalledWith("/(tabs)/catalogues");
+    expect(router.push).toHaveBeenCalledWith("/catalogues");
     rail.mockRestore();
     consoleError.mockRestore();
   });

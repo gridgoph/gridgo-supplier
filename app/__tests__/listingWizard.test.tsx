@@ -532,7 +532,7 @@ describe("Add a listing — later steps", () => {
         expect.objectContaining({ active: true }),
       );
     });
-    expect(router.replace).toHaveBeenCalledWith("/(tabs)/catalogues");
+    expect(router.replace).toHaveBeenCalledWith("/catalogues");
   });
 
   it("saves a draft without putting the listing on the board", async () => {

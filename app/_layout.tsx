@@ -24,6 +24,7 @@ import {
 } from "react-native-safe-area-context";
 
 import { BrandIntro } from "@/components/BrandIntro";
+import { HeaderActions } from "@/components/HeaderActions";
 import { SessionShell } from "@/components/SessionShell";
 import { PushedWorkerBar } from "@/components/team/WorkerBar";
 import { ToastHost } from "@/components/ToastHost";
@@ -59,6 +60,10 @@ const publishableKey = resolveClerkPublishableKey(
   Constants.expoConfig?.extra?.clerkPublishableKey,
   __DEV__,
 );
+
+function renderHeaderActions() {
+  return <HeaderActions />;
+}
 
 /** React Navigation reads plain colours, so it gets them from the token file. */
 function navigationTheme(scheme: ThemeName): Theme {
@@ -380,6 +385,19 @@ function RootStack({ introDone }: { introDone: boolean }) {
           matchable left that shop on a route the navigator had not mounted.
         */}
         <Stack.Screen name="(tabs)" options={{ headerShown: false, title: "GRIDGO" }} />
+        {/*
+          My shop opens from the Team tab's shop icon. Pushing it on the root
+          stack gives it the app's standard single-row header, native Android
+          hardware back and iOS swipe-back back to Team (issue #365).
+        */}
+        <Stack.Screen
+          name="account"
+          options={{
+            title: "My shop",
+            headerBackButtonDisplayMode: "minimal",
+            headerRight: renderHeaderActions,
+          }}
+        />
         <Stack.Screen
           name="settings"
           options={{
@@ -493,12 +511,24 @@ function RootStack({ introDone }: { introDone: boolean }) {
           }}
         />
         {/*
-          The board itself is a tab now; this group is what opens on top of it —
-          adding a listing, and the editor with its samples and preview. It sits
-          under the signed-in guard rather than the matchable one because
-          approval requires a finished listing, so trapping a waiting shop out
-          of the screens where it builds one would hold it behind the thing it
-          is waiting for. The stack draws its own headers.
+          The shop's products board, pushed from My shop or Home so back returns
+          wherever the shop opened it from with the standard stack header.
+        */}
+        <Stack.Screen
+          name="catalogues"
+          options={{
+            title: "Products",
+            headerBackButtonDisplayMode: "minimal",
+            headerRight: renderHeaderActions,
+          }}
+        />
+        {/*
+          Everything that opens on top of the products board — adding a listing,
+          and the editor with its samples and preview. It sits under the
+          signed-in guard rather than the matchable one because approval
+          requires a finished listing, so trapping a waiting shop out of the
+          screens where it builds one would hold it behind the thing it is
+          waiting for. The stack draws its own headers.
         */}
         <Stack.Screen name="shop" options={{ headerShown: false, title: "Listings" }} />
         {/* One product's quick actions from My shop: show or hide, edit, remove. */}

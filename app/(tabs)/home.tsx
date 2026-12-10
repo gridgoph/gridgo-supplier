@@ -524,7 +524,7 @@ export default function HomeScreen() {
               {...(board
                 ? {
                     secondaryLabel: "Build your board while you wait",
-                    onSecondary: () => router.push("/(tabs)/catalogues"),
+                    onSecondary: () => router.push("/catalogues"),
                   }
                 : {})}
             />
@@ -914,9 +914,9 @@ function BoardCard({
       <Text className="text-h3 text-text-primary">{prompt.title}</Text>
       <Text className="text-body text-text-secondary">{prompt.body}</Text>
       {quiet ? (
-        <SecondaryButton label={prompt.actionLabel} onPress={() => router.push("/(tabs)/catalogues")} />
+        <SecondaryButton label={prompt.actionLabel} onPress={() => router.push("/catalogues")} />
       ) : (
-        <PrimaryButton label={prompt.actionLabel} onPress={() => router.push("/(tabs)/catalogues")} />
+        <PrimaryButton label={prompt.actionLabel} onPress={() => router.push("/catalogues")} />
       )}
     </View>
   );
@@ -935,7 +935,7 @@ function SampleStrip({ listings }: { listings: Listing[] }) {
 
   return (
     <Pressable
-      onPress={() => router.push("/(tabs)/catalogues")}
+      onPress={() => router.push("/catalogues")}
       accessibilityRole="button"
       accessibilityLabel={`Open your board. ${boardCountLine(listings.length)}.`}
       className="gg-card-flush px-3 py-3"

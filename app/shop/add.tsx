@@ -598,7 +598,7 @@ function SavedScreen({ saved, expressDocuments }: { saved: { name: string; listi
             testID="add-express-documents-next"
           />
         ) : (
-          <PrimaryButton label="Done" hint="Human na" onPress={() => router.navigate("/(tabs)/catalogues")} />
+          <PrimaryButton label="Done" hint="Human na" onPress={() => router.navigate("/catalogues")} />
         )}
       </View>
     </View>

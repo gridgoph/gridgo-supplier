@@ -2,24 +2,24 @@ import { useUser } from "@clerk/expo";
 import { ChevronRight } from "lucide-react-native";
 import { useCallback, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Pressable } from "@/components/Pressable";
 import { router, useFocusEffect, type Href } from "expo-router";
 
-import { AlertsBell } from "@/components/AlertsBell";
-import { ChatButton } from "@/components/ChatButton";
 import { RenderGuard } from "@/components/RenderGuard";
-import { ScreenHeader } from "@/components/ScreenHeader";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { CheckProductsCard } from "@/components/myshop/CheckProductsCard";
 import { ProductRail } from "@/components/myshop/ProductRail";
 import { ShopSignCard } from "@/components/myshop/ShopSignCard";
 import { StatusChip } from "@/components/StatusChip";
+import { spacing } from "@/constants/theme";
 import { useBoard } from "@/hooks/useBoard";
 import { useCheckProducts } from "@/hooks/useCheckProducts";
 import { useReadiness } from "@/hooks/useReadiness";
 import * as api from "@/lib/api";
 import { clerkDisplayName } from "@/lib/clerk";
 import { pendingCount, roleLabel } from "@/lib/shopTeam";
+import { confirmSignOut } from "@/lib/signOut";
 import { performanceHref } from "@/lib/performance";
 import { standingLine } from "@/lib/reviews";
 import { shopHoursSummary } from "@/lib/shopHours";
@@ -34,9 +34,6 @@ import { useShopStatus } from "@/store/shopStatus";
 import { useExpressReach } from "@/store/expressReach";
 import { useShopWorker } from "@/store/shopWorker";
 import { useTour } from "@/store/tour";
-
-/** My shop is a page inside the Team place (report 628471C9). */
-const TEAM_BACK = { label: "Team", onPress: () => router.navigate("/(tabs)/team" as Href) };
 
 /**
  * The shop's own account.
@@ -63,6 +60,7 @@ export default function AccountScreen() {
  * Everything else on the Owner's account is the Owner's to change.
  */
 function StaffAccount() {
+  const insets = useSafeAreaInsets();
   const user = useSession((s) => s.user);
   const logout = useSession((s) => s.logout);
   const { user: clerkUser } = useUser();
@@ -78,20 +76,17 @@ function StaffAccount() {
   );
 
   async function signOut() {
-    const confirmed = await askConfirm({
-      question: "Sign out of GRIDGO on this phone?",
-      consequence: "New order alerts stop reaching this phone until you sign in again.",
-      confirmLabel: "Sign out",
-      cancelLabel: "Stay signed in",
-      destructive: true,
-    });
-    if (confirmed) void logout();
+    if (await confirmSignOut(true)) void logout();
   }
 
   return (
     <View className="gg-screen">
-      <ScrollView className="flex-1" contentContainerClassName="gg-page pb-10" showsVerticalScrollIndicator={false}>
-        <ScreenHeader title="My shop" back={TEAM_BACK} right={<AlertsBell />} />
+      <ScrollView
+        className="flex-1"
+        contentContainerClassName="gg-page pt-4"
+        contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xxl }}
+        showsVerticalScrollIndicator={false}
+      >
         <ShopSignCard
           shopName={user?.supplierName || "Your shop"}
           subtitle={personName}
@@ -176,7 +171,7 @@ function StaffShopRows() {
           title="Team"
           detail={team.waiting ? `${team.waiting} waiting for you` : `${team.size} people · this week's mission`}
           badge={team.waiting || undefined}
-          onPress={() => router.push("/team" as Href)}
+          onPress={() => router.navigate("/(tabs)/team" as Href)}
         />
       ) : null}
       {manager ? (
@@ -184,7 +179,7 @@ function StaffShopRows() {
           <DestinationRow
             title="Products"
             detail="What clients see: samples and Express"
-            onPress={() => router.push("/(tabs)/catalogues")}
+            onPress={() => router.push("/catalogues")}
           />
           <DestinationRow
             title="Shop hours & closures"
@@ -198,6 +193,7 @@ function StaffShopRows() {
 }
 
 function OwnerAccount() {
+  const insets = useSafeAreaInsets();
   const user = useSession((s) => s.user);
   const logout = useSession((s) => s.logout);
   const refresh = useSession((s) => s.refresh);
@@ -340,35 +336,17 @@ function OwnerAccount() {
   }
 
   async function signOut() {
-    const confirmed = await askConfirm({
-      question: "Sign out of GRIDGO on this phone?",
-      consequence:
-        "Your jobs and earnings stay with GRIDGO. You will need your email and password to get back in, and no job alerts will reach this phone until you do.",
-      confirmLabel: "Sign out",
-      cancelLabel: "Stay signed in",
-      destructive: true,
-    });
-    if (confirmed) void logout();
+    if (await confirmSignOut(false)) void logout();
   }
 
   return (
     <View className="gg-screen">
       <ScrollView
         className="flex-1"
-        contentContainerClassName="gg-page pb-10"
+        contentContainerClassName="gg-page pt-4"
+        contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xxl }}
         showsVerticalScrollIndicator={false}
       >
-        <ScreenHeader
-          title="My shop"
-          back={TEAM_BACK}
-          right={
-            <View className="flex-row items-center">
-              <ChatButton />
-              <AlertsBell />
-            </View>
-          }
-        />
-
         {/*
           Identity, whether the shop is open, and the chips that open the
           status sheet (gridgo-supplier#267). The shop's name still opens its
@@ -457,7 +435,7 @@ function OwnerAccount() {
                   : "Add staff to take orders with you"
             }
             badge={team?.waiting ? team.waiting : undefined}
-            onPress={() => router.push("/team" as Href)}
+            onPress={() => router.navigate("/(tabs)/team" as Href)}
           />
           {approved ? (
             <DestinationRow
@@ -643,7 +621,7 @@ function ProductsUnavailable() {
       <DestinationRow
         title="Open your products"
         detail="They could not be shown here. Open them to see each one."
-        onPress={() => router.push("/(tabs)/catalogues")}
+        onPress={() => router.push("/catalogues")}
       />
     </View>
   );
