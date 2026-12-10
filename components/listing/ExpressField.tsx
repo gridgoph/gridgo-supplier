@@ -4,13 +4,14 @@ import { Text, View } from "react-native";
 import { SwitchRow } from "@/components/controls/SwitchRow";
 import { ExpressPlanPricesField } from "@/components/listing/ExpressPlanPricesField";
 import { PrintLayoutField } from "@/components/listing/PrintLayoutField";
+import { useExpressAcceptSeconds } from "@/hooks/useExpressAcceptSeconds";
 import { useThemeColors } from "@/hooks/useTheme";
 import {
   EXPRESS_LAYOUT_FIX,
   EXPRESS_LAYOUT_REQUIRED,
-  EXPRESS_SWITCH_HINT,
   EXPRESS_SWITCH_LABEL,
   expressLayoutNotice,
+  expressSwitchHint,
   offersPlanExpress,
 } from "@/lib/express";
 import { EXPRESS_PLAN_PRICES_FIX, planDraftFrom, planPricesReviewNote, pricedPlans, samePlanDraft } from "@/lib/expressPlanPricing";
@@ -51,6 +52,7 @@ export function ExpressField({
   onPlanPricesChange,
 }: Props) {
   const colors = useThemeColors();
+  const acceptSeconds = useExpressAcceptSeconds();
   const layoutsChanged = !samePrintLayouts(working.printLayouts, listing.printLayouts);
   const availability = working.express ? expressLayoutNotice(listing) : null;
   const showLayouts = working.express && (!listing.express || availability != null || layoutsChanged);
@@ -69,7 +71,7 @@ export function ExpressField({
             value={pending ?? working.express}
             onChange={onChange}
             label={EXPRESS_SWITCH_LABEL}
-            hint={EXPRESS_SWITCH_HINT}
+            hint={expressSwitchHint(acceptSeconds)}
             disabled={disabled || pending != null}
           />
         </View>

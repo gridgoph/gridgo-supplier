@@ -32,8 +32,32 @@ export const EXPRESS_JOB_NOTE =
 
 /** The listing editor's Express opt-in (gridgo-api `docs/EXPRESS_API.md`). */
 export const EXPRESS_SWITCH_LABEL = "Take Express orders";
-export const EXPRESS_SWITCH_HINT =
-  "Nearby clients send files to print now. You get 5 minutes to accept each one.";
+/**
+ * The switch's hint, naming the accept window GRIDGO actually gives a new
+ * Express offer: `GET /settings` `shopMoney.acceptanceSeconds` (gridgo-api
+ * `docs/EXPRESS_API.md`, "Waiting for the shop"), 60 seconds by default and
+ * Super Admin's to change. Until that is read — or on a GRIDGO that does not
+ * send it — the hint names no figure rather than a wrong one.
+ */
+export function expressSwitchHint(acceptSeconds: number | null): string {
+  const lead = "Nearby clients send files to print now.";
+  if (acceptSeconds == null) return `${lead} Each one has only a short time to accept.`;
+  return `${lead} You get ${acceptWindowWords(acceptSeconds)} to accept each one.`;
+}
+
+/** "60 seconds", "90 seconds", "5 minutes", "1 hour". */
+export function acceptWindowWords(seconds: number): string {
+  if (seconds % 3600 === 0) return seconds === 3600 ? "1 hour" : `${seconds / 3600} hours`;
+  if (seconds >= 120 && seconds % 60 === 0) return `${seconds / 60} minutes`;
+  return seconds === 1 ? "1 second" : `${seconds} seconds`;
+}
+
+/** `GET /settings` → `shopMoney.acceptanceSeconds`, or null when it is not a usable count. */
+export function readAcceptanceSeconds(shopMoney: unknown): number | null {
+  if (shopMoney == null || typeof shopMoney !== "object") return null;
+  const value = (shopMoney as { acceptanceSeconds?: unknown }).acceptanceSeconds;
+  return typeof value === "number" && Number.isInteger(value) && value > 0 ? value : null;
+}
 export const EXPRESS_LAYOUT_REQUIRED = "Express orders need at least one print layout";
 export const EXPRESS_LAYOUT_FIX = "Choose print layouts for Express";
 export const EXPRESS_LAYOUT_REVIEW = "Express layouts awaiting review";

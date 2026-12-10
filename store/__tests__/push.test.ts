@@ -22,6 +22,27 @@ jest.mock("@/lib/firebaseMessaging", () => ({
 }));
 
 /**
+ * The push-token native module without expo-notifications' wrapper. By default
+ * it answers what the wrapper's mock answers, so every test reads one token
+ * whichever path the store takes; a test of the retry sets its own.
+ */
+let mockDirectToken: (() => Promise<unknown>) | null = null;
+jest.mock("@/lib/expoNotifications", () => {
+  const actual = jest.requireActual("@/lib/expoNotifications");
+  return {
+    ...actual,
+    getPushTokenManagerNative: () => ({
+      getDevicePushTokenAsync: () =>
+        mockDirectToken
+          ? mockDirectToken()
+          : (jest.requireMock("expo-notifications") as typeof Notifications)
+              .getDevicePushTokenAsync()
+              .then((token) => token.data),
+    }),
+  };
+});
+
+/**
  * The registration lifecycle, against a mocked native module (jest.setup.js).
  *
  * The rules being checked are the ones that fail invisibly on a real phone:
@@ -57,6 +78,7 @@ beforeAll(() => {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  mockDirectToken = null;
   usePush.setState({
     supported: true,
     permission: "unknown",
@@ -91,6 +113,27 @@ describe("pushSupported", () => {
 });
 
 describe("registerIfGranted", () => {
+  it("Try again after a failed token read asks the native module afresh, not expo-notifications' cached failure", async () => {
+    mocked.getPermissionsAsync.mockResolvedValue(granted as never);
+    // expo-notifications 57.0.20 keeps a rejected native promise and hands it
+    // to every later call in the session.
+    const cached = new Error("SERVICE_NOT_AVAILABLE");
+    mocked.getDevicePushTokenAsync.mockRejectedValue(cached);
+    const direct = jest.fn(async () => "fcm-token-fresh");
+    mockDirectToken = direct;
+    const register = jest.spyOn(api, "registerDevice").mockResolvedValue({} as never);
+
+    await usePush.getState().registerIfGranted();
+    expect(usePush.getState().error).toBeTruthy();
+    expect(register).not.toHaveBeenCalled();
+
+    await usePush.getState().registerIfGranted();
+    expect(direct).toHaveBeenCalledTimes(1);
+    expect(register).toHaveBeenCalledWith("fcm-token-fresh", "android", "fcm");
+    expect(usePush.getState().error).toBeNull();
+    register.mockRestore();
+  });
+
   it("registers the FCM token against the shop once permission is granted", async () => {
     mocked.getPermissionsAsync.mockResolvedValue(granted as never);
     const register = jest.spyOn(api, "registerDevice").mockResolvedValue({

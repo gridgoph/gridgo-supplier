@@ -43,7 +43,7 @@ jest.mock("@/lib/api", () => ({
   listMyCatalogServices: jest.fn(async () => []),
   getAcceptedFileFormats: jest.fn(async () => []),
   getDownloadUrl: jest.fn(async () => ({ url: "https://example.test/photo", expiresInSeconds: 300 })),
-  getSettings: jest.fn(async () => ({ sampleBatchHoldDays: 10 })),
+  getSettings: jest.fn(async () => ({ sampleBatchHoldDays: 10, shopMoney: { acceptanceSeconds: 60 } })),
 }));
 
 jest.mock("@/lib/listingsApi", () => ({
@@ -169,6 +169,25 @@ describe("the listing editor", () => {
     expect(screen.queryByRole("button", { name: "Proceed" })).toBeNull();
     expect(screen.queryByRole("button", { name: "Place on Board" })).toBeNull();
     expect(screen.queryByLabelText("Add a listing steps")).toBeNull();
+  });
+
+  it("names GRIDGO's own accept window on the Express switch", async () => {
+    (loadListing as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: listingWith({
+        subcategoryCode: "document_printing",
+        pricingUnit: "per_page",
+        onTheBoard: true,
+        express: false,
+      }),
+    });
+    view = await render(<ListingScreen />);
+
+    const field = within(await screen.findByTestId("express-field"));
+    expect(
+      await field.findByText("Nearby clients send files to print now. You get 60 seconds to accept each one."),
+    ).toBeTruthy();
+    expect(field.queryByText(/5 minutes/)).toBeNull();
   });
 
   it("selects all layouts before saving Express and blocks saving when they are all cleared", async () => {
