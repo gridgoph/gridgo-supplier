@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.673 (Fix)
+
+- Express now shows the real time to accept a job, and Try again on phone notifications works without a restart.
+
 ## 1.0.667 (Improvement)
 
 - My shop and Products now use the standard top bar with back navigation, and Sign out is right on the Team tab.
