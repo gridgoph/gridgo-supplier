@@ -38,6 +38,21 @@ describe("design links", () => {
     expect(orderDesignLinks({})).toEqual([]);
   });
 
+  it("reads artworkLinks even when artworkAttachments lists only files", () => {
+    const links = orderDesignLinks({
+      productionItems: [
+        item({
+          artworkFileId: "f1",
+          artworkAttachments: [{ kind: "file", fileId: "f1" }],
+          artworkLinks: [{ formatCode: "canva_link", url: "https://www.canva.com/design/A/view" }],
+        }),
+      ],
+    });
+    expect(links).toEqual([
+      { formatCode: "canva_link", url: "https://www.canva.com/design/A/view", provider: "canva", itemName: "Flyers" },
+    ]);
+  });
+
   it("says plainly that a link is the only artwork", () => {
     const canva = { formatCode: "canva_link", url: "https://www.canva.com/design/A/view", provider: "canva" as const };
     const drive = { formatCode: "google_drive", url: "https://drive.google.com/file/d/B/view", provider: "google_drive" as const };

@@ -117,7 +117,8 @@ export function toDesignLink(raw: unknown, itemName?: string): DesignLink | null
  */
 function lineLinks(item: ProductionItem): unknown[] {
   if (Array.isArray(item.artworkAttachments)) {
-    return item.artworkAttachments.filter((entry) => entry && entry.kind === "link");
+    const fromAttachments = item.artworkAttachments.filter((entry) => entry && entry.kind === "link");
+    if (fromAttachments.length) return fromAttachments;
   }
   return Array.isArray(item.artworkLinks) ? item.artworkLinks : [];
 }

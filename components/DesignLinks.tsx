@@ -39,6 +39,21 @@ export function DesignLinks({ links, showItem = false }: Props) {
 }
 
 /**
+ * "Design link attached": tells a shop on an Express offer that the client
+ * also sent a design link beside the uploaded print file, without exposing
+ * the address before printing starts. Matches `ExpressChip` and `GroupOrderChip`.
+ */
+export function DesignLinkChip() {
+  const colors = useThemeColors();
+  return (
+    <View className="gg-chip" accessibilityRole="text" testID="design-link-chip">
+      <Link2 size={13} color={colors.info} strokeWidth={2} />
+      <Text className="text-caption text-text-primary">Design link attached</Text>
+    </View>
+  );
+}
+
+/**
  * One design link: tap to open, copy beside it. A link the client labelled
  * ("Logo design") is titled by its label, with the host beneath it.
  */
