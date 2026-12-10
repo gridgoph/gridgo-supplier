@@ -13,7 +13,7 @@ import { askPriceSwitchedOn, noPricesYet } from "@/lib/askPrice";
  *   (`GET /me/express-settings` `askPrice.noPricesYet`, gridgo-api#530), shown
  *   only while Ask price is on (`expressAskPriceVisible`). Read on every
  *   visit, so the banner goes once the prices are live.
- * - `addProductsOn`: the Add products switch (`addProducts.enabled`), for
+ * - `addProductsOn`: the Add products switch (`addProducts.shopFlowEnabled`), for
  *   Home's "Change prices or times" (CEO answer of 7 December 2026, Q5).
  *
  * `askPrice` reads both. `addProducts` reads `GET /settings` alone, and Home

@@ -204,7 +204,7 @@ describe("the corner of Home's masthead", () => {
   });
 
   /** The board is a tab now; the card at the foot opens it, not a corner. */
-  it("sends the board card to the Catalogues tab", async () => {
+  it("sends the board card to the Products screen", async () => {
     (loadBoard as jest.Mock).mockResolvedValue({
       status: "ok",
       value: { listings: [], nextCursor: null, total: 0 },
@@ -214,7 +214,7 @@ describe("the corner of Home's masthead", () => {
 
     await fireEvent.press(await screen.findByText("Put something on the board"));
 
-    expect(router.push).toHaveBeenCalledWith("/(tabs)/catalogues");
+    expect(router.push).toHaveBeenCalledWith("/catalogues");
     await view.unmount();
   });
 });

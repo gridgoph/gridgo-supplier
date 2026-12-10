@@ -138,7 +138,7 @@ beforeEach(() => {
   useAddProducts.setState({ activeScreens: 0 });
   useAddProductsResult.setState({ generation: null, items: [] });
   useHomePrinter.setState({ home: false, load: jest.fn(async () => false) });
-  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: true } });
+  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: true, autoApprove: true } });
 });
 
 afterEach(() => {
@@ -741,7 +741,7 @@ describe("switch off, entered directly", () => {
     await act(async () => focus.at(-1)!());
     expect(api.getAddProducts).not.toHaveBeenCalled();
     expect(api.listMyCatalogServices).not.toHaveBeenCalled();
-    await act(async () => answer({ addProducts: { enabled: false } }));
+    await act(async () => answer({ addProducts: { shopFlowEnabled: false } }));
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
     await act(async () => focus.at(-1)!());
     expect(api.getAddProducts).not.toHaveBeenCalled();
@@ -750,7 +750,7 @@ describe("switch off, entered directly", () => {
   });
 
   it("reads nothing on Review before the switch is known, home printer included", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
     const load = jest.fn(async () => null);
     useHomePrinter.setState({ home: null, load });
     const view = await render(<AddProductsReviewScreen />);

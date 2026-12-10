@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
-  router: { replace: jest.fn(), push: jest.fn(), back: jest.fn() },
+  router: { replace: jest.fn(), push: jest.fn(), back: jest.fn(), dismissTo: jest.fn() },
+  useNavigation: () => ({ getParent: () => undefined }),
   useFocusEffect: (callback: () => void) => {
     const { useEffect } = jest.requireActual<typeof import("react")>("react");
     useEffect(callback, [callback]);
@@ -532,7 +533,7 @@ describe("Add a listing — later steps", () => {
         expect.objectContaining({ active: true }),
       );
     });
-    expect(router.replace).toHaveBeenCalledWith("/(tabs)/catalogues");
+    expect(router.replace).toHaveBeenCalledWith("/catalogues");
   });
 
   it("saves a draft without putting the listing on the board", async () => {

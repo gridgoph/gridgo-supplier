@@ -87,7 +87,7 @@ beforeEach(() => {
   useAddProducts.getState().reset();
   useAddProducts.setState({ activeScreens: 0 });
   useAddProductsResult.setState({ generation: null, items: [] });
-  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: true } });
+  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: true, autoApprove: true } });
   (api.getAddProducts as jest.Mock).mockResolvedValue(SAMPLE_ADD_PRODUCTS_PAYLOAD);
   (api.listMyCatalogServices as jest.Mock).mockResolvedValue(LINES);
 });
@@ -114,6 +114,10 @@ describe("Files you accept", () => {
     expect(useAddProducts.getState().files).toEqual({
       mode: "just_this",
       formatCodes: ["pdf", "jpeg", "png", "canva_link", "google_drive", "we_transfer"],
+      perService: {
+        ap_document_printing: ["pdf", "jpeg", "png", "canva_link", "google_drive", "we_transfer"],
+        ap_plans: ["pdf", "jpeg", "png", "canva_link", "google_drive", "we_transfer"],
+      },
     });
     expect(api.saveAddProducts).not.toHaveBeenCalled();
 
@@ -159,7 +163,7 @@ describe("Review and go live", () => {
   });
 
   it("does not promise going live at save while auto-approve is off, and lists regular services apart", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: true, autoApprove: false } });
     useAddProducts.getState().enterFlow();
     await useAddProducts.getState().loadForVisit(liveGeneration());
     const flyers = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_flyers")!;
@@ -475,7 +479,7 @@ describe("navigation", () => {
 
 describe("the switch", () => {
   it("hands Files and Review to today's flow when the switch is off, saving nothing", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
     const files = await render(<AddProductsFilesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
     await files.unmount();
@@ -506,9 +510,20 @@ describe("Files you accept, CEO answer of 7 December 2026 (Q1)", () => {
     expect(screen.getByTestId("files-clients-see").props.children).toBe("PDF, PNG");
     expect(screen.getByTestId("files-chip-png").props.accessibilityState).toMatchObject({ checked: true });
     expect(screen.getByTestId("files-chip-docx").props.accessibilityState).toMatchObject({ checked: false });
-    // A first change starts from what the shop saw.
+    // Documents and Plans accept different files in FILED, so 3A starts on Just this service.
+    expect(screen.getByLabelText("Just this service").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByLabelText("Same for all my services").props.accessibilityState).toMatchObject({ selected: false });
+    expect(screen.getByTestId("files-scope-names").props.children).toBe("Documents, Plans");
+    // A first change on Documents starts from what Documents saw and leaves Plans' ticks intact.
     await fireEvent.press(screen.getByTestId("files-chip-webp"));
-    expect(useAddProducts.getState().files).toEqual({ mode: "same_for_all", formatCodes: ["pdf", "png", "webp"] });
+    expect(useAddProducts.getState().files).toEqual({
+      mode: "just_this",
+      formatCodes: ["pdf", "png", "webp"],
+      perService: {
+        ap_document_printing: ["pdf", "png", "webp"],
+        ap_plans: ["psd", "google_drive"],
+      },
+    });
     await view.unmount();
   });
 
@@ -536,11 +551,11 @@ describe("Files you accept, CEO answer of 7 December 2026 (Q1)", () => {
     const { docs, plans } = await openPairVisit();
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
     const view = await render(<AddProductsFilesScreen />);
-    // Tick and untick one chip, then switch scope and back: the screen is where it started.
+    // Tick and untick one chip, then switch scope away (Same for all) and back (Just this): back where it started.
     await fireEvent.press(screen.getByTestId("files-chip-webp"));
     await fireEvent.press(screen.getByTestId("files-chip-webp"));
-    await fireEvent.press(screen.getByText("Just this service"));
     await fireEvent.press(screen.getByText("Same for all my services"));
+    await fireEvent.press(screen.getByText("Just this service"));
     expect(screen.getByTestId("files-clients-see").props.children).toBe("PDF, PNG");
     await view.unmount();
     (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
@@ -559,7 +574,14 @@ describe("Files you accept, CEO answer of 7 December 2026 (Q1)", () => {
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
     const view = await render(<AddProductsFilesScreen />);
     await fireEvent.press(screen.getByTestId("files-chip-png"));
-    expect(useAddProducts.getState().files).toEqual({ mode: "same_for_all", formatCodes: ["pdf", "png", "tiff"] });
+    expect(useAddProducts.getState().files).toEqual({
+      mode: "just_this",
+      formatCodes: ["pdf", "png", "tiff"],
+      perService: {
+        ap_document_printing: ["pdf", "png", "tiff"],
+        ap_plans: ["pdf", "tiff"],
+      },
+    });
     await view.unmount();
   });
 
@@ -624,6 +646,135 @@ describe("Files you accept, CEO answer of 7 December 2026 (Q1)", () => {
     const view = await render(<AddProductsFilesScreen />);
     await fireEvent.press(screen.getByText("Just this service"));
     expect(screen.getByTestId("files-scope-names").props.children).toBe("Documents, Plans");
+    await view.unmount();
+  });
+
+  it("opens on Same for all when every selected service accepts identical file types, and manual switching still works (3A)", async () => {
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue({
+      services: [
+        { ...LINES.services[0], acceptedFormats: ["png", "pdf"] },
+        { ...LINES.services[1], acceptedFormats: ["pdf", "png"] },
+        { ...LINES.services[2], acceptedFormats: ["psd"] },
+      ],
+    });
+    const { docs, plans } = await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsFilesScreen />);
+    expect(screen.getByLabelText("Same for all my services").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByLabelText("Just this service").props.accessibilityState).toMatchObject({ selected: false });
+    expect(screen.queryByTestId("files-scope-names")).toBeNull();
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("PDF, PNG");
+
+    // Switching manually to Just this service works and names the visit's services.
+    await fireEvent.press(screen.getByText("Just this service"));
+    expect(screen.getByLabelText("Just this service").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId("files-scope-names").props.children).toBe("Documents, Plans");
+    expect(useAddProducts.getState().files).toEqual({
+      mode: "just_this",
+      formatCodes: ["pdf", "png"],
+      perService: {
+        ap_document_printing: ["pdf", "png"],
+        ap_plans: ["pdf", "png"],
+      },
+    });
+
+    // Switching back to Same for all returns to the untouched baseline (sends nothing about files).
+    await fireEvent.press(screen.getByText("Same for all my services"));
+    expect(screen.getByLabelText("Same for all my services").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.queryByTestId("files-scope-names")).toBeNull();
+    await view.unmount();
+
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
+    await useAddProducts.getState().saveVisit(liveGeneration(), [docs, plans]);
+    const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0];
+    expect(sent.acceptedFormats).toBeUndefined();
+    expect(sent.services.map((s: { files?: unknown }) => s.files)).toEqual([undefined, undefined]);
+  });
+
+  it("opens on Just this service when selected services differ, and switching manually to Same for all saves shop-wide (3A)", async () => {
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue(FILED);
+    const { docs, plans } = await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsFilesScreen />);
+    expect(screen.getByLabelText("Just this service").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByLabelText("Same for all my services").props.accessibilityState).toMatchObject({ selected: false });
+    expect(screen.getByTestId("files-scope-names").props.children).toBe("Documents, Plans");
+
+    // Switching manually to Same for all works and writes shop-wide acceptedFormats on save.
+    await fireEvent.press(screen.getByText("Same for all my services"));
+    expect(screen.getByLabelText("Same for all my services").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.queryByTestId("files-scope-names")).toBeNull();
+    await view.unmount();
+
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
+    await useAddProducts.getState().saveVisit(liveGeneration(), [docs, plans]);
+    const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0];
+    expect(sent.acceptedFormats).toEqual({
+      formatCodes: ["pdf", "png"],
+      expectedVersions: { svc_document_publication: 3, svc_specialized_prototyping: 1, svc_marketing_collateral: 2 },
+    });
+    expect(sent.services.map((s: { files?: unknown }) => s.files)).toEqual([
+      { mode: "same_for_all" },
+      { mode: "same_for_all" },
+    ]);
+  });
+
+  it("shows each service's own ticks in a mixed visit, and toggling one chip keeps the other service's set on save (F1)", async () => {
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue(FILED);
+    const { docs, plans } = await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsFilesScreen />);
+
+    // Starts on Just this service with Documents active (PDF, PNG).
+    expect(screen.getByTestId("files-service-ap_document_printing").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId("files-service-ap_plans").props.accessibilityState).toMatchObject({ selected: false });
+    expect(screen.getByTestId("files-chip-pdf").props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId("files-chip-png").props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId("files-chip-psd").props.accessibilityState).toMatchObject({ checked: false });
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("PDF, PNG");
+
+    // Switching to Plans shows Plans' own ticks (PSD + Google Drive), not Documents'.
+    await fireEvent.press(screen.getByTestId("files-service-ap_plans"));
+    expect(screen.getByTestId("files-service-ap_plans").props.accessibilityState).toMatchObject({ selected: true });
+    expect(screen.getByTestId("files-chip-psd").props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId("files-chip-google_drive").props.accessibilityState).toMatchObject({ checked: true });
+    expect(screen.getByTestId("files-chip-pdf").props.accessibilityState).toMatchObject({ checked: false });
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("PSD · Drive");
+
+    // Switch back to Documents and toggle JPG: only Documents changes, Plans keeps PSD + Google Drive.
+    await fireEvent.press(screen.getByTestId("files-service-ap_document_printing"));
+    await fireEvent.press(screen.getByTestId("files-chip-jpeg"));
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("PDF, JPG, PNG");
+
+    await fireEvent.press(screen.getByTestId("files-service-ap_plans"));
+    expect(screen.getByTestId("files-clients-see").props.children).toBe("PSD · Drive");
+    await view.unmount();
+
+    // Save body updates Documents only; Plans stays untouched (keeping its line's PSD + Drive).
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(new ApiError(503, { error: "unavailable" }));
+    await useAddProducts.getState().saveVisit(liveGeneration(), [docs, plans]);
+    const sent = (api.saveAddProducts as jest.Mock).mock.calls[0][0];
+    expect(sent.acceptedFormats).toBeUndefined();
+    expect(sent.services[0].files).toEqual({ mode: "just_this", formatCodes: ["pdf", "jpeg", "png"] });
+    expect(sent.services[1].files).toBeUndefined();
+  });
+
+  it("hides Save in multi-service Just this mode if any service has no ticks left (F1)", async () => {
+    (api.listMyCatalogServices as jest.Mock).mockResolvedValue(FILED);
+    await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: PAIR });
+    const view = await render(<AddProductsFilesScreen />);
+    // Untick all of Documents' chips (PDF and PNG).
+    await fireEvent.press(screen.getByTestId("files-chip-pdf"));
+    await fireEvent.press(screen.getByTestId("files-chip-png"));
+    expect(screen.queryByTestId("files-save")).toBeNull();
+    // Switching to Plans (which still has PSD + Drive) keeps Save hidden while Documents has none.
+    await fireEvent.press(screen.getByTestId("files-service-ap_plans"));
+    expect(screen.queryByTestId("files-save")).toBeNull();
+    // Re-ticking one chip on Documents restores Save.
+    await fireEvent.press(screen.getByTestId("files-service-ap_document_printing"));
+    await fireEvent.press(screen.getByTestId("files-chip-pdf"));
+    expect(screen.getByTestId("files-save")).toBeTruthy();
     await view.unmount();
   });
 });
@@ -750,9 +901,19 @@ describe("Opened from Home to change prices or times (CEO answer of 7 December 2
     const LINE = "No longer on the table: Documents / Full colour / A4 (₱15). Contact GRIDGO support to change these prices.";
     expect(useAddProducts.getState().drafts[docs.id].cellInputs).toEqual({ "bw.a4": "3" });
 
-    // Alone, it cannot be saved from this visit: the line, and no Save.
+    // On the price editor: the exact 2A line appears above the grid while keeping the valid price.
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: docs.id, index: "0" });
+    const editor = await render(<AddProductsPricesScreen />);
+    const editorNotice = screen.getByTestId("price-unshown");
+    expect(editorNotice).toBeTruthy();
+    expect(screen.getByText(LINE)).toBeTruthy();
+    expect(screen.getByTestId("price-box-bw.a4").props.value).toBe("3");
+    await editor.unmount();
+
+    // Alone on Review, it cannot be saved from this visit: the exact 2A line, and no Save.
     (useLocalSearchParams as jest.Mock).mockReturnValue({ services: docs.id });
     const alone = await render(<AddProductsReviewScreen />);
+    expect(screen.getByTestId("review-unshown-ap_document_printing")).toBeTruthy();
     expect(screen.getByText(LINE)).toBeTruthy();
     expect(screen.queryByTestId("review-save")).toBeNull();
     await alone.unmount();
@@ -800,6 +961,17 @@ describe("Opened from Home to change prices or times (CEO answer of 7 December 2
     });
     expect(outcome).toBe("refused");
     expect(useAddProducts.getState().drafts[docs.id].unshownPrices).toEqual(["Full colour / A4 (₱15)"]);
+    // Returning to the editor shows the exact 2A wording once (never duplicated in refusal details without the service/support text).
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: docs.id, index: "0" });
+    const editor = await render(<AddProductsPricesScreen />);
+    expect(screen.getByTestId("price-unshown")).toBeTruthy();
+    expect(
+      screen.getAllByText(
+        "No longer on the table: Documents / Full colour / A4 (₱15). Contact GRIDGO support to change these prices.",
+      ),
+    ).toHaveLength(1);
+    expect(screen.queryByTestId("price-refusal-detail")).toBeNull();
+    await editor.unmount();
     // Alone it is not sent again.
     await act(async () => {
       outcome = await useAddProducts.getState().saveVisit(liveGeneration(), [docs]);
@@ -818,6 +990,38 @@ describe("Opened from Home to change prices or times (CEO answer of 7 December 2
     });
     const sent = (api.saveAddProducts as jest.Mock).mock.calls[1][0];
     expect(sent.services.map((x: { addProductsServiceId: string }) => x.addProductsServiceId)).toEqual(["ap_flyers"]);
+    await category.unmount();
+  });
+
+  it("still names a newly typed value in refusal details when GRIDGO removes a saved box (F2)", async () => {
+    const category = await openFromHome();
+    const docs = useAddProducts.getState().catalogue!.services.find((s) => s.id === "ap_document_printing")!;
+    await act(async () => {
+      useAddProducts.getState().toggle("document_publication", docs.id);
+      await useAddProducts.getState().prefillExistingService(liveGeneration(), docs);
+      // Shop edits the saved ₱15 Full colour / A4 box to ₱18 before GRIDGO removes the row.
+      useAddProducts.getState().setCellPrice(docs, "full.a4", "18");
+    });
+    const changed = catalogueOf(AFTER.addProducts) as unknown as { services: { id: string; table: { rows: { key: string }[] } }[] };
+    const row = changed.services.find((x) => x.id === "ap_document_printing")!;
+    row.table = { ...row.table, rows: row.table.rows.filter((r) => r.key !== "full") };
+    (api.getAddProducts as jest.Mock).mockResolvedValue(changed);
+    (api.saveAddProducts as jest.Mock).mockRejectedValueOnce(
+      new ApiError(400, { error: "invalid_template_options", message: "Choose options from the table.", serviceIndex: 0, field: "prices[1]" }),
+    );
+    await act(async () => {
+      expect(await useAddProducts.getState().saveVisit(liveGeneration(), [docs])).toBe("refused");
+    });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ services: docs.id, index: "0" });
+    const editor = await render(<AddProductsPricesScreen />);
+    // The saved price stays in price-unshown with exact 2A wording, while the dropped typed edit (₱18) is still named.
+    expect(
+      screen.getByText(
+        "No longer on the table: Documents / Full colour / A4 (₱15). Contact GRIDGO support to change these prices.",
+      ),
+    ).toBeTruthy();
+    expect(screen.getByTestId("price-refusal-detail").props.children).toBe("No longer on the table: Full colour / A4 (₱18)");
+    await editor.unmount();
     await category.unmount();
   });
 
@@ -846,7 +1050,7 @@ describe("Opened from Home to change prices or times (CEO answer of 7 December 2
   });
 
   it("hands the shop to today's add flow when the switch is off, as from anywhere else", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
     (useLocalSearchParams as jest.Mock).mockReturnValue({ from: "home" });
     const category = await render(<AddProductsCategoryScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));

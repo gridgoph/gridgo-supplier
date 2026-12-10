@@ -7,7 +7,7 @@ import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-
  */
 const focusCallbacks: (() => void)[] = [];
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), navigate: jest.fn() },
+  router: { push: jest.fn(), navigate: jest.fn(), dismissTo: jest.fn() },
   useFocusEffect: (callback: () => void) => {
     const { useEffect } = require("react");
     useEffect(() => {
@@ -45,7 +45,7 @@ jest.mock("@/lib/api", () => ({
   getSupplierProfile: jest.fn(),
 }));
 
-import AccountScreen from "@/app/(tabs)/account";
+import AccountScreen from "@/app/account";
 import { getSupplierProfile, me } from "@/lib/api";
 import { useSession } from "@/store/session";
 import { useShopContact } from "@/store/shopContact";
@@ -237,7 +237,7 @@ describe("the shop's account", () => {
     await fireEvent.press(await screen.findByRole("button", { name: "Replay the tour" }));
 
     expect(useTour.getState().progress.u1).toEqual({ status: "active", step: 0 });
-    expect(router.navigate).toHaveBeenCalledWith("/(tabs)/home");
+    expect(router.dismissTo).toHaveBeenCalledWith("/(tabs)/home");
   });
 
   it("opens every version's notes from What's new", async () => {

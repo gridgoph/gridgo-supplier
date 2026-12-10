@@ -167,7 +167,7 @@ export function templateAlertHref(type: string): Href | null {
     case "template_product_live":
     case "template_product_price_checked":
     case "template_product_price_check":
-      return "/(tabs)/catalogues";
+      return "/catalogues";
     case "template_product_confirmation_required":
     case "template_products_check":
       return "/shop/check-products" as Href;
@@ -199,7 +199,7 @@ export function listingAlertHref(
     alert.type === REVIEW_PENDING_ALERT ||
     alert.type === REVIEW_DECIDED_ALERT
   ) {
-    return "/(tabs)/catalogues";
+    return "/catalogues";
   }
   return null;
 }

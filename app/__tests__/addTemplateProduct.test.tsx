@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), dismissTo: jest.fn(), back: jest.fn() },
   useNavigation: () => ({ addListener: () => () => undefined }),
   useLocalSearchParams: jest.fn(() => ({})),
   useFocusEffect: (callback: () => void) => {
@@ -183,6 +183,8 @@ describe("adding a GRIDGO product in three screens", () => {
     );
     expect(await screen.findByText("Flyers is saved")).toBeTruthy();
     expect(screen.getByText(/checks the prices today/)).toBeTruthy();
+    await fireEvent.press(screen.getByText("Done"));
+    expect(router.replace).toHaveBeenCalledWith("/catalogues");
     await view.unmount();
   });
 

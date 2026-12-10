@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { RefreshControl, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Animated, { FadeIn, useReducedMotion } from "react-native-reanimated";
 import { router } from "expo-router";
 
-import { AlertsBell } from "@/components/AlertsBell";
 import { BoardPager } from "@/components/BoardPager";
 import { BoardRail } from "@/components/BoardRail";
 import { BusyOverlay } from "@/components/BusyOverlay";
@@ -13,8 +13,6 @@ import { FormScrollView } from "@/components/FormScrollView";
 import { ListingCard } from "@/components/ListingCard";
 import { ListingRow } from "@/components/ListingRow";
 import { expressLayoutNotice, expressSettingsHref } from "@/lib/express";
-import { ChatButton } from "@/components/ChatButton";
-import { ScreenHeader } from "@/components/ScreenHeader";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { TourTarget } from "@/components/TourTarget";
@@ -79,6 +77,7 @@ import { isMatchable, useSession } from "@/store/session";
  * for would be the wrong door.
  */
 export default function BoardScreen() {
+  const insets = useSafeAreaInsets();
   const colors = useThemeColors();
   const user = useSession((s) => s.user);
   const approved = isMatchable(user);
@@ -251,7 +250,7 @@ export default function BoardScreen() {
   return (
     <View className="gg-screen">
       <FormScrollView
-        contentClassName="gg-page pb-16"
+        contentClassName="gg-page pb-16 pt-4"
         refreshControl={
           <RefreshControl
             refreshing={refreshing}
@@ -260,17 +259,6 @@ export default function BoardScreen() {
           />
         }
       >
-        <ScreenHeader
-          title="Products"
-          back={{ label: "My shop", onPress: () => router.navigate("/(tabs)/account") }}
-          right={
-            <View className="flex-row items-center">
-              <ChatButton />
-              <AlertsBell />
-            </View>
-          }
-        />
-
         {/*
           Demoted to a footnote on purpose. It is a real thing to know once —
           a better board does not bring more work, it decides what a client
@@ -431,6 +419,7 @@ export default function BoardScreen() {
             )}
           </View>
         ) : null}
+        <View style={{ height: insets.bottom }} />
       </FormScrollView>
 
       <BusyOverlay visible={removing} label="Removing this listing…" />

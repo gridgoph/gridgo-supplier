@@ -173,7 +173,7 @@ describe("review and take-down alerts", () => {
       pathname: "/shop/[id]",
       params: { id: "item_9" },
     });
-    expect(listingAlertHref({ type: "catalog_review_decided" })).toBe("/(tabs)/catalogues");
+    expect(listingAlertHref({ type: "catalog_review_decided" })).toBe("/catalogues");
     expect(listingAlertHref({ type: "shop_job_assigned" })).toBeNull();
   });
 });

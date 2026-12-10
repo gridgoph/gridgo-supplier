@@ -128,8 +128,8 @@ describe("the new price", () => {
     expect(readPriceDraft("36", 3600).error).toBe("Make it higher than your listed price of ₱36.00.");
     expect(readPriceDraft("30.50", 3600).error).toMatch(/higher/);
     expect(readPriceDraft("12.345", 3600).error).toMatch(/pesos and centavos/);
-    expect(readPriceDraft("54", 3600)).toEqual({ minor: 5400, error: null });
-    expect(readPriceDraft("1,000,000.00", 3600)).toEqual({ minor: 100_000_000, error: null });
+    expect(readPriceDraft("54", 3600)).toEqual({ minor: 5400, error: null, lower: false });
+    expect(readPriceDraft("1,000,000.00", 3600)).toEqual({ minor: 100_000_000, error: null, lower: false });
   });
 
   it("is said per page and against the listed price, live", () => {

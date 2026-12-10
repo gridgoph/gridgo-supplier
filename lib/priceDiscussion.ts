@@ -11,8 +11,9 @@
 
   - **One discussion and one card per shop per order.** Once started it is
     never offered again, and once a card is sent the sheet is gone.
-  - **The price only goes up**, with no ceiling. It is the shop's printing
+  - **The card only goes up**, with no ceiling. It is the shop's printing
     price (what it gets); GRIDGO's fee is the server's arithmetic, not ours.
+    A lower price takes the same form but no card (`lib/priceLowering.ts`).
   - **The server owns both clocks.** `deadlineAt` is drawn, never computed.
   - **The result never touches the accept rate**, so it is said without blame:
     "Client agreed. It's on To do." or "No deal. It went to another shop."
@@ -32,7 +33,9 @@ export type PriceDiscussionStatus =
   | "disagreed"
   | "timed_out"
   | "declined"
-  | "cancelled";
+  | "cancelled"
+  /** The shop lowered the price instead (`lib/priceLowering.ts`): accepted at once, no Agree. */
+  | "lowered";
 
 export type PriceReason = "heavy_ink_or_photos" | "special_paper" | "file_needs_fixing" | "other";
 
@@ -72,6 +75,12 @@ export type PriceDiscussion = {
   offer: PriceOffer | null;
   /** Where the job went after no deal: another shop, or the client's map. */
   destination: "another_shop" | "map" | null;
+  /**
+   * The shop's printing price after its latest lower price, from
+   * `priceChanges` (`lib/priceLowering.ts`). Null when it never lowered, or
+   * for Staff and Managers, who are never sent the figure.
+   */
+  loweredToMinor: number | null;
 };
 
 export const PRICE_REASONS: { value: PriceReason; label: string }[] = [
@@ -118,6 +127,7 @@ const STATUSES: readonly PriceDiscussionStatus[] = [
   "timed_out",
   "declined",
   "cancelled",
+  "lowered",
 ];
 
 type Raw = Record<string, unknown>;
@@ -168,7 +178,13 @@ export function parsePriceDiscussion(raw: unknown): PriceDiscussion | null {
     product: readProduct(row.product),
     offer: parsePriceOffer(row.offer),
     destination: row.destination === "another_shop" || row.destination === "map" ? row.destination : null,
+    loweredToMinor: latestLowered(row.priceChanges),
   };
+}
+
+function latestLowered(raw: unknown): number | null {
+  const last = obj(Array.isArray(raw) ? raw.at(-1) : null);
+  return last?.direction === "lowered" ? minor(last.newPrintingMinor) : null;
 }
 
 /** The job's discussion, from `expressOrder.priceDiscussion`. */
@@ -179,6 +195,11 @@ export function priceDiscussionOf(order: { expressOrder?: unknown } | null | und
 /** The Express product before a discussion: `expressOrder.product`. */
 export function expressProductOf(order: { expressOrder?: unknown } | null | undefined): ExpressProduct | null {
   return readProduct(obj(order?.expressOrder)?.product);
+}
+
+/** The discussion ended with the job this shop's: the client agreed, or the shop lowered the price. */
+export function isPriceSettled(discussion: PriceDiscussion | null | undefined): boolean {
+  return discussion?.status === "agreed" || discussion?.status === "lowered";
 }
 
 /** Talking: the clock is paused and the five minutes run. */
@@ -267,8 +288,8 @@ export function listedPriceLine(discussion: PriceDiscussion): string | null {
 }
 
 /** The sheet's subtitle: "Your listed price: ₱36.00 · ₱3.00 per page · 12 pages". */
-export function listedSummary(listedMinor: number, product: ExpressProduct | null): string {
-  return [`Your listed price: ${formatPhp(listedMinor)}`, perUnitLine(listedMinor, product), unitCountLine(product)]
+export function listedSummary(listedMinor: number, product: ExpressProduct | null, label = "Your listed price"): string {
+  return [`${label}: ${formatPhp(listedMinor)}`, perUnitLine(listedMinor, product), unitCountLine(product)]
     .filter(Boolean)
     .join(" · ");
 }
@@ -278,30 +299,51 @@ export type PriceDraft = {
   minor: number | null;
   /** Why it cannot be sent yet, in the shop's words; null when it can. */
   error: string | null;
+  /** Below the price it is compared with: GRIDGO applies it at once (`lib/priceLowering.ts`). */
+  lower: boolean;
 };
 
 /**
- * The typed price, checked: pesos with up to two decimals, and higher than
- * the listed price. There is no ceiling.
+ * The typed price, checked: pesos with up to two decimals. `raise` (today's
+ * card) must be higher than `baseMinor`, with no ceiling; `lower` must be
+ * below it; `either` takes both while the one card is unsent and lowering is
+ * on. A price is never zero.
  */
-export function readPriceDraft(text: string, listedMinor: number): PriceDraft {
+export function readPriceDraft(text: string, baseMinor: number, mode: "raise" | "lower" | "either" = "raise"): PriceDraft {
   const cleaned = text.trim().replace(/,/g, "");
-  if (!cleaned) return { minor: null, error: "Enter the new price." };
-  if (!/^\d+(\.\d{0,2})?$/.test(cleaned)) return { minor: null, error: "Enter pesos and centavos, like 54.00." };
+  if (!cleaned) return { minor: null, error: "Enter the new price.", lower: false };
+  if (!/^\d+(\.\d{0,2})?$/.test(cleaned)) return { minor: null, error: "Enter pesos and centavos, like 54.00.", lower: false };
   const [whole, fraction = ""] = cleaned.split(".");
   const value = BigInt(whole) * 100n + BigInt((fraction + "00").slice(0, 2));
-  if (value > BigInt(Number.MAX_SAFE_INTEGER)) return { minor: null, error: "That price is too large." };
+  if (value > BigInt(Number.MAX_SAFE_INTEGER)) return { minor: null, error: "That price is too large.", lower: false };
   const minorValue = Number(value);
-  if (minorValue <= listedMinor) {
-    return { minor: minorValue, error: `Make it higher than your listed price of ${formatPhp(listedMinor)}.` };
+  const lower = minorValue < baseMinor;
+  if (mode !== "raise" && minorValue < 1) return { minor: minorValue, error: "Enter a price above ₱0.00.", lower };
+  if (mode === "lower" && !lower) {
+    return { minor: minorValue, error: `Make it lower than your current price of ${formatPhp(baseMinor)}.`, lower };
   }
-  return { minor: minorValue, error: null };
+  if (mode === "either" && minorValue === baseMinor) {
+    return { minor: minorValue, error: `Make it higher or lower than your listed price of ${formatPhp(baseMinor)}.`, lower };
+  }
+  if (mode === "raise" && minorValue <= baseMinor) {
+    return { minor: minorValue, error: `Make it higher than your listed price of ${formatPhp(baseMinor)}.`, lower: false };
+  }
+  return { minor: minorValue, error: null, lower };
 }
 
-/** The live line under the price: "₱4.50 per page · +₱18.00 from your listed price". */
-export function priceChangeLine(newMinor: number, listedMinor: number, product: ExpressProduct | null): string {
+/**
+ * The live line under the price: "₱4.50 per page · +₱18.00 from your listed
+ * price", or "−₱12.00 from your current price" for a lower one.
+ */
+export function priceChangeLine(
+  newMinor: number,
+  baseMinor: number,
+  product: ExpressProduct | null,
+  base: "listed" | "current" = "listed",
+): string {
   const each = perUnitLine(newMinor, product);
-  const change = `+${formatPhp(newMinor - listedMinor)} from your listed price`;
+  const sign = newMinor < baseMinor ? "−" : "+";
+  const change = `${sign}${formatPhp(Math.abs(newMinor - baseMinor))} from your ${base} price`;
   return each ? `${each} · ${change}` : change;
 }
 
@@ -330,6 +372,16 @@ export function discussionResult(discussion: PriceDiscussion | null | undefined)
   switch (discussion?.status) {
     case "agreed":
       return { title: "Client agreed.", line: "It's on To do.", tone: "success" };
+    case "lowered":
+      // Staff and Managers are never sent the figure, so they hear only that it happened.
+      return {
+        title:
+          discussion.loweredToMinor != null
+            ? `You lowered the price to ${formatPhp(discussion.loweredToMinor)}.`
+            : "The price was lowered.",
+        line: "It's on To do.",
+        tone: "success",
+      };
     case "disagreed":
     case "timed_out":
       return { title: "No deal.", line: movedOn ? "It went to another shop." : null, tone: "neutral" };

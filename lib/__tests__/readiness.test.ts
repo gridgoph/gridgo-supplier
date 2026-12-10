@@ -208,7 +208,7 @@ describe("stepTarget", () => {
 
   it("offers Add a listing for an empty board and the board otherwise", () => {
     expect(stepTarget(NO_LISTING, { listingCount: 0 })?.href).toBe("/shop/new");
-    expect(stepTarget(NO_LISTING, { listingCount: 4 })?.href).toBe("/(tabs)/catalogues");
+    expect(stepTarget(NO_LISTING, { listingCount: 4 })?.href).toBe("/catalogues");
   });
 
   it("sends steps with no screen in this app, and unknown actions, to Operations", () => {

@@ -214,8 +214,9 @@ export const ADD_PRODUCTS_COPY = {
     nextLocal: "Sunod",
     youCallIt: "you call it:",
     /**
-     * A saved price the table can no longer show (review of #364, 3). Built from
-     * "No longer on the table:" and Q7's "Contact GRIDGO support"; for the CEO to confirm.
+     * A saved price the table can no longer show (CEO answer of 8 December 2026,
+     * 2A): paired with `optionsChanged.gone` as
+     * "No longer on the table: {service} / {row} / {column} (₱{price}). Contact GRIDGO support to change these prices."
      */
     unshownSupport: "Contact GRIDGO support to change these prices.",
     tapToName: "Tap to name",
@@ -292,9 +293,8 @@ export const ADD_PRODUCTS_COPY = {
     minimum: "Minimum order",
   },
   /**
-   * Home's way back into the flow (CEO answer of 7 December 2026, Q5). Not
-   * drawn and not in the issue: the words are the CEO's own Review line
-   * ("Change prices or times anytime from Home."), listed in the PR to confirm.
+   * Home's way back into the flow (CEO answer of 7 December 2026, Q5;
+   * wording confirmed 8 December 2026, 1A).
    */
   home: {
     entry: "Change prices or times",
@@ -325,9 +325,14 @@ const unitCode = (value: unknown): AddProductsUnitCode | null =>
 const readyCode = (value: unknown): ReadyTimeCode | null =>
   typeof value === "string" && READY_CODES.has(value) ? (value as ReadyTimeCode) : null;
 
-/** On only when GRIDGO says exactly `true`; absent, malformed or unread is off. */
+/**
+ * On only when GRIDGO says `addProducts.shopFlowEnabled` is exactly `true`;
+ * absent, malformed or unread is off. `addProducts.enabled` is deliberately
+ * not read: GRIDGO keeps it false for shop callers so older builds, which read
+ * it, stay on today's flow.
+ */
 export function addProductsSwitchedOn(settings: unknown): boolean {
-  return record(record(settings)?.addProducts)?.enabled === true;
+  return record(record(settings)?.addProducts)?.shopFlowEnabled === true;
 }
 
 /**

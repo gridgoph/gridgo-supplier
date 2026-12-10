@@ -87,7 +87,7 @@ describe("Check your products on My shop", () => {
 describe("template notices", () => {
   it("open the screen that answers them", () => {
     expect(templateAlertHref("template_product_confirmation_required")).toBe("/shop/check-products");
-    expect(templateAlertHref("template_product_live")).toBe("/(tabs)/catalogues");
+    expect(templateAlertHref("template_product_live")).toBe("/catalogues");
     expect(templateAlertHref("template_request_completed")).toBe("/shop/add");
     expect(templateAlertHref("product_setup_updated")).toBe("/shop/setup-help");
     expect(templateAlertHref("order_accepted")).toBeNull();

@@ -21,11 +21,17 @@ import { loadAddProducts, loadExistingAddProductsTable } from "@/lib/addProducts
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 
 describe("addProductsSwitchedOn", () => {
-  it("is true only when addProducts.enabled is strictly true", () => {
-    expect(addProductsSwitchedOn({ addProducts: { enabled: true, autoApprove: false } })).toBe(true);
-    expect(addProductsSwitchedOn({ addProducts: { enabled: false } })).toBe(false);
-    expect(addProductsSwitchedOn({ addProducts: { enabled: "true" } })).toBe(false);
-    expect(addProductsSwitchedOn({ addProducts: { enabled: 1 } })).toBe(false);
+  it("is true only when addProducts.shopFlowEnabled is strictly true", () => {
+    expect(addProductsSwitchedOn({ addProducts: { shopFlowEnabled: true, autoApprove: false } })).toBe(true);
+    expect(addProductsSwitchedOn({ addProducts: { enabled: false, shopFlowEnabled: true } })).toBe(true);
+    expect(addProductsSwitchedOn({ addProducts: { shopFlowEnabled: false } })).toBe(false);
+    expect(addProductsSwitchedOn({ addProducts: { shopFlowEnabled: "true" } })).toBe(false);
+    expect(addProductsSwitchedOn({ addProducts: { shopFlowEnabled: 1 } })).toBe(false);
+  });
+
+  it("ignores the older addProducts.enabled field, so a missing shopFlowEnabled is today's flow", () => {
+    expect(addProductsSwitchedOn({ addProducts: { enabled: true, autoApprove: false } })).toBe(false);
+    expect(addProductsSwitchedOn({ addProducts: { enabled: true, shopFlowEnabled: false } })).toBe(false);
     expect(addProductsSwitchedOn({ addProducts: null })).toBe(false);
     expect(addProductsSwitchedOn({})).toBe(false);
     expect(addProductsSwitchedOn(null)).toBe(false);
