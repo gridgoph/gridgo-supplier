@@ -325,9 +325,14 @@ const unitCode = (value: unknown): AddProductsUnitCode | null =>
 const readyCode = (value: unknown): ReadyTimeCode | null =>
   typeof value === "string" && READY_CODES.has(value) ? (value as ReadyTimeCode) : null;
 
-/** On only when GRIDGO says exactly `true`; absent, malformed or unread is off. */
+/**
+ * On only when GRIDGO says `addProducts.shopFlowEnabled` is exactly `true`;
+ * absent, malformed or unread is off. `addProducts.enabled` is deliberately
+ * not read: GRIDGO keeps it false for shop callers so older builds, which read
+ * it, stay on today's flow.
+ */
 export function addProductsSwitchedOn(settings: unknown): boolean {
-  return record(record(settings)?.addProducts)?.enabled === true;
+  return record(record(settings)?.addProducts)?.shopFlowEnabled === true;
 }
 
 /**

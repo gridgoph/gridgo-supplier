@@ -84,13 +84,14 @@ beforeEach(() => {
   setLiveOwner("shop_1|open|||");
   useAddProducts.getState().reset();
   useAddProducts.setState({ activeScreens: 0 });
-  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: false } });
+  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: true, autoApprove: false } });
   (api.getAddProducts as jest.Mock).mockResolvedValue(SAMPLE_ADD_PRODUCTS_PAYLOAD);
 });
 
 describe("Add products switch gating (B2)", () => {
   it.each([
-    ["enabled is false", async () => ({ addProducts: { enabled: false, autoApprove: false } })],
+    ["shopFlowEnabled is false", async () => ({ addProducts: { shopFlowEnabled: false, autoApprove: false } })],
+    ["only the older enabled field is true", async () => ({ addProducts: { enabled: true, autoApprove: false } })],
     ["addProducts key is absent", async () => ({})],
     ["settings read fails", async () => { throw new TypeError("Network request failed"); }],
   ])("keeps the old flow on entry points when %s", async (_label, impl) => {
@@ -116,7 +117,7 @@ describe("Add products switch gating (B2)", () => {
     await view.unmount();
   });
 
-  it("opens the new flow on entry points only when addProducts.enabled is strictly true", async () => {
+  it("opens the new flow on entry points only when addProducts.shopFlowEnabled is strictly true", async () => {
     const view = await render(
       <View>
         <HrefProbe />
@@ -163,7 +164,7 @@ describe("Add products switch gating (B2)", () => {
   });
 
   it("replaces Category with the old flow when the switch is off without calling /me/add-products", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
     const view = await render(<AddProductsCategoryScreen />);
 
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
@@ -370,7 +371,7 @@ describe("Step 2: Services", () => {
   });
 
   it("replaces Services with the old flow on deep link when the switch is off or settings fail", async () => {
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
 
     const offView = await render(<AddProductsServicesScreen />);
@@ -549,7 +550,7 @@ describe("Visit isolation, acting context changes and Prices placeholder (B3)", 
     // Direct visit 2 on another acting context with switch off: must NOT reuse cache/ticks and must redirect.
     jest.clearAllMocks();
     setLiveOwner("shop_2|open|||");
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
     const visit2 = await render(<AddProductsServicesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
     expect(api.getSettings).toHaveBeenCalledTimes(1);
@@ -605,7 +606,7 @@ describe("Visit isolation, acting context changes and Prices placeholder (B3)", 
         s.id === "ap_flyers" ? { ...s, addedItemIds: ["mine_flyers"] } : s,
       ),
     };
-    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: false } });
+    (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: true, autoApprove: false } });
     (api.getAddProducts as jest.Mock)
       .mockReturnValueOnce(firstReply.promise)
       .mockReturnValueOnce(secondReply.promise);
@@ -689,7 +690,7 @@ describe("Visit isolation, acting context changes and Prices placeholder (B3)", 
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "marketing_collateral" });
 
     // Switch off
-    (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { enabled: false } });
+    (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { shopFlowEnabled: false } });
     const offView = await render(<AddProductsPricesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
     expect(screen.queryByTestId("add-products-price-next")).toBeNull();
@@ -697,7 +698,7 @@ describe("Visit isolation, acting context changes and Prices placeholder (B3)", 
 
     // Switch on, /me/add-products returns 404
     jest.clearAllMocks();
-    (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { enabled: true } });
+    (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { shopFlowEnabled: true } });
     (api.getAddProducts as jest.Mock).mockRejectedValueOnce(new api.ApiError(404, { error: "not_found" }));
     const missingView = await render(<AddProductsPricesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add"));
@@ -706,7 +707,7 @@ describe("Visit isolation, acting context changes and Prices placeholder (B3)", 
 
     // Switch on, /me/add-products succeeds, but no active visit / ticks -> redirects to Category start
     jest.clearAllMocks();
-    (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { enabled: true } });
+    (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { shopFlowEnabled: true } });
     (api.getAddProducts as jest.Mock).mockResolvedValueOnce(SAMPLE_ADD_PRODUCTS_PAYLOAD);
     const coldOkView = await render(<AddProductsPricesScreen />);
     await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/add-products"));

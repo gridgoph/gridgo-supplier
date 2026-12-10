@@ -91,7 +91,7 @@ beforeEach(() => {
   useAddProductsResult.setState({ generation: null, items: [] });
   // Not a home printer, as GRIDGO answered.
   useHomePrinter.setState({ home: false });
-  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { enabled: true, autoApprove: true } });
+  (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: true, autoApprove: true } });
   (api.getAddProducts as jest.Mock).mockResolvedValue(SAMPLE_ADD_PRODUCTS_PAYLOAD);
   (api.listMyCatalogServices as jest.Mock).mockResolvedValue(LINES);
 });

@@ -8,7 +8,7 @@ const NEW_FLOW = "/shop/add-products" as Href;
 
 /**
  * Where an "Add a product" control opens: the new Add products flow only when
- * this focus's own `GET /settings` check reads `addProducts.enabled === true`,
+ * this focus's own `GET /settings` check reads `addProducts.shopFlowEnabled === true`,
  * today's `app/shop/add.tsx` otherwise. Leaving focus clears the local flag so
  * a pending or failed check on the next visit always defaults to today's flow.
  */

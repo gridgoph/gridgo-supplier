@@ -21,7 +21,7 @@ const RESULT = "/shop/add-products/result" as Href;
 /**
  * Add products, step 1: Category (gridgo-supplier#347).
  *
- * Re-proves GRIDGO's `addProducts.enabled` switch on every visit through the
+ * Re-proves GRIDGO's `addProducts.shopFlowEnabled` switch on every visit through the
  * single visit loader in `store/addProducts.ts`. If the switch is off, absent,
  * fails to read, or this GRIDGO has no `/me/add-products`, the shop is handed
  * to today's add flow instead.
