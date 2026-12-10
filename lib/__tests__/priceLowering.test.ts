@@ -74,8 +74,9 @@ describe("where a lower price can apply", () => {
     expect(lowerPriceWindow(job({ payments: receipt }), on)).toBeNull();
   });
 
-  it("never on Ask price or a group order", () => {
+  it("never on Ask price, a group order or a rider-cash order", () => {
     expect(lowerPriceWindow(job({}, { askPrice: true }), on)).toBeNull();
+    expect(lowerPriceWindow(job({ cash: { method: "rider" } }), on)).toBeNull();
     expect(lowerPriceWindow(job({ groupOrder: { id: "g" } }), on)).toBeNull();
   });
 
@@ -106,13 +107,13 @@ describe("the form", () => {
     expect(priceChangeLine(2400, 3600, { unit: "page", unitCount: 12 }, "current")).toBe("₱2.00 per page · −₱12.00 from your current price");
   });
 
-  it("compares a repeat lower with the latest applied change, never a pending card", () => {
+  it("reads the price in force in GRIDGO's order: the extras' printing, then the order's price, never a pending card", () => {
     const changes = [{ id: "m1", direction: "lowered", oldPrintingMinor: 3600, newPrintingMinor: 3000 }];
-    expect(priceInForce(job({}, { priceChanges: changes }))).toBe(3000);
+    expect(priceInForce(job({ supplierPriceMinor: 3000 }, { priceChanges: changes }))).toBe(3000);
     const pending = discussion("price_sent", { offer: { id: "o", oldPrice: { printingMinor: 3600 }, newPrice: { printingMinor: 5000 } } });
     expect(priceInForce(job({}, { priceDiscussion: pending }))).toBe(3600);
-    const agreed = { ...pending, status: "agreed" };
-    expect(priceInForce(job({}, { priceDiscussion: agreed }))).toBe(5000);
+    // With extras, the order's price carries them too; GRIDGO compares the printing alone.
+    expect(priceInForce(job({ supplierPriceMinor: 3800 }, { shopExtras: { printingMinor: 3600, extrasMinor: 200, items: [] } }))).toBe(3600);
   });
 });
 
@@ -141,9 +142,14 @@ describe("words", () => {
     expect(priceDiscussionError(refusal("shop_owner_required"), "lower")).toBe("Only the shop Owner can change the price.");
     expect(priceDiscussionError(refusal("express_price_below_minimum"), "lower")).toMatch(/too low/);
     expect(priceDiscussionError(refusal("express_delivery_minimum_not_met"), "lower")).toMatch(/delivery minimum/);
-    for (const code of ["express_price_payment_started", "express_price_lower_voucher", "shop_owner_required"]) {
+    expect(priceDiscussionError(refusal("express_price_discussion_closed"), "lower")).toBe(
+      "The price talk is over, so this job is no longer open for a new price.",
+    );
+    for (const code of ["express_price_payment_started", "shop_owner_required"]) {
       expect(locksPrice(refusal(code))).toBe(true);
     }
+    // A voucher refusal depends on the price tried: a smaller drop may still fit.
+    expect(locksPrice(refusal("express_price_lower_voucher"))).toBe(false);
     expect(locksPrice(refusal("express_price_below_minimum"))).toBe(false);
     // The higher-price card keeps its own words.
     expect(priceDiscussionError(refusal("express_price_discussion_closed"), "send")).toMatch(/5 minutes/);

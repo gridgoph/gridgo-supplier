@@ -6,6 +6,7 @@ import * as api from "@/lib/api";
 import { resetServerClock } from "@/lib/serverClock";
 import { usePriceLock } from "@/store/priceLock";
 import { useSession } from "@/store/session";
+import { askConfirm } from "@/store/sheets";
 
 /**
  * Lowering the price from the existing price form (report 7E79F1DC,
@@ -25,6 +26,7 @@ jest.mock("react-native-keyboard-controller", () => {
   const { View } = require("react-native");
   return { KeyboardAvoidingView: (props: Record<string, unknown>) => <View {...props} /> };
 });
+jest.mock("@/store/sheets", () => ({ ...jest.requireActual("@/store/sheets"), askConfirm: jest.fn() }));
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   getOrder: jest.fn(),
@@ -81,6 +83,7 @@ beforeEach(() => {
   usePriceLock.setState({ locked: {} });
   resetServerClock();
   switchOn();
+  (askConfirm as jest.Mock).mockResolvedValue(true);
 });
 
 const priceField = () => screen.findByLabelText("New printing price (you get)");
@@ -96,6 +99,12 @@ describe("in the unpaid Pay window, with the switch on", () => {
     expect(screen.getByText(/A lower price applies at once/)).toBeTruthy();
     await fireEvent.press(screen.getByText("Lower the price · ₱24.00"));
     await waitFor(() => expect(api.sendPriceOffer).toHaveBeenCalledWith("ord_x", { printingMinor: 2400 }));
+    expect(askConfirm).toHaveBeenCalledWith({
+      question: "Lower your price from ₱36.00 to ₱24.00?",
+      consequence: "The client pays the new total. It applies at once, and you can't raise the price again.",
+      confirmLabel: "Lower to ₱24.00",
+      cancelLabel: "Keep my price",
+    });
     expect(router.back).toHaveBeenCalled();
     await view.unmount();
   });
@@ -125,9 +134,25 @@ describe("in the unpaid Pay window, with the switch on", () => {
     await view.unmount();
   });
 
+  it("a voucher refusal at one price leaves the form open for another", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(unpaid());
+    const words = "This order uses a voucher, so its price cannot be lowered.";
+    (api.sendPriceOffer as jest.Mock).mockRejectedValueOnce(new api.ApiError(409, { error: "express_price_lower_voucher", message: words }));
+    (api.sendPriceOffer as jest.Mock).mockResolvedValueOnce(undefined);
+    const view = await render(<SendPriceSheet />);
+    await waitFor(() => expect(screen.getByText("Your price now: ₱36.00 · ₱3.00 per page · 12 pages")).toBeTruthy());
+    await fireEvent.changeText(await priceField(), "10");
+    await fireEvent.press(screen.getByText("Lower the price · ₱10.00"));
+    expect(await screen.findByText(words)).toBeTruthy();
+    expect(usePriceLock.getState().locked.ord_x).toBeUndefined();
+    await fireEvent.changeText(await priceField(), "30");
+    await fireEvent.press(screen.getByText("Lower the price · ₱30.00"));
+    await waitFor(() => expect(api.sendPriceOffer).toHaveBeenLastCalledWith("ord_x", { printingMinor: 3000 }));
+    await view.unmount();
+  });
+
   it.each([
     ["express_price_payment_started", undefined, "The client has started paying. The price is locked now."],
-    ["express_price_lower_voucher", "This order uses a voucher, so its price cannot be lowered.", "This order uses a voucher, so its price cannot be lowered."],
     ["shop_owner_required", undefined, "Only the shop Owner can change the price."],
   ])("says %s in plain words and offers no change on the job again", async (code, message, words) => {
     (api.getOrder as jest.Mock).mockResolvedValue(unpaid());
@@ -165,6 +190,28 @@ describe("inside the five minutes, with the switch on", () => {
     expect(screen.getByTestId("express-price-change")).toHaveTextContent("₱2.00 per page · −₱12.00 from your listed price");
     await fireEvent.press(screen.getByText("Lower the price · ₱24.00"));
     await waitFor(() => expect(api.sendPriceOffer).toHaveBeenCalledWith("ord_x", { printingMinor: 2400 }));
+    await view.unmount();
+  });
+
+  it("a typo below the listed price is asked about first, says it accepts the job, and nothing is sent until confirmed", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(discussing());
+    (askConfirm as jest.Mock).mockResolvedValueOnce(false);
+    const view = await render(<SendPriceSheet />);
+    await waitFor(() => expect(api.getSettings).toHaveBeenCalled());
+    await fireEvent.changeText(await priceField(), "5.4");
+    await waitFor(() => expect(screen.getByText("Lower the price · ₱5.40")).toBeTruthy());
+    await fireEvent.press(screen.getByText("Lower the price · ₱5.40"));
+    await waitFor(() => expect(askConfirm).toHaveBeenCalledWith({
+      question: "Lower your price from ₱36.00 to ₱5.40?",
+      consequence: "This also accepts the job at ₱5.40. It applies at once, and you can't raise the price again.",
+      confirmLabel: "Lower to ₱5.40",
+      cancelLabel: "Keep my price",
+    }));
+    expect(api.sendPriceOffer).not.toHaveBeenCalled();
+    expect(router.back).not.toHaveBeenCalled();
+    // Still on the form, and the price can be fixed.
+    await fireEvent.changeText(await priceField(), "54");
+    expect(screen.getByText("Send to client · ₱54.00")).toBeTruthy();
     await view.unmount();
   });
 

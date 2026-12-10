@@ -71,16 +71,13 @@ export function lastLowered(order: { expressOrder?: unknown } | null | undefined
 }
 
 /**
- * The printing price GRIDGO compares a new price with: the latest applied
- * change, an agreed card, the agreed printing on the extras, or the listed
- * price. Never a pending card, which may never apply.
+ * The printing price GRIDGO compares a new price with, read in GRIDGO's own
+ * order (`currentPrintingMinor`): the printing on the extras, else the shop's
+ * price on the order. Both move with every applied change; a pending card
+ * never moves them.
  */
 export function priceInForce(order: Pick<Order, "supplierPriceMinor"> & { expressOrder?: unknown }): number | null {
-  const last = priceChangesOf(order).at(-1);
-  if (last) return last.newPrintingMinor;
-  const discussion = priceDiscussionOf(order);
-  if (discussion?.status === "agreed" && discussion.offer) return discussion.offer.newPrice.printingMinor;
-  return shopExtrasOf(order)?.printingMinor ?? discussion?.listedPrintingMinor ?? order.supplierPriceMinor ?? null;
+  return shopExtrasOf(order)?.printingMinor ?? order.supplierPriceMinor ?? null;
 }
 
 /** Where a lower price can apply: inside the five minutes, or in the unpaid Pay window. */
@@ -92,6 +89,8 @@ type Lowerable = Pick<Order, "state" | "supplierPriceMinor" | "payments"> & {
   shopAcceptance?: { status?: string; deadlineAt?: string | null } | null;
   groupOrder?: unknown;
   basketId?: unknown;
+  /** A rider collects cash: GRIDGO never lowers these. */
+  cash?: unknown;
 };
 
 /** The client has started paying, as far as the shop's own read can tell. */
@@ -128,7 +127,7 @@ export function lowerPriceWindow(
   },
 ): LowerWindow | null {
   if (!order || !switchOn || staff || locked) return null;
-  if (!isAcceptFirstExpress(order) || order.groupOrder || order.basketId) return null;
+  if (!isAcceptFirstExpress(order) || order.groupOrder || order.basketId || order.cash) return null;
   const express = obj(order.expressOrder);
   if (express?.askPrice === true || paymentStartedOnRead(order)) return null;
   const before = (at: unknown) => {
@@ -162,5 +161,22 @@ export function loweredLine(change: PriceChange | null): string {
 }
 
 /** What the form says before the shop sends a lower price. */
+/**
+ * The question before a lower price goes out (it cannot be raised again).
+ * Inside the five minutes it is also the shop's acceptance of the job.
+ */
+export function lowerPriceConfirm(oldMinor: number, newMinor: number, window: LowerWindow | null) {
+  const next = formatPhp(newMinor);
+  return {
+    question: `Lower your price from ${formatPhp(oldMinor)} to ${next}?`,
+    consequence:
+      window === "discussion"
+        ? `This also accepts the job at ${next}. It applies at once, and you can't raise the price again.`
+        : `The client pays the new total. It applies at once, and you can't raise the price again.`,
+    confirmLabel: `Lower to ${next}`,
+    cancelLabel: "Keep my price",
+  };
+}
+
 export const LOWER_PRICE_NOTE =
   "A lower price applies at once. The client sees the new total and does not need to agree. You can lower it again until the client starts paying.";

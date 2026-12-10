@@ -33,8 +33,9 @@ import {
   readPriceDraft,
   type PriceReason,
 } from "@/lib/priceDiscussion";
-import { LOWER_PRICE_NOTE, lowerPriceWindow, priceFormMode, priceInForce } from "@/lib/priceLowering";
+import { LOWER_PRICE_NOTE, lowerPriceConfirm, lowerPriceWindow, priceFormMode, priceInForce } from "@/lib/priceLowering";
 import { usePriceLock } from "@/store/priceLock";
+import { askConfirm } from "@/store/sheets";
 import { isShopStaff, useSession } from "@/store/session";
 
 /**
@@ -112,6 +113,14 @@ export default function SendPriceSheet() {
     }
     setBusy(true);
     setError(null);
+    // A lower price applies at once and can never go back up: the shop says yes to the figures first.
+    if (lowering && base != null) {
+      const ok = await askConfirm(lowerPriceConfirm(base, draft.minor, lowerWindow));
+      if (!ok) {
+        setBusy(false);
+        return;
+      }
+    }
     const trimmed = note.trim();
     try {
       await api.sendPriceOffer(job.id, {

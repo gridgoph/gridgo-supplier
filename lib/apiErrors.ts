@@ -901,6 +901,8 @@ function lowerPriceError(error: unknown, code: string): string | null {
     case "express_payment_expired":
       return "The client's time to pay is over. The price can't change now.";
     case "express_price_discussion_closed":
+      // The client agreed, disagreed or cancelled, or the time ran out, while the shop typed.
+      return "The price talk is over, so this job is no longer open for a new price.";
     case "express_price_must_increase":
       // The price moved since this phone read it: the job is read again.
       return "The price changed just now. Check it and try again.";
@@ -912,7 +914,8 @@ function lowerPriceError(error: unknown, code: string): string | null {
 /** A refused lower price that means no change can go through on this job again. */
 export function locksPrice(error: unknown): boolean {
   const code = apiErrorCode(error);
-  return code === "express_price_payment_started" || code === "express_price_lower_voucher" || code === "shop_owner_required"
+  // Not the voucher refusal: it depends on the price tried, and a smaller drop may still fit.
+  return code === "express_price_payment_started" || code === "shop_owner_required"
     || code === "express_price_lower_unavailable" || code === "express_payment_expired";
 }
 
