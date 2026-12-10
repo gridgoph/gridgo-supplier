@@ -120,6 +120,7 @@ export function FilesScopeChoice<T extends string>({
             disabled={disabled}
             accessibilityRole="radio"
             accessibilityState={{ selected: on, disabled }}
+            aria-checked={on}
             accessibilityLabel={option.label}
             className="gg-touch min-w-0 flex-1 items-center justify-center rounded-field px-1 py-1"
             style={{

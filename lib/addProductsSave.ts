@@ -129,19 +129,36 @@ function lineOf(
 }
 
 function inChipOrder(codes: string[]): string[] {
-  const known = CHIP_ORDER.filter((code) => codes.includes(code));
+  const unique = [...new Set(codes)];
+  const known = CHIP_ORDER.filter((code) => unique.includes(code));
   // A code no chip draws stays as GRIDGO holds it: untouched, nothing is sent about it.
-  return [...known, ...codes.filter((code) => !CHIP_ORDER.includes(code))];
+  return [...known, ...unique.filter((code) => !CHIP_ORDER.includes(code))];
+}
+
+/** A service's current accepted file types: its saved listing's own, else its service line's. */
+function serviceFormats(
+  service: AddProductsService,
+  draft: ServicePriceDraft | undefined,
+  lines: ShopServiceLine[] | null,
+): string[] {
+  const listing = draft?.savedListing ?? null;
+  if (listing?.acceptedFormats.length) return listing.acceptedFormats;
+  return lineOf(service, lines, draft)?.acceptedFormats ?? [];
 }
 
 /**
- * Where "Files you accept" starts (CEO answer of 7 December 2026, Q1): the
- * shop's current files, and the drawn ticks only for a shop with none.
+ * Where "Files you accept" starts (CEO answers of 7 December 2026 Q1 and
+ * 8 December 2026 3A): the shop's current files, and the drawn ticks only for
+ * a shop with none.
  *
- * - every service in the visit is a saved listing with its own files, all the
- *   same: "Just this service" with those files;
- * - otherwise the files of the first service in route order that has some
- *   (a saved listing's own, else its line's), else any of the shop's lines;
+ * - every service in the visit is a saved listing with its own files
+ *   (`just_this`): "Just this service" with the first service's files;
+ * - otherwise, compare every selected service's accepted file types (saved
+ *   listing's own, else its line's):
+ *   - "Same for all my services" only when every selected service accepts
+ *     identical file types;
+ *   - otherwise "Just this service" (with the first service's accepted files);
+ * - none on any selected service: another of the shop's lines if one has files;
  * - none anywhere: the drawn ticks, saved as before.
  */
 export function currentFilesChoice(input: {
@@ -150,16 +167,21 @@ export function currentFilesChoice(input: {
   lines: ShopServiceLine[] | null;
 }): FilesChoice {
   const saved = input.sequence.map((service) => input.drafts[service.id]?.savedListing ?? null);
-  const own = saved.every((listing) => listing?.filesMode === "just_this" && listing.acceptedFormats.length) ? saved : [];
-  if (own.length && own.every((listing) => sameSet(listing!.acceptedFormats, own[0]!.acceptedFormats))) {
-    return { mode: "just_this", formatCodes: inChipOrder(own[0]!.acceptedFormats), kept: true };
+  const allOwn =
+    input.sequence.length > 0 &&
+    saved.every((listing) => listing?.filesMode === "just_this" && listing.acceptedFormats.length > 0);
+  if (allOwn) {
+    return { mode: "just_this", formatCodes: inChipOrder(saved[0]!.acceptedFormats), kept: true };
   }
-  for (const [index, service] of input.sequence.entries()) {
-    const listing = saved[index];
-    const codes = listing?.acceptedFormats.length
-      ? listing.acceptedFormats
-      : (lineOf(service, input.lines, input.drafts[service.id])?.acceptedFormats ?? []);
-    if (codes.length) return { mode: "same_for_all", formatCodes: inChipOrder(codes), kept: true };
+  const perService = input.sequence.map((service) => serviceFormats(service, input.drafts[service.id], input.lines));
+  const firstWithFiles = perService.find((codes) => codes.length > 0);
+  if (firstWithFiles) {
+    const identical = perService.every((codes) => sameSet(codes, firstWithFiles));
+    return {
+      mode: identical ? "same_for_all" : "just_this",
+      formatCodes: inChipOrder(firstWithFiles),
+      kept: true,
+    };
   }
   const any = input.lines?.find((line) => line.acceptedFormats.length);
   if (any) return { mode: "same_for_all", formatCodes: inChipOrder(any.acceptedFormats), kept: true };
@@ -433,8 +455,13 @@ export function readSaveResult(body: unknown, sequence: AddProductsService[]): S
 /* A save whose answer never arrived (review B1)                       */
 /* ------------------------------------------------------------------ */
 
-const sameSet = (a: readonly string[], b: readonly string[]) =>
-  a.length === b.length && [...a].sort().join("|") === [...b].sort().join("|");
+const sameSet = (a: readonly string[], b: readonly string[]) => {
+  const sa = new Set(a);
+  const sb = new Set(b);
+  if (sa.size !== sb.size) return false;
+  for (const code of sa) if (!sb.has(code)) return false;
+  return true;
+};
 
 /**
  * Whether GRIDGO's current table is exactly what this visit sent for one

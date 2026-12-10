@@ -19,6 +19,7 @@ import {
   refusedOptionKey,
   summaryRow,
   toggleFormat,
+  unshownPricesLine,
   type SaveBody,
 } from "@/lib/addProductsSave";
 import { ApiError, SERVICE_LINE_MISSING_MESSAGE, addProductsRefusal } from "@/lib/apiErrors";
@@ -556,5 +557,158 @@ describe("Q7: the two-line sentence names GRIDGO support, not Operations", () =>
     expect(ADD_PRODUCTS_COPY.services.lineChooseHint).toBe(
       "You have more than one service line for this kind of work. Contact GRIDGO support to choose one.",
     );
+  });
+});
+
+/* ------------------------------------------------------------------ */
+/* CEO answers of 8 December 2026 (gridgo-supplier#347, 1A / 2A / 3A)  */
+/* ------------------------------------------------------------------ */
+
+describe("1A: Home entry label", () => {
+  it("keeps the confirmed label Change prices or times", () => {
+    expect(ADD_PRODUCTS_COPY.home.entry).toBe("Change prices or times");
+  });
+});
+
+describe("2A: saved prices the table can no longer show", () => {
+  it("uses the exact support wording for single and multiple orphaned prices, and returns null when none", () => {
+    const flyers = svc("ap_flyers");
+    const docs = svc("ap_document_printing");
+    expect(unshownPricesLine(flyers, defaultServiceDraft(flyers))).toBeNull();
+    expect(
+      unshownPricesLine(flyers, draftWith(flyers, {}, { unshownPrices: ["A5 / Per piece (₱400)"] })),
+    ).toBe("No longer on the table: Flyers / A5 / Per piece (₱400). Contact GRIDGO support to change these prices.");
+    expect(
+      unshownPricesLine(
+        docs,
+        draftWith(docs, {}, { unshownPrices: ["B&W / A4 (₱3)", "Full colour / A4 (₱15)"] }),
+      ),
+    ).toBe(
+      "No longer on the table: Documents / B&W / A4 (₱3), Documents / Full colour / A4 (₱15). Contact GRIDGO support to change these prices.",
+    );
+  });
+});
+
+describe("3A: Files starting choice follows identical-file-types rule", () => {
+  it("opens on Same for all when every selected service accepts identical file types (any wire order or duplicates)", () => {
+    const docs = svc("ap_document_printing");
+    const plans = svc("ap_plans");
+    const flyers = svc("ap_flyers");
+    const lines = withFiles({
+      svc_document_publication: ["png", "pdf", "canva_link"],
+      svc_specialized_prototyping: ["canva_link", "pdf", "png", "pdf"],
+      svc_marketing_collateral: ["psd"],
+    });
+    expect(currentFilesChoice({ sequence: [docs, plans], drafts: {}, lines })).toEqual({
+      mode: "same_for_all",
+      formatCodes: ["pdf", "png", "canva_link"],
+      kept: true,
+    });
+    // Saved listing matching another selected service's line also counts as identical.
+    const drafts = {
+      ap_document_printing: draftWith(
+        docs,
+        { "bw.a4": "3" },
+        {
+          existingItemId: "itm_doc",
+          existingItemVersion: 2,
+          savedListing: savedListing("same_for_all", ["canva_link", "pdf", "png"], "svc_document_publication"),
+        },
+      ),
+    };
+    expect(currentFilesChoice({ sequence: [docs, plans], drafts, lines })).toEqual({
+      mode: "same_for_all",
+      formatCodes: ["pdf", "png", "canva_link"],
+      kept: true,
+    });
+    // Unselected services with different formats do not prevent Same for all for the selected ones,
+    // while adding that differing service to the selection switches the starting choice to Just this service.
+    expect(currentFilesChoice({ sequence: [docs, plans, flyers], drafts, lines })).toEqual({
+      mode: "just_this",
+      formatCodes: ["pdf", "png", "canva_link"],
+      kept: true,
+    });
+  });
+
+  it("opens on Just this service when selected services accept different file types, including one extra or one empty", () => {
+    const docs = svc("ap_document_printing");
+    const plans = svc("ap_plans");
+
+    // Completely different sets.
+    const disjoint = withFiles({
+      svc_document_publication: ["pdf", "png"],
+      svc_specialized_prototyping: ["psd", "google_drive"],
+    });
+    expect(currentFilesChoice({ sequence: [docs, plans], drafts: {}, lines: disjoint })).toEqual({
+      mode: "just_this",
+      formatCodes: ["pdf", "png"],
+      kept: true,
+    });
+
+    // Differ by a single format (subset vs superset).
+    const subset = withFiles({
+      svc_document_publication: ["pdf", "png"],
+      svc_specialized_prototyping: ["pdf", "png", "webp"],
+    });
+    expect(currentFilesChoice({ sequence: [docs, plans], drafts: {}, lines: subset })).toEqual({
+      mode: "just_this",
+      formatCodes: ["pdf", "png"],
+      kept: true,
+    });
+
+    // One selected service has formats while another selected service's line has none (in either order).
+    const oneEmpty = withFiles({ svc_document_publication: ["pdf", "png"] });
+    expect(currentFilesChoice({ sequence: [docs, plans], drafts: {}, lines: oneEmpty })).toEqual({
+      mode: "just_this",
+      formatCodes: ["pdf", "png"],
+      kept: true,
+    });
+    expect(currentFilesChoice({ sequence: [plans, docs], drafts: {}, lines: oneEmpty })).toEqual({
+      mode: "just_this",
+      formatCodes: ["pdf", "png"],
+      kept: true,
+    });
+
+    // Saved listing override differing from another selected service.
+    const sameLines = withFiles({
+      svc_document_publication: ["pdf", "png"],
+      svc_specialized_prototyping: ["pdf", "png"],
+    });
+    const drafts = {
+      ap_document_printing: draftWith(
+        docs,
+        { "bw.a4": "3" },
+        {
+          existingItemId: "itm_doc",
+          existingItemVersion: 2,
+          savedListing: savedListing("just_this", ["png"], "svc_document_publication"),
+        },
+      ),
+    };
+    expect(currentFilesChoice({ sequence: [docs, plans], drafts, lines: sameLines })).toEqual({
+      mode: "just_this",
+      formatCodes: ["png"],
+      kept: true,
+    });
+  });
+
+  it("changes no service's files when a mixed-files visit is saved untouched", () => {
+    const docs = svc("ap_document_printing");
+    const plans = svc("ap_plans");
+    const lines = withFiles({
+      svc_document_publication: ["pdf", "png"],
+      svc_specialized_prototyping: ["psd", "google_drive"],
+      svc_marketing_collateral: ["pdf"],
+    });
+    const drafts = {
+      ap_document_printing: draftWith(docs, { "bw.a4": "3" }),
+      ap_plans: draftWith(plans, { "whiteprint_bw.a0": "20" }),
+    };
+    const files = currentFilesChoice({ sequence: [docs, plans], drafts, lines });
+    expect(files).toEqual({ mode: "just_this", formatCodes: ["pdf", "png"], kept: true });
+    const built = buildSaveBody({ sequence: [docs, plans], drafts, files, lines });
+    if (!built.ok) throw new Error("refused");
+    expect(built.body.acceptedFormats).toBeUndefined();
+    expect(built.body.services.map((s) => s.files)).toEqual([undefined, undefined]);
   });
 });

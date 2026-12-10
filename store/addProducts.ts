@@ -1196,27 +1196,30 @@ async function refreshServiceTable(
     for (const row of now.table.rows) for (const col of now.table.columns) keys.add(optionKeyFor(row.key, col.key, extra?.key ?? null));
   const state = useAddProducts.getState();
   const draft = state.drafts[service.id] ?? defaultServiceDraft(service);
+  // A price GRIDGO holds for this listing in a box the new table no longer has is never saved over:
+  // the same rule as the first load holds the service out of the save (review of #364, 3; CEO 8 Dec 2026, 2A).
+  const unshown = [...(draft.unshownPrices ?? [])];
+  const savedGoneKeys = new Set<string>();
+  for (const saved of draft.savedPrices) {
+    if (keys.has(saved.optionKey)) continue;
+    savedGoneKeys.add(saved.optionKey);
+    const pesos = saved.priceMinor % 100 === 0 ? String(saved.priceMinor / 100) : (saved.priceMinor / 100).toFixed(2);
+    const label = `${boxLabel(service, saved.optionKey)} (₱${pesos})`;
+    if (!unshown.includes(label)) unshown.push(label);
+  }
   const gone: string[] = [];
   const renamed: string[] = [];
   const cellInputs: Record<string, string> = {};
   for (const [key, value] of Object.entries(draft.cellInputs)) {
     if (!keys.has(key)) {
-      gone.push(`${boxLabel(service, key)} (₱${value})`);
+      // Saved prices that fell off the table are named once with the 2A support wording in `price-unshown`.
+      if (!savedGoneKeys.has(key)) gone.push(`${boxLabel(service, key)} (₱${value})`);
       continue;
     }
     cellInputs[key] = value;
     const before = boxLabel(service, key);
     const after = boxLabel(now, key);
     if (before !== after) renamed.push(`${before} → ${after}`);
-  }
-  // A price GRIDGO holds for this listing in a box the new table no longer has is never saved over:
-  // the same rule as the first load holds the service out of the save (review of #364, 3).
-  const unshown = [...(draft.unshownPrices ?? [])];
-  for (const saved of draft.savedPrices) {
-    if (keys.has(saved.optionKey)) continue;
-    const pesos = saved.priceMinor % 100 === 0 ? String(saved.priceMinor / 100) : (saved.priceMinor / 100).toFixed(2);
-    const label = `${boxLabel(service, saved.optionKey)} (₱${pesos})`;
-    if (!unshown.includes(label)) unshown.push(label);
   }
   const COPY = ADD_PRODUCTS_COPY.optionsChanged;
   useAddProducts.setState((current) => ({

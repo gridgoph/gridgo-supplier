@@ -28,7 +28,9 @@ const MODES = [
  * goes out with "Save and go live" in the one save. "Same for all my services"
  * becomes the shop-wide set on every service line; "Just this service" stays
  * on the listings saved in this visit. It opens on the shop's current files
- * and, left untouched, changes none of them (CEO answer of 7 December 2026, Q1).
+ * ("Same for all my services" only when every selected service accepts
+ * identical file types, otherwise "Just this service"; CEO answers of 7 Dec
+ * 2026 Q1 and 8 Dec 2026 3A) and, left untouched, changes none of them.
  */
 export default function AddProductsFilesScreen() {
   const insets = useSafeAreaInsets();
