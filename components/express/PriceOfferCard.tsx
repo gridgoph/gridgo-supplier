@@ -87,4 +87,6 @@ const STATUS_LINE: Partial<Record<PriceDiscussionStatus, string>> = {
   timed_out: "The client did not answer in time.",
   declined: "You declined the job.",
   cancelled: "The client cancelled.",
+  // A lower price replaced this card: it applied at once and the card can no longer be agreed.
+  lowered: "You lowered the price instead. No need for the client to agree.",
 };

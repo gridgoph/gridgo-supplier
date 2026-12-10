@@ -260,3 +260,76 @@ describe("price discussion (report 14BC3220)", () => {
     expect(screen.queryByTestId("price-offer-new")).toBeNull();
   });
 });
+
+describe("lowering the price (report 7E79F1DC)", () => {
+  const later = (ms: number) => new Date(Date.now() + ms).toISOString();
+  const unpaidJob = {
+    id: "ord_1", orderType: "express", state: "awaiting_initial_payment", supplierPriceMinor: 3000,
+    shopAcceptance: { status: "accepted" },
+    payments: { initial: { amountMinor: 3650, status: "not_submitted", submittedAt: null } },
+    expressOrder: { acceptFlow: 2, payBy: later(4 * 60_000), printSettings: [{ fileId: "f1" }] },
+  } as unknown as api.Order;
+  const lowered = {
+    ...base, id: "l1", senderLabel: "Print shop" as const, senderFirstName: "Dana", systemEvent: "price_lowered" as const,
+    body: "The shop lowered the price.", createdAt: "2026-12-03T00:03:00.000Z",
+    priceChange: { id: "l1", at: "2026-12-03T00:03:00.000Z", direction: "lowered" as const, oldPrintingMinor: 3600, newPrintingMinor: 3000 },
+  };
+  const settings = jest.fn();
+
+  beforeEach(() => {
+    settings.mockResolvedValue({ expressPriceLoweringEnabled: true });
+    jest.spyOn(api, "getSettings").mockImplementation(settings);
+    jest.mocked(api.getClientChat).mockResolvedValue({ chat, messages: [...messages, lowered], nextAfter: null });
+  });
+
+  it("says the lower price as the shop's own line, and offers Lower the price in the Pay window", async () => {
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} job={unpaidJob} />);
+    expect(await screen.findByText(/^You lowered the price to ₱30\.00 · /)).toBeTruthy();
+    const button = await screen.findByTestId("express-chat-send-price");
+    expect(button).toHaveTextContent("Lower the price");
+    await fireEvent.press(button);
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/express-price", params: { orderId: "ord_1" } });
+  });
+
+  it("offers nothing with the switch off, after a receipt, or for Staff (who see no figure)", async () => {
+    settings.mockResolvedValue({});
+    const off = await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} job={unpaidJob} />);
+    await screen.findByText(/^You lowered the price/);
+    await waitFor(() => expect(settings).toHaveBeenCalled());
+    expect(screen.queryByTestId("express-chat-send-price")).toBeNull();
+    await off.unmount();
+
+    settings.mockResolvedValue({ expressPriceLoweringEnabled: true });
+    const paid = { ...unpaidJob, payments: { initial: { amountMinor: 3650, status: "pending_confirmation", submittedAt: later(-1000) } } } as unknown as api.Order;
+    const receipt = await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} job={paid} />);
+    await screen.findByText(/^You lowered the price/);
+    await waitFor(() => expect(settings).toHaveBeenCalledTimes(2));
+    expect(screen.queryByTestId("express-chat-send-price")).toBeNull();
+    await receipt.unmount();
+
+    useSession.setState({ user: { id: "u2", email: "j@example.test", name: "Jo", role: "supplier", shopRole: "staff", shopStatus: "active", shopId: "shop" } as api.User });
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} job={unpaidJob} />);
+    expect(await screen.findByText(/^The shop lowered the price\. · /)).toBeTruthy();
+    expect(screen.queryByTestId("express-chat-send-price")).toBeNull();
+  });
+
+  it("a card a lower price replaced says so", async () => {
+    const card = {
+      id: "p2", sentAt: "2026-12-03T00:02:00.000Z", reason: "other" as const, note: null,
+      oldPrice: { printingMinor: 3600, perUnitMinor: 300, gridgoFeeMinor: 750 },
+      newPrice: { printingMinor: 5400, perUnitMinor: 450, gridgoFeeMinor: 1100 },
+    };
+    const closed = parsePriceDiscussion({
+      status: "lowered", deadlineAt: later(60_000), listedPrintingMinor: 3600, product: { unit: "page", unitCount: 12 }, offer: card,
+      priceChanges: [{ id: "l1", direction: "lowered", newPrintingMinor: 3000 }],
+    });
+    jest.mocked(api.getClientChat).mockResolvedValue({
+      chat: { ...chat, priceDiscussion: closed },
+      messages: [{ ...base, id: "p2", senderLabel: "Print shop" as const, senderFirstName: "Dana", systemEvent: "price_offer" as const, priceOffer: card, body: "", createdAt: "2026-12-03T00:02:00.000Z" }, lowered],
+      nextAfter: null,
+    });
+    await render(<ExpressChatConversation orderId="ord_1" shopName="Sample Print Hub" onOpenJob={jest.fn()} job={unpaidJob} />);
+    expect(await screen.findByTestId("price-offer-status")).toHaveTextContent("You lowered the price instead. No need for the client to agree.");
+    expect(screen.getByTestId("price-discussion-result")).toHaveTextContent("You lowered the price to ₱30.00. It's on To do.");
+  });
+});

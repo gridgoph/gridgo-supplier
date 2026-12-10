@@ -12,7 +12,7 @@ import { usePriceDiscussion } from "@/hooks/usePriceDiscussion";
 import { useThemeColors } from "@/hooks/useTheme";
 import { expressAlertSummary } from "@/lib/expressAlert";
 import { expressView, isExpressDocumentOrder } from "@/lib/expressOrder";
-import { priceDiscussionOf, unitCountLine } from "@/lib/priceDiscussion";
+import { isPriceSettled, priceDiscussionOf, unitCountLine } from "@/lib/priceDiscussion";
 import { orderReference } from "@/lib/orderReference";
 import { chatStatusLabel } from "@/lib/shopInbox";
 import { useSession } from "@/store/session";
@@ -85,7 +85,7 @@ export default function ClientChatScreen() {
     const status = job ? chatStatusLabel(job.state) : null;
     const ready = status === "Ready";
     const held = priceDiscussionOf(job) ?? discussion;
-    const priceMode = held != null && held.status !== "agreed";
+    const priceMode = held != null && !isPriceSettled(held);
     if (priceMode) {
       const file = job ? expressAlertSummary(job, names).title : null;
       const subtitle = [file, unitCountLine(held.product)].filter(Boolean).join(" · ") || `Order ${number}`;
@@ -107,7 +107,7 @@ export default function ClientChatScreen() {
               headerRight: () => null,
             }}
           />
-          <ExpressChatConversation orderId={id} shopName={shopName} onOpenJob={openJob} />
+          <ExpressChatConversation orderId={id} shopName={shopName} onOpenJob={openJob} job={job} />
         </>
       );
     }
@@ -144,7 +144,7 @@ export default function ClientChatScreen() {
               ) : null,
           }}
         />
-        <ExpressChatConversation orderId={id} shopName={shopName} onOpenJob={openJob} />
+        <ExpressChatConversation orderId={id} shopName={shopName} onOpenJob={openJob} job={job} />
       </>
     );
   }

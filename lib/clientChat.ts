@@ -24,6 +24,7 @@
 */
 
 import { parsePriceDiscussion, parsePriceOffer, type PriceDiscussion, type PriceOffer } from "@/lib/priceDiscussion";
+import { parsePriceChange, type PriceChange } from "@/lib/priceLowering";
 
 export type ClientChatStatus = "open" | "read_only" | "unavailable";
 
@@ -55,8 +56,8 @@ export type ClientChatThread = ClientChatSummary & {
 
 export type ClientChatSender = "Client" | "Print shop" | "GRIDGO";
 
-export type ChatSystemEvent = "accepted" | "ready" | "price_discussion_started" | "price_offer";
-const SYSTEM_EVENTS: readonly ChatSystemEvent[] = ["accepted", "ready", "price_discussion_started", "price_offer"];
+export type ChatSystemEvent = "accepted" | "ready" | "price_discussion_started" | "price_offer" | "price_lowered";
+const SYSTEM_EVENTS: readonly ChatSystemEvent[] = ["accepted", "ready", "price_discussion_started", "price_offer", "price_lowered"];
 
 export type ClientChatAttachment = {
   fileId: string;
@@ -81,6 +82,8 @@ export type ClientChatMessage = {
   systemEvent: ChatSystemEvent | null;
   /** Express: the agreed-price card this line carries (`lib/priceDiscussion.ts`). */
   priceOffer?: PriceOffer | null;
+  /** Express: the lower price this line applied (`lib/priceLowering.ts`); never sent to Staff or Managers. */
+  priceChange?: PriceChange | null;
   /** Express: files GRIDGO withheld because they carried a number or a payment code. */
   hiddenAttachments: number;
   /** As GRIDGO masked it. Empty when an attachment is the whole message. */
@@ -182,6 +185,7 @@ export function parseClientChatMessage(raw: unknown): ClientChatMessage | null {
     senderFirstName: firstName,
     systemEvent: SYSTEM_EVENTS.find((event) => event === row.systemEvent) ?? null,
     priceOffer: row.systemEvent === "price_offer" ? parsePriceOffer(row.priceOffer) : null,
+    priceChange: row.systemEvent === "price_lowered" ? parsePriceChange(row.priceChange) : null,
     hiddenAttachments: hidden,
     body: typeof row.body === "string" ? row.body : "",
     mine: row.mine === true,

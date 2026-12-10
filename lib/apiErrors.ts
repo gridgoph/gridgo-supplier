@@ -822,8 +822,13 @@ export function approvalProofError(error: unknown): string {
  * Discuss price and the agreed-price card (`lib/priceDiscussion.ts`). GRIDGO's
  * own sentence is used only for an unpayable total, where it names the limit.
  */
-export function priceDiscussionError(error: unknown, action: "start" | "send"): string {
-  switch (apiErrorCode(error)) {
+export function priceDiscussionError(error: unknown, action: "start" | "send" | "lower"): string {
+  const code = apiErrorCode(error);
+  if (action === "lower") {
+    const lower = lowerPriceError(error, code);
+    if (lower) return lower;
+  }
+  switch (code) {
     case "express_price_discussion_used":
       return "You already discussed the price on this job.";
     case "express_price_offer_used":
@@ -870,6 +875,45 @@ export function priceDiscussionError(error: unknown, action: "start" | "send"): 
         ? "Could not start the price chat. Check your connection and try again."
         : "Could not send the price. Check your connection and try again.";
   }
+}
+
+/** GRIDGO's own sentence on a refusal, when it sent one. */
+function serverMessage(error: unknown): string | null {
+  const body = error instanceof ApiError && error.body && typeof error.body === "object" ? (error.body as { message?: unknown }) : null;
+  return typeof body?.message === "string" && body.message.trim() ? body.message.trim() : null;
+}
+
+/** The refusals only a lower price meets (`lib/priceLowering.ts`); null for the shared ones. */
+function lowerPriceError(error: unknown, code: string): string | null {
+  switch (code) {
+    case "express_price_payment_started":
+      return "The client has started paying. The price is locked now.";
+    case "express_price_lower_voucher":
+      return serverMessage(error) ?? "This order uses a voucher, so its price cannot be lowered.";
+    case "shop_owner_required":
+      return "Only the shop Owner can change the price.";
+    case "express_price_lower_unavailable":
+      return "This order's price can't be lowered.";
+    case "express_price_below_minimum":
+      return "That price is too low for this order. Try a higher price.";
+    case "express_delivery_minimum_not_met":
+      return "That is below the delivery minimum for this order. Try a higher price.";
+    case "express_payment_expired":
+      return "The client's time to pay is over. The price can't change now.";
+    case "express_price_discussion_closed":
+    case "express_price_must_increase":
+      // The price moved since this phone read it: the job is read again.
+      return "The price changed just now. Check it and try again.";
+    default:
+      return null;
+  }
+}
+
+/** A refused lower price that means no change can go through on this job again. */
+export function locksPrice(error: unknown): boolean {
+  const code = apiErrorCode(error);
+  return code === "express_price_payment_started" || code === "express_price_lower_voucher" || code === "shop_owner_required"
+    || code === "express_price_lower_unavailable" || code === "express_payment_expired";
 }
 
 /**

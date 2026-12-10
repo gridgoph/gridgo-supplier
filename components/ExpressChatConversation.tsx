@@ -26,6 +26,7 @@ import { SkeletonBlock } from "@/components/Skeleton";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useShopTeam } from "@/hooks/useShopTeam";
 import { useServerNow } from "@/hooks/useNow";
+import { usePriceLoweringSwitch } from "@/hooks/usePriceLoweringSwitch";
 import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import {
@@ -49,9 +50,11 @@ import {
   type ClientChatThread,
 } from "@/lib/clientChat";
 import { chatTimeLabel, typingLine, TYPING_RENEW_MS } from "@/lib/expressChat";
-import { canSendPrice, discussionOpeningLine, type PriceDiscussion } from "@/lib/priceDiscussion";
+import { canSendPrice, discussionOpeningLine, isPriceSettled, type PriceDiscussion } from "@/lib/priceDiscussion";
+import { loweredLine, lowerPriceWindow } from "@/lib/priceLowering";
 import { firstNameOf } from "@/lib/shopInbox";
 import { useAlertsStore } from "@/store/alerts";
+import { usePriceLock } from "@/store/priceLock";
 import { isShopStaff, useSession } from "@/store/session";
 import { askPick } from "@/store/sheets";
 import { useShopInboxStore } from "@/store/shopInbox";
@@ -80,7 +83,18 @@ const MAX_PAGES = 20;
  * composer. A teammate's name stays over their lines, so a shared phone still
  * shows who said what. Once the job is agreed the team chat above returns.
  */
-export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orderId: string; shopName: string; onOpenJob: () => void }) {
+export function ExpressChatConversation({
+  orderId,
+  shopName,
+  onOpenJob,
+  job = null,
+}: {
+  orderId: string;
+  shopName: string;
+  onOpenJob: () => void;
+  /** The job as the screen read it: where a lower price can still apply (`lib/priceLowering.ts`). */
+  job?: api.Order | null;
+}) {
   const colors = useThemeColors();
   const listRef = useRef<ScrollView>(null);
   const headerHeight = useContext(HeaderHeightContext) ?? 0;
@@ -274,8 +288,17 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
   const canSend = open && !sending && Boolean(draft.trim());
   const discussion = chat?.priceDiscussion ?? null;
   const now = useServerNow(discussion?.deadlineAt ? 1000 : null);
-  const sendPrice = open && canSendPrice(discussion, { staff, now });
-  const priceMode = discussion != null && discussion.status !== "agreed";
+  const unpaid = job?.state === "awaiting_initial_payment";
+  const switchOn = usePriceLoweringSwitch(!staff && job != null);
+  const locked = usePriceLock((s) => Boolean(s.locked[orderId]));
+  const lowerTick = useServerNow(unpaid && switchOn ? 1000 : null);
+  // The chat's own discussion is the fresher one; the job read carries the Pay window.
+  const lowerWindow = lowerPriceWindow(job, { switchOn, staff, locked, discussion, now: discussion?.deadlineAt ? now : lowerTick });
+  const agreePrice = open && canSendPrice(discussion, { staff, now });
+  const sendPrice = agreePrice || (open && lowerWindow != null);
+  const priceMode = discussion != null && !isPriceSettled(discussion);
+  // Before the one card: either way. After it, or once accepted: a lower price only.
+  const priceLabel = agreePrice ? "Send agreed price" : "Lower the price";
 
   if (unavailable) {
     return (
@@ -383,13 +406,13 @@ export function ExpressChatConversation({ orderId, shopName, onOpenJob }: { orde
                   <Pressable
                     onPress={() => router.push({ pathname: "/express-price", params: { orderId } } as unknown as Href)}
                     accessibilityRole="button"
-                    accessibilityLabel="Send agreed price"
+                    accessibilityLabel={priceLabel}
                     className="gg-btn-primary h-14 border-2 border-accent"
                     style={({ pressed }) => (pressed ? { opacity: 0.85 } : undefined)}
                     testID="express-chat-send-price"
                   >
                     <Tag size={20} color={colors.actionYellowOn} strokeWidth={2} aria-hidden />
-                    <Text className="text-body-lg font-bold text-action-yellow-on">Send agreed price</Text>
+                    <Text className="text-body-lg font-bold text-action-yellow-on">{priceLabel}</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -511,7 +534,12 @@ function ChatLine({
   }
 
   if (message.systemEvent) {
-    const text = message.systemEvent === "price_discussion_started" ? discussionOpeningLine(shopName) : message.body;
+    const text =
+      message.systemEvent === "price_discussion_started"
+        ? discussionOpeningLine(shopName)
+        : message.systemEvent === "price_lowered"
+          ? loweredLine(staff ? null : (message.priceChange ?? null))
+          : message.body;
     if (plain) {
       return (
         <Text className="text-center text-body text-text-secondary" testID="express-chat-system">
