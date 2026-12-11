@@ -189,10 +189,11 @@ export default function ListingScreen() {
 
   // A GRIDGO template product is edited as its price table (gridgo-supplier#268).
   // The board list does not say which products are, so this is where it is known.
+  const handingOver =
+    listing != null && !full && listing.template != null && (listing.template.managed || listing.template.needsPrice);
   useEffect(() => {
-    if (!listing || full || !listing.template) return;
-    if (listing.template.managed || listing.template.needsPrice) router.replace(templateProductHref(listing.id));
-  }, [full, listing]);
+    if (listing && handingOver) router.replace(templateProductHref(listing.id));
+  }, [handingOver, listing]);
 
   // Never null while a listing is loaded. Deriving it here rather than waiting
   // for an effect is what stops the screen rendering its "not reachable" state
@@ -532,7 +533,10 @@ export default function ListingScreen() {
     );
   }
 
-  if (loading && !listing) {
+  // A screen on its way out keeps its header as it is: retitling it in the same turn as the
+  // replace crashed Android (react-native-screens asserts on a header whose screen has already
+  // left the stack; production switch-on, 11 Dec 2026). So the hand-over draws the placeholder.
+  if ((loading && !listing) || handingOver) {
     return (
       <View
         className="gg-screen gg-page pt-4"

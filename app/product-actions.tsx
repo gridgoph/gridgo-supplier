@@ -9,12 +9,24 @@ import { DangerButton } from "@/components/DangerButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { SheetSurface } from "@/components/SheetSurface";
 import { useThemeColors } from "@/hooks/useTheme";
-import { awaitsFirstApproval, isTakenDown, priceLine, type Listing } from "@/lib/listings";
+import { loadServiceLines } from "@/hooks/useBoard";
+import { loadReadiness } from "@/hooks/useReadiness";
+import {
+  awaitsFirstApproval,
+  boardContextFor,
+  boardStanding,
+  isTakenDown,
+  priceLine,
+  type Listing,
+  type ServiceLine,
+} from "@/lib/listings";
+import { listingReadinessFor, type Readiness } from "@/lib/readiness";
 import { ARCHIVED_SENTENCE, BOARD_NOT_OPEN_YET, loadListing, removeListing, saveListing } from "@/lib/listingsApi";
 import { productHref, templateStanding } from "@/lib/productTemplates";
 import { useListingWizard } from "@/store/listingWizard";
 import { SHOW_LABEL, showHint } from "@/lib/listingVisibility";
 import { endPhotoPolicySubmission } from "@/store/photoPolicy";
+import { isMatchable, useSession } from "@/store/session";
 import { askConfirm } from "@/store/sheets";
 
 const PRODUCT_CHANGED_MESSAGE =
@@ -41,6 +53,11 @@ export default function ProductActionsSheet() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ ok: boolean; message: string; undo?: boolean } | null>(null);
+  // What the product's chip on My shop says, so the switch never calls a product Live that is not.
+  // Null until read: without its category line a product's file types are unknown.
+  const [services, setServices] = useState<ServiceLine[] | null>(null);
+  const [readiness, setReadiness] = useState<Readiness | null>(null);
+  const shopApproved = useSession((s) => isMatchable(s.user));
 
   const apply = useCallback((result: Awaited<ReturnType<typeof loadListing>>) => {
     if (result.status === "ok") {
@@ -66,6 +83,38 @@ export default function ProductActionsSheet() {
     };
   }, [apply, id]);
 
+  useEffect(() => {
+    let cancelled = false;
+    void loadServiceLines().then((lines) => {
+      if (!cancelled) setServices(lines);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // GRIDGO's verdict moves when the switch does, so it is read again with each version.
+  const version = listing?.version;
+  useEffect(() => {
+    if (version == null) return;
+    let cancelled = false;
+    void loadReadiness().then((next) => {
+      if (!cancelled && next) setReadiness(next);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [version]);
+
+  // The product's chip on My shop, said under the switch.
+  // Not judged without the product's category line (a read that failed returns none): its file
+  // types would look missing and a live product would read "not ready".
+  const context = listing && services ? boardContextFor(listing, services) : null;
+  const standing =
+    listing && context && context.serviceLive !== null
+      ? boardStanding(listing, context, shopApproved, listingReadinessFor(readiness, listing.id))
+      : null;
+
   // Showing a product again is not a submission: the switch is only here for
   // one GRIDGO already approved (or a template product), so its photos were
   // already held to the photo policies and nothing goes back to review. The
@@ -74,6 +123,10 @@ export default function ProductActionsSheet() {
   // hidden do not carry their confirmation into the next live visit.
   async function setShown(next: boolean, fromUndo = false) {
     if (!listing || busy) return;
+    // Only a product held by nothing but the switch is live the moment it is on
+    // ("live" here is GRIDGO's answer from before an Undo, not yet read again).
+    const liveWhenOn =
+      (standing?.kind === "hidden" || standing?.kind === "live") && !awaitsFirstApproval(listing);
     setBusy(true);
     setFeedback(null);
     const result = await saveListing(listing, { active: next });
@@ -84,7 +137,9 @@ export default function ProductActionsSheet() {
       setFeedback({
         ok: true,
         message: next
-          ? "Live again. Clients can order it."
+          ? liveWhenOn
+            ? "Live again. Clients can order it."
+            : "On. Clients see it once it is ready."
           : "Hidden. Clients cannot see it. Your prices and ready time are kept.",
         undo: !next && !fromUndo,
       });
@@ -187,7 +242,14 @@ export default function ProductActionsSheet() {
           {switchable ? (
             <SwitchRow
               label={SHOW_LABEL}
-              hint={showHint(listing.onTheBoard)}
+              hint={
+                listing.onTheBoard && !standing
+                  ? undefined
+                  : showHint(
+                      listing.onTheBoard,
+                      standing && { live: standing.kind === "live", label: standing.label, note: standing.note },
+                    )
+              }
               value={listing.onTheBoard}
               disabled={busy}
               onChange={(next) => void setShown(next)}

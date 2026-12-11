@@ -7,6 +7,7 @@ import {
   boardTargets,
   editorGuidance,
   fromPriceMinor,
+  gridgoNeeds,
   hasRequiredSpec,
   measurementKind,
   multiplierLabel,
@@ -647,6 +648,28 @@ describe("listing review", () => {
     const standing = boardStanding({ ...NEW, photos: [] }, NOTHING_INHERITED, true);
     expect(standing.label).toBe("Not ready yet");
     expect(standing.note).toBe(PHOTO_NEEDED);
+  });
+
+  // GRIDGO skips the photo blocker for a listing saved from Add products (gridgo-supplier#347).
+  it("never asks an Add products listing for a sample photo GRIDGO does not require", () => {
+    const addProducts = {
+      ...NEW,
+      photos: [],
+      template: {
+        templateId: "tpl_cards",
+        managed: true,
+        shopConfirmed: true,
+        needsPrice: false,
+        readyTime: null,
+        unit: null,
+        clientTips: [],
+        mergedInto: null,
+        flaggedOptionKeys: [],
+        addProductsServiceId: "ap_business_cards",
+      },
+    };
+    expect(gridgoNeeds(addProducts, NOTHING_INHERITED)).not.toContain(PHOTO_NEEDED);
+    expect(boardStanding(addProducts, NOTHING_INHERITED, true).label).toBe("Pending review");
   });
 
   it("asks for a required spec before a new listing can be reviewed", () => {

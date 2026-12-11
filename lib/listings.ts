@@ -1025,9 +1025,9 @@ export function presentGridgoCode(code: string, listing: Listing): string {
  * GRIDGO's own completeness rule, applied to the fields on the phone.
  *
  * Matches `catalogItemBlockers` in gridgo-api: name, price, subcategory,
- * printer cap for tarpaulins, accepted formats, at least one photo, an active
- * option in every group. Description, measure unit, pack count and production days are
- * not here — those are editor guidance.
+ * printer cap for tarpaulins, accepted formats, at least one photo (none for an
+ * Add products listing), an active option in every group. Description, measure
+ * unit, pack count and production days are not here — those are editor guidance.
  *
  * A photo still `pending_upload` is invisible to this local pass (we only have
  * file ids). When the payload sent `blockers`, `gridgoNeeds` trusts that list.
@@ -1035,7 +1035,8 @@ export function presentGridgoCode(code: string, listing: Listing): string {
 function localGridgoNeeds(listing: Listing, context: BoardContext): string[] {
   const out: string[] = [];
 
-  if (!listing.photos.length) out.push(PHOTO_NEEDED);
+  // An Add products listing has no photo step: GRIDGO does not ask it for one (gridgo-supplier#347).
+  if (!listing.photos.length && !listing.template?.addProductsServiceId) out.push(PHOTO_NEEDED);
   if (!listing.name.trim()) out.push(NAME_NEEDED);
   if (!Number.isSafeInteger(listing.basePriceMinor) || listing.basePriceMinor < 0) {
     out.push(PRICE_NEEDED);
