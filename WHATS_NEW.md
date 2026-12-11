@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.679 (New feature)
+
+- Express jobs now show client design links below print files, and new Express offers note when a link is attached.
+
 ## 1.0.673 (Fix)
 
 - Express now shows the real time to accept a job, and Try again on phone notifications works without a restart.
