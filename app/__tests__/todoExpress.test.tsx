@@ -151,6 +151,29 @@ it("tags a group order on the card, and only a group order", async () => {
   await plain.unmount();
 });
 
+it("shows Design link attached on the Express offer card only when a link is present", async () => {
+  signIn(owner);
+  (listJobs as jest.Mock).mockResolvedValue([
+    express({
+      productionItems: [
+        { id: "l1", itemName: "Documents", artworkLinks: [{ formatCode: "canva_link", url: "https://www.canva.com/design/DAG1/view" }] },
+      ],
+    }),
+  ]);
+  const withLink = await render(<HomeScreen />);
+  expect(await screen.findByTestId("express-offer-card")).toBeTruthy();
+  expect(screen.getByTestId("design-link-chip")).toBeTruthy();
+  expect(screen.getByText("Design link attached")).toBeTruthy();
+  await withLink.unmount();
+
+  (listJobs as jest.Mock).mockResolvedValue([express()]);
+  const withoutLink = await render(<HomeScreen />);
+  expect(await screen.findByTestId("express-offer-card")).toBeTruthy();
+  expect(screen.queryByTestId("design-link-chip")).toBeNull();
+  expect(screen.queryByText("Design link attached")).toBeNull();
+  await withoutLink.unmount();
+});
+
 /** Report 83C6494A: the client tapped I'm on my way, so their order comes up as a card. */
 it("cards a client on the way with the walk, the cash to collect and Hand over", async () => {
   signIn(staff);

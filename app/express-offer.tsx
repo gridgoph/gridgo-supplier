@@ -4,6 +4,7 @@ import { router, useFocusEffect, useLocalSearchParams, type Href } from "expo-ro
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ArrowLeft, MessageSquare, X } from "lucide-react-native";
 
+import { DesignLinkChip } from "@/components/DesignLinks";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { CountdownPill, EXPIRED_RETRY_MS, MAX_RETRIES as EXPIRED_RETRY_LIMIT } from "@/components/express/CountdownPill";
 import { PrimaryButton } from "@/components/PrimaryButton";
@@ -35,6 +36,7 @@ import {
   handoffLine,
 } from "@/lib/expressAlert";
 import { EXTRAS_NOTE, acceptTotalMinor, canEditExtras, extraCountLine, nextExtras, shopExtrasOf } from "@/lib/expressExtras";
+import { orderDesignLinks } from "@/lib/designLink";
 import { expressView, isAcceptFirstExpress, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { formatPhp, formatPhpShort } from "@/lib/money";
 import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
@@ -249,6 +251,7 @@ export default function ExpressOfferScreen() {
   const perUnit = price != null ? perUnitLine(price, expressProductOf(job)) : null;
   const discussable = Boolean(job && !outcome && !withheld && canDiscussPrice(job, { staff, now }));
   const rows = job ? expressPrintRows(job, names) : [];
+  const hasDesignLinks = job ? orderDesignLinks(job).length > 0 : false;
   const product = expressProductOf(job);
   const unitCount = product?.unitCount ?? view?.totalPages ?? null;
   const openChat = () => router.push({ pathname: "/job/[id]/client-messages", params: { id: orderId } });
@@ -477,6 +480,11 @@ export default function ExpressOfferScreen() {
                   ) : null}
                 </View>
               )}
+              {hasDesignLinks ? (
+                <View className="flex-row pt-1">
+                  <DesignLinkChip />
+                </View>
+              ) : null}
             </View>
           </>
         ) : null}
