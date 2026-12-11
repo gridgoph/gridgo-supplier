@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.689 (Fix)
+
+- Accepted Express jobs waiting for payment now stay visible on Jobs and All jobs, with quick access to client chat.
+
 ## 1.0.679 (New feature)
 
 - Express jobs now show client design links below print files, and new Express offers note when a link is attached.
