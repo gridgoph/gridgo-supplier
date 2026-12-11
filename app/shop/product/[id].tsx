@@ -1,5 +1,5 @@
 import { ChevronRight } from "lucide-react-native";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams, type Href } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -126,6 +126,7 @@ export default function TemplateProductScreen() {
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [example, setExample] = useState<{ key: string | null; line: string | null }>({ key: null, line: null });
+  const isAddProducts = useRef(false);
 
   const apply = useCallback((product: Awaited<ReturnType<typeof loadTemplateProduct>>, catalogue: Awaited<ReturnType<typeof loadTemplateCatalogue>>) => {
     setLoadError(null);
@@ -185,9 +186,32 @@ export default function TemplateProductScreen() {
     apply(product, catalogue);
   }, [apply, id]);
 
+  // Load once on open: a normal template product keeps the shop's unsaved
+  // price edits while it visits the photo, Express or builder pages.
+  useEffect(() => {
+    if (!id) return;
+    let cancelled = false;
+    void Promise.all([loadTemplateProduct(id), loadTemplateCatalogue()]).then(([product, catalogue]) => {
+      if (!cancelled) apply(product, catalogue);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [apply, id]);
+
+  // An Add products product has no form here; its prices change in the Add
+  // products flow, so coming back from that flow reads the saved table again.
+  useEffect(() => {
+    isAddProducts.current = Boolean(listing?.template?.addProductsServiceId);
+  }, [listing]);
+  const focusedOnce = useRef(false);
   useFocusEffect(
     useCallback(() => {
-      if (!id) return;
+      if (!focusedOnce.current) {
+        focusedOnce.current = true;
+        return;
+      }
+      if (!id || !isAddProducts.current) return;
       let cancelled = false;
       void Promise.all([loadTemplateProduct(id), loadTemplateCatalogue()]).then(([product, catalogue]) => {
         if (!cancelled) apply(product, catalogue);
@@ -358,7 +382,7 @@ export default function TemplateProductScreen() {
                   <View className="flex-row items-center justify-between gap-3">
                     <Text className="min-w-0 flex-1 text-body font-medium text-text-primary">{row.label}</Text>
                     <View className="items-end">
-                      <Text className="text-body font-semibold text-text-primary">{formatPhp(row.priceMinor)}</Text>
+                      <Text className="text-body font-bold text-text-primary">{formatPhp(row.priceMinor)}</Text>
                       <Text className="text-caption text-text-muted">{unit}</Text>
                     </View>
                   </View>

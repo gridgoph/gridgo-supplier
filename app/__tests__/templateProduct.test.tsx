@@ -1,13 +1,28 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+
+// Focus runs once when the screen opens; `refocus()` simulates coming back to it.
+const mockFocusCallbacks = new Set<() => void>();
 
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), replace: jest.fn(), navigate: jest.fn(), back: jest.fn() },
   useLocalSearchParams: () => ({ id: "sci_1" }),
   useFocusEffect: (callback: () => void) => {
     const { useEffect } = require("react");
-    useEffect(callback, [callback]);
+    useEffect(() => {
+      callback();
+      mockFocusCallbacks.add(callback);
+      return () => {
+        mockFocusCallbacks.delete(callback);
+      };
+    }, [callback]);
   },
 }));
+
+async function refocus() {
+  await act(async () => {
+    mockFocusCallbacks.forEach((callback) => callback());
+  });
+}
 
 jest.mock("react-native-safe-area-context", () => {
   const { View } = require("react-native");
@@ -169,6 +184,21 @@ describe("a GRIDGO template product", () => {
     expect(await screen.findByText("Live. Clients can order it.")).toBeTruthy();
     await view.unmount();
   });
+
+  it("keeps unsaved price edits after visiting another page and coming back", async () => {
+    (loadTemplateProduct as jest.Mock).mockResolvedValue(answer(product({ shopConfirmed: true })));
+    const view = await render(<TemplateProductScreen />);
+    await fireEvent.changeText(await screen.findByLabelText("Full price for A5 / Glossy, per piece"), "18");
+    expect(screen.getByLabelText("Save changes")).toBeTruthy();
+    const loads = (loadTemplateProduct as jest.Mock).mock.calls.length;
+
+    await refocus();
+
+    expect((loadTemplateProduct as jest.Mock).mock.calls.length).toBe(loads);
+    expect(screen.getByDisplayValue("18")).toBeTruthy();
+    expect(screen.getByLabelText("Save changes")).toBeTruthy();
+    await view.unmount();
+  });
 });
 
 describe("an Add products product page", () => {
@@ -264,6 +294,26 @@ describe("an Add products product page", () => {
     expect(await screen.findByText("Standard / One side")).toBeTruthy();
     // Older server without unitName / minimumOrderPieces falls back to "pack of 100 (100 pieces)".
     expect(screen.getByText("1 pack of 100 (100 pieces)")).toBeTruthy();
+    await view.unmount();
+  });
+
+  it("reads the saved table again when the shop comes back from editing it", async () => {
+    (loadTemplateProduct as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: { listing: addProductsListing(), prices: [{ optionKey: "standard.one_side", priceMinor: 30000 }] },
+    });
+    const view = await render(<TemplateProductScreen />);
+    expect(await screen.findByText("₱300.00")).toBeTruthy();
+
+    (loadTemplateProduct as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: {
+        listing: addProductsListing({ basePriceMinor: 35000 }),
+        prices: [{ optionKey: "standard.one_side", priceMinor: 35000 }],
+      },
+    });
+    await refocus();
+    expect(await screen.findByText("₱350.00")).toBeTruthy();
     await view.unmount();
   });
 });

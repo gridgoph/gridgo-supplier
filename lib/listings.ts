@@ -1316,7 +1316,7 @@ export type RevisionStanding = {
 
 export type BoardStanding = {
   kind: BoardStandingKind;
-  /** One of `BOARD_STANDING_LABEL`. */
+  /** One of `BOARD_STANDING_LABEL`, except an Add products listing in review, which says "Price check today". */
   label: string;
   tone: StandingTone;
   icon: StandingIcon;
