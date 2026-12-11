@@ -19,7 +19,7 @@ import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { CLIENT_CHAT_NOTICE, clientChatHref, clientChatOf, showsClientChat } from "@/lib/clientChat";
-import { expressView } from "@/lib/expressOrder";
+import { expressView, isExpressDocumentOrder } from "@/lib/expressOrder";
 import { orderReference } from "@/lib/orderReference";
 import {
   SHARED_INBOX_NOTE,
@@ -66,7 +66,6 @@ export default function MessagesScreen() {
 
   const [filter, setFilter] = useState<ShopInboxFilter>("all");
   const [inbox, setInbox] = useState<ShopInbox | null>(null);
-  const [allThreadIds, setAllThreadIds] = useState<Set<string>>(() => new Set());
   const [needsReplyCount, setNeedsReplyCount] = useState(0);
   const [jobs, setJobs] = useState<api.Order[]>([]);
   const [loading, setLoading] = useState(true);
@@ -85,7 +84,6 @@ export default function MessagesScreen() {
       const shown = filter === "all" ? everything : await api.getShopChats(filter);
       if (!current()) return;
       setInbox(shown);
-      setAllThreadIds(new Set(everything.threads.map((thread) => thread.orderId)));
       setNeedsReplyCount(everything.threads.filter((thread) => thread.needsReply).length);
       setInboxUnread(everything.unreadCount);
       if (list) setJobs(list);
@@ -123,12 +121,11 @@ export default function MessagesScreen() {
     return map;
   }, [jobs]);
 
-  // Client chats not already listed in the shared Express inbox (regular jobs,
-  // or any active Express job whose chat is open on the job read) stay reachable here.
+  // A regular job's client chat: not in the shared Express inbox, still reachable here.
   const otherChats = useMemo(
     () =>
       jobs
-        .filter((job) => !allThreadIds.has(job.id))
+        .filter((job) => !isExpressDocumentOrder(job))
         .map((job) => ({ job, chat: clientChatOf(job) }))
         .filter((row) => showsClientChat(row.chat))
         .sort(
@@ -136,7 +133,7 @@ export default function MessagesScreen() {
             Number(unreadOrders.includes(b.job.id)) - Number(unreadOrders.includes(a.job.id)) ||
             Number(b.chat?.status === "open") - Number(a.chat?.status === "open"),
         ),
-    [allThreadIds, jobs, unreadOrders],
+    [jobs, unreadOrders],
   );
 
   const threads = inbox?.threads ?? [];
