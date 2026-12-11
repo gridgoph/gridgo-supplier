@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useLocalSearchParams, useNavigation, type Href } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
@@ -10,7 +10,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { spacing } from "@/constants/theme";
-import { ADD_PRODUCTS_COPY as COPY } from "@/lib/addProducts";
+import { ADD_PRODUCTS_COPY as COPY, canTick } from "@/lib/addProducts";
 import { visitExit, type StackStateLike } from "@/lib/addProductsLeave";
 import { liveGeneration } from "@/lib/live";
 import { askLeaveVisit, useAddProducts, useAddProductsVisit, useVisitField, visitHasEntries } from "@/store/addProducts";
@@ -29,15 +29,19 @@ const RESULT = "/shop/add-products/result" as Href;
 export default function AddProductsCategoryScreen() {
   const insets = useSafeAreaInsets();
   const { liveGen, catalogue, loadStatus, loadError } = useAddProductsVisit();
-  const { from } = useLocalSearchParams<{ from?: string }>();
+  const { from, service } = useLocalSearchParams<{ from?: string; service?: string }>();
   const fromHome = from === "home";
+  const fromProduct = from === "product";
+  const serviceParam = typeof service === "string" && service.trim() ? service.trim() : null;
+  const openedServiceRef = useRef<string | null>(null);
   const [attempt, setAttempt] = useState(0);
 
-  // Home's "Change prices or times" (CEO answer of 7 December 2026, Q5): saved services tick
-  // again on this visit and open with their saved prices, ready times and files.
+  // Home's "Change prices or times" (CEO answer of 7 December 2026, Q5) and a
+  // product page's "Edit prices and ready time": saved services tick again on
+  // this visit and open with their saved prices, ready times and files.
   useEffect(() => {
-    if (fromHome) useAddProducts.getState().startEditSaved();
-  }, [fromHome, liveGen]);
+    if (fromHome || fromProduct) useAddProducts.getState().startEditSaved();
+  }, [fromHome, fromProduct, liveGen]);
   const navigation = useNavigation();
   const hasEntries = useVisitField((state) => visitHasEntries(state), false);
   const completed = useVisitField((state) => state.completed, false);
@@ -99,12 +103,28 @@ export default function AddProductsCategoryScreen() {
       .loadForVisit(liveGen)
       .then((outcome) => {
         if (!active || liveGeneration() !== liveGen) return;
-        if (outcome === "not_open_yet") router.replace(OLD_FLOW);
+        if (outcome === "not_open_yet") {
+          if (fromProduct) router.back();
+          else router.replace(OLD_FLOW);
+          return;
+        }
+        if (outcome === "ready" && serviceParam && openedServiceRef.current !== serviceParam) {
+          const target = useAddProducts
+            .getState()
+            .catalogue?.services.find((candidate) => candidate.id === serviceParam);
+          if (target && canTick(target, true)) {
+            openedServiceRef.current = serviceParam;
+            router.push({
+              pathname: "/shop/add-products/prices",
+              params: { services: target.id },
+            } as unknown as Href);
+          }
+        }
       });
     return () => {
       active = false;
     };
-  }, [attempt, liveGen]);
+  }, [attempt, fromProduct, liveGen, serviceParam]);
 
   const categories = catalogue?.categories ?? [];
 

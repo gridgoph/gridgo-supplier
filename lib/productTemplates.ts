@@ -71,6 +71,8 @@ export type TemplateFacts = {
   shopConfirmed: boolean;
   needsPrice: boolean;
   readyTime: string | null;
+  /** Express Add products ready time in minutes (e.g. 15, 30, 60), when numeric. */
+  readyMinutes?: number | null;
   unit: TemplateUnit | null;
   clientTips: string[];
   mergedInto: string | null;
@@ -78,7 +80,27 @@ export type TemplateFacts = {
   flaggedOptionKeys: string[];
   /** The Add products service this listing was saved from (`template.addProductsServiceId`), if any. */
   addProductsServiceId?: string;
+  /** The spec option group id holding the price table options (`template.groupId`). */
+  groupId?: string | null;
+  /** Saved option id → stable option key (`template.optionKeys`), for matching saved prices and flags. */
+  optionKeys?: Record<string, string>;
+  /** Fallback option labels derived from `template.table` + `template.rowNames`, keyed by optionKey. */
+  optionLabels?: Record<string, string>;
 };
+
+export type SavedPriceRow = {
+  key: string;
+  label: string;
+  priceMinor: number;
+  flagged: boolean;
+};
+
+/** Shared pending-review wording for template and Add products listings across board, rail, sheet and product page. */
+export const PRICE_CHECK_TODAY_LABEL = "Price check today";
+export const PRICE_CHECK_TODAY_NOTE =
+  "The GRIDGO team checks the prices today. It goes live once they do, and we tell you.";
+export const PRICE_CHECK_REVISION_NOTE =
+  "Clients see your earlier prices until the GRIDGO team checks the new ones.";
 
 export type PriceRow = { optionKey: string; priceMinor: number };
 
@@ -199,17 +221,63 @@ export function normalizeCatalogue(body: unknown): TemplateCatalogue {
   };
 }
 
+function readOptionKeys(value: unknown): Record<string, string> | undefined {
+  const raw = record(value);
+  if (!raw) return undefined;
+  const out: Record<string, string> = {};
+  for (const [id, key] of Object.entries(raw)) {
+    const clean = text(key);
+    if (id.trim() && clean) out[id.trim()] = clean;
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+function readTableOptionLabels(tableValue: unknown, rowNamesValue: unknown): Record<string, string> | undefined {
+  const table = record(tableValue);
+  if (!table) return undefined;
+  const rowNames = record(rowNamesValue) ?? {};
+  const rows = (Array.isArray(table.rows) ? table.rows : []).map(record).filter((r): r is Raw => r != null);
+  const columns = (Array.isArray(table.columns) ? table.columns : []).map(record).filter((c): c is Raw => c != null);
+  const extraAxis = record(table.extraAxis);
+  const extras = Array.isArray(extraAxis?.values)
+    ? extraAxis.values.map(record).filter((e): e is Raw => e != null)
+    : [null];
+  const out: Record<string, string> = {};
+  for (const extra of extras) {
+    const extraKey = extra ? text(extra.key) : "";
+    const extraLabel = extra ? text(extra.label) : "";
+    for (const row of rows) {
+      const rowKey = text(row.key);
+      const rowLabel = text(rowNames[rowKey]) || text(row.shopName) || text(row.label);
+      if (!rowKey || !rowLabel) continue;
+      for (const col of columns) {
+        const colKey = text(col.key);
+        const colLabel = text(col.label);
+        if (!colKey || !colLabel) continue;
+        const key = extraKey ? `${rowKey}.${colKey}.${extraKey}` : `${rowKey}.${colKey}`;
+        out[key] = [extraLabel, rowLabel, colLabel].filter(Boolean).join(" / ");
+      }
+    }
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
 /** `item.template` from a catalogue item, or null for a custom product. */
 export function readTemplateFacts(value: unknown): TemplateFacts | null {
   const raw = record(value);
   if (!raw) return null;
   const check = record(raw.priceCheck);
+  const readyMinutes = positiveInt(raw.readyTime);
+  const groupId = text(raw.groupId) || null;
+  const optionKeys = readOptionKeys(raw.optionKeys);
+  const optionLabels = readTableOptionLabels(raw.table, raw.rowNames);
   return {
     templateId: text(raw.templateId) || null,
     managed: raw.managed === true,
     shopConfirmed: raw.shopConfirmed !== false,
     needsPrice: raw.needsPrice === true,
     readyTime: text(raw.readyTime) || null,
+    ...(readyMinutes != null ? { readyMinutes } : {}),
     unit: UNITS.includes(raw.unit as TemplateUnit) ? (raw.unit as TemplateUnit) : null,
     clientTips: strings(raw.clientTips),
     mergedInto: text(raw.mergedInto) || null,
@@ -218,7 +286,77 @@ export function readTemplateFacts(value: unknown): TemplateFacts | null {
       .map((f) => text(f?.optionKey))
       .filter(Boolean),
     ...(text(raw.addProductsServiceId) ? { addProductsServiceId: text(raw.addProductsServiceId) } : {}),
+    ...(groupId ? { groupId } : {}),
+    ...(optionKeys ? { optionKeys } : {}),
+    ...(optionLabels ? { optionLabels } : {}),
   };
+}
+
+/**
+ * The saved price table of an Add products listing, as the source of truth on
+ * its product page. Reads active options from the listing's own spec group
+ * first (carrying any custom row names GRIDGO stored), matches `prices` by
+ * `template.optionKeys`, and appends any extra saved price rows so nothing
+ * saved on GRIDGO is ever hidden or replaced by unrelated v1 template options.
+ */
+export function addProductsSavedRows(
+  listing: {
+    basePriceMinor: number;
+    groups: readonly {
+      id: string;
+      kind: string;
+      required: boolean;
+      options: readonly { id: string; label: string; priceModifierMinor: number; active: boolean }[];
+    }[];
+    template?: TemplateFacts | null;
+  },
+  prices: readonly PriceRow[] = [],
+): SavedPriceRow[] {
+  const flagged = new Set(listing.template?.flaggedOptionKeys ?? []);
+  const optionKeys = listing.template?.optionKeys ?? {};
+  const optionLabels = listing.template?.optionLabels ?? {};
+  const priceByKey = new Map(prices.map((row) => [row.optionKey, row.priceMinor]));
+
+  const groupId = listing.template?.groupId;
+  const group =
+    (groupId ? listing.groups.find((g) => g.id === groupId) : null) ??
+    listing.groups.find((g) => g.kind === "spec" && g.required) ??
+    listing.groups.find((g) => g.kind === "spec") ??
+    null;
+
+  const rows: SavedPriceRow[] = [];
+  const seenKeys = new Set<string>();
+  if (group) {
+    for (const option of group.options) {
+      if (!option.active) continue;
+      const optionKey = optionKeys[option.id] ?? option.id;
+      seenKeys.add(optionKey);
+      const fromPrices = priceByKey.get(optionKey);
+      const priceMinor =
+        fromPrices != null && fromPrices > 0
+          ? fromPrices
+          : Math.max(0, listing.basePriceMinor + option.priceModifierMinor);
+      rows.push({
+        key: optionKey,
+        label: option.label,
+        priceMinor,
+        flagged: flagged.has(optionKey),
+      });
+    }
+  }
+
+  for (const row of prices) {
+    if (seenKeys.has(row.optionKey) || row.priceMinor <= 0) continue;
+    seenKeys.add(row.optionKey);
+    rows.push({
+      key: row.optionKey,
+      label: optionLabels[row.optionKey] ?? row.optionKey,
+      priceMinor: row.priceMinor,
+      flagged: flagged.has(row.optionKey),
+    });
+  }
+
+  return rows;
 }
 
 export function normalizePriceRows(value: unknown): PriceRow[] {
@@ -651,17 +789,17 @@ export function templateStanding(item: StandingInput): TemplateStanding {
     };
   if (checking && item.hasApprovedVersion === false)
     return {
-      label: "Price check today",
+      label: PRICE_CHECK_TODAY_LABEL,
       tone: "info",
       icon: "clock",
-      detail: "The GRIDGO team checks the prices today. It goes live once they do, and we tell you.",
+      detail: PRICE_CHECK_TODAY_NOTE,
       switchable: true,
     };
   return {
     label: "Live",
     tone: "success",
     icon: "circle-check",
-    detail: checking ? "Clients see your earlier prices until the GRIDGO team checks the new ones." : "Clients can order it.",
+    detail: checking ? PRICE_CHECK_REVISION_NOTE : "Clients can order it.",
     switchable: true,
   };
 }
@@ -678,8 +816,8 @@ export function templateProductHref(itemId: string): Href {
  * template keeps its builder until someone reprices it.
  */
 export function productHref(listing: { id: string; template?: TemplateFacts | null }): Href {
-  const table = listing.template?.managed || listing.template?.needsPrice;
-  return table ? templateProductHref(listing.id) : (`/shop/${encodeURIComponent(listing.id)}` as Href);
+  if (listing.template?.managed || listing.template?.needsPrice) return templateProductHref(listing.id);
+  return `/shop/${encodeURIComponent(listing.id)}` as Href;
 }
 
 /** "2 need a price · 1 to confirm" for the Check your products card. */
