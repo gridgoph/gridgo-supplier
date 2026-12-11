@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.702 (Fix)
+
+- Product pages now show saved prices, chosen units, minimum orders, and "Price check today" while pending.
+
 ## 1.0.695 (Fix)
 
 - Saving new products and opening one no longer closes the app on Android, and "Live" shows only when clients can order.
