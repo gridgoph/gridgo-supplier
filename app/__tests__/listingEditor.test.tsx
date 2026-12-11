@@ -21,10 +21,16 @@ import { useSession } from "@/store/session";
 import { usePhotoPolicy } from "@/store/photoPolicy";
 import { settleConfirm, settlePhotoPolicy, useSheets } from "@/store/sheets";
 
+// Every title the screen puts in the platform's header, which has none here.
+const mockHeaderTitles: string[] = [];
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), back: jest.fn() },
-  // The listing's own name goes in the platform's header, which has none here.
-  Stack: { Screen: () => null },
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
+  Stack: {
+    Screen: ({ options }: { options?: { title?: string } }) => {
+      if (options?.title) mockHeaderTitles.push(options.title);
+      return null;
+    },
+  },
   useLocalSearchParams: () => ({ id: "sci_1" }),
   // One focus on a bench, which is the mount.
   useFocusEffect: (callback: () => void) => {
@@ -108,6 +114,7 @@ describe("the listing editor", () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    mockHeaderTitles.length = 0;
     usePhotoPolicy.setState({ confirmed: [] });
     useSheets.setState({ photoPolicy: null });
     (saveListing as jest.Mock).mockResolvedValue({ status: "ok", value: listingWith() });
@@ -148,6 +155,45 @@ describe("the listing editor", () => {
    * The captain's report: "GRIDGO did not return this listing" on a listing
    * GRIDGO answered 200 for.
    */
+
+  // Production switch-on, 11 Dec 2026: on Android, a screen that changes its header in the
+  // same turn it leaves the stack crashes the app (react-native-screens asserts on a header
+  // whose screen has already left). Opening an Add products listing here did exactly that:
+  // its name went into the header as the screen handed itself to the price table. Jest has no
+  // native stack, so this pins the app's half: the hand-over never retitles the screen.
+  it("hands a GRIDGO template product to its price table without retitling the screen it leaves", async () => {
+    (loadListing as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: listingWith({
+        name: "Business cards",
+        template: {
+          templateId: "tpl_cards",
+          managed: true,
+          shopConfirmed: true,
+          needsPrice: false,
+          readyTime: "next_day",
+          unit: null,
+          clientTips: [],
+          mergedInto: null,
+          flaggedOptionKeys: [],
+        },
+      }),
+    });
+    view = await render(<ListingScreen />);
+
+    await waitFor(() => expect(router.replace).toHaveBeenCalledWith("/shop/product/sci_1"));
+    expect(mockHeaderTitles).toEqual([]);
+    expect(screen.getByLabelText("Loading this listing")).toBeTruthy();
+  });
+
+  it("puts an ordinary listing's name in the header", async () => {
+    (loadListing as jest.Mock).mockResolvedValue({ status: "ok", value: listingWith() });
+    view = await render(<ListingScreen />);
+
+    await waitFor(() => expect(mockHeaderTitles).toContain("Tarpaulin, 13oz"));
+    expect(router.replace).not.toHaveBeenCalled();
+  });
+
   it("opens a listing GRIDGO answered with, rather than saying it is unreachable", async () => {
     (loadListing as jest.Mock).mockResolvedValue({ status: "ok", value: listingWith() });
 

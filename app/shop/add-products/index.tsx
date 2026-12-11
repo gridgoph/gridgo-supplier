@@ -72,10 +72,19 @@ export default function AddProductsCategoryScreen() {
   // A confirmed save ends the flow wherever the shop is in it: the steps come
   // off the stack and the result takes this screen's place, so back from the
   // result goes where the shop came from (review B3).
+  //
+  // On the next turn, not this one: `completed` stands down this screen's and Review's leave
+  // guards, and React Navigation answers that by changing both screens' headers. Removing them
+  // in the same turn put that header change after their removal in one native batch, and
+  // Android crashed (react-native-screens asserts on a header whose screen has left the stack;
+  // production switch-on, 11 Dec 2026).
   useEffect(() => {
     if (!completed) return;
-    router.dismissTo("/shop/add-products" as Href);
-    router.replace(RESULT);
+    const leave = setTimeout(() => {
+      router.dismissTo("/shop/add-products" as Href);
+      router.replace(RESULT);
+    }, 0);
+    return () => clearTimeout(leave);
   }, [completed]);
 
   useEffect(() => {

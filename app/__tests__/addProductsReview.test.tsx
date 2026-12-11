@@ -228,6 +228,45 @@ describe("review B3: the save's answer routes without Review", () => {
     await first.unmount();
   });
 
+  // Production switch-on, 11 Dec 2026: Save and go live crashed Android. The confirmed save
+  // stands down this screen's and Review's leave guards, React Navigation answers that by
+  // changing both screens' headers, and leaving in that same turn put the header change after
+  // their removal in one native batch (react-native-screens asserts on a header whose screen
+  // has left the stack). Jest has no native stack; this pins the app's half: the leave waits
+  // for a later turn than the one that releases the guards.
+  it("leaves for the result only after the guards have stood down", async () => {
+    await openPairVisit();
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "document_publication" });
+    let answer: (value: unknown) => void = () => undefined;
+    (api.saveAddProducts as jest.Mock).mockImplementation(() => new Promise((resolve) => (answer = resolve)));
+    const first = await render(<AddProductsCategoryScreen />);
+    const review = await render(<AddProductsReviewScreen />);
+    await fireEvent.press(screen.getByTestId("review-save"));
+    expect(mockPreventRemove.some((call) => call.prevent)).toBe(true);
+
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        answer({ items: [{ addProductsServiceId: "ap_document_printing", status: "live", holds: [] }] });
+      });
+      expect(useAddProducts.getState().completed).toBe(true);
+      // Both guards have been drawn released, and nothing has left yet.
+      expect(mockPreventRemove.slice(-2).map((call) => call.prevent)).toEqual([false, false]);
+      expect(router.dismissTo).not.toHaveBeenCalled();
+      expect(router.replace).not.toHaveBeenCalled();
+
+      await act(async () => {
+        jest.runOnlyPendingTimers();
+      });
+      expect(router.dismissTo).toHaveBeenCalledWith("/shop/add-products");
+      expect(router.replace).toHaveBeenCalledWith("/shop/add-products/result");
+    } finally {
+      jest.useRealTimers();
+    }
+    await review.unmount();
+    await first.unmount();
+  });
+
   it("asks one question when a second removal arrives while the first is open", async () => {
     let decide: (value: boolean) => void = () => undefined;
     (askConfirm as jest.Mock).mockImplementation(() => new Promise((resolve) => (decide = resolve)));
