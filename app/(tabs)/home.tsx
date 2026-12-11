@@ -280,10 +280,12 @@ export default function HomeScreen() {
 
   const headline = homeHeadline(jobs);
   const todo = buildTodo(jobs);
-  // With an Express card on top, the card owns the yellow; otherwise the first
-  // obligation still gets the card and the action it always had.
-  const first: Obligation | undefined = todo.express.length ? undefined : todo.after[0];
-  const rest = todo.express.length ? todo.after : todo.after.slice(1);
+  // With an actionable Express card on top, the card owns the yellow; an
+  // awaiting-payment card carries only a secondary chat action, so the first
+  // real obligation still keeps its hero card and primary action.
+  const expressOwnsYellow = todo.express.some((job) => expressStage(job) !== "awaiting_payment");
+  const first: Obligation | undefined = expressOwnsYellow ? undefined : todo.after[0];
+  const rest = expressOwnsYellow ? todo.after : todo.after.slice(1);
   const thingsToDo = todo.express.length + todo.after.length;
   /*
     The first-run tour starts here, once, for a shop with no job on its books
@@ -345,7 +347,7 @@ export default function HomeScreen() {
     !staff && boardOpen && onlyExpressDocuments(listings, boardTotal)
       ? expressDocumentsStanding(listings, services, !waitingOnOps, readiness)
       : null;
-  const nudgeTakesYellow = !todo.express.length && !first && !notReady;
+  const nudgeTakesYellow = !expressOwnsYellow && !first && !notReady;
   // Only a listing whose editor has the Express switch; any other Documents listing goes through the add flow.
   const documentsSetup = documentsSetupHref(listings);
   // With Not ready up, setting prices is its first step: one card, not two that disagree.

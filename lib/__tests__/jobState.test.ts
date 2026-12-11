@@ -103,6 +103,10 @@ function filed(partial: Partial<Order> & Pick<Order, "id" | "state">): Order {
 describe("presentOrderState", () => {
   it("maps supplier states to plain labels without snake_case", () => {
     expect(presentOrderState("supplier_assigned").label).toBe("Needs decision");
+    expect(presentOrderState("supplier_accepted").label).toBe("Accepted");
+    expect(presentOrderState("awaiting_checkout")).toMatchObject({ label: "Waiting for payment", tone: "warning" });
+    expect(presentOrderState("awaiting_initial_payment")).toMatchObject({ label: "Waiting for payment", tone: "warning" });
+    expect(presentOrderState("initial_payment_review")).toMatchObject({ label: "Checking payment", tone: "info" });
     expect(presentOrderState("awaiting_downpayment").label).toBe("Awaiting downpayment");
     expect(presentOrderState("ready_for_dispatch").label).toBe("Ready for pickup");
     expect(presentOrderState("supplier_assigned").label).not.toMatch(/_/);
@@ -517,6 +521,9 @@ describe("journeyIndex", () => {
 
   it("keeps the payment round trip on one step rather than going backwards", () => {
     expect(journeyIndex("downpayment_review")).toBe(journeyIndex("awaiting_downpayment"));
+    expect(journeyIndex("awaiting_initial_payment")).toBe(journeyIndex("awaiting_downpayment"));
+    expect(journeyIndex("initial_payment_review")).toBe(journeyIndex("awaiting_downpayment"));
+    expect(journeyIndex("awaiting_checkout")).toBe(journeyIndex("awaiting_downpayment"));
     expect(journeyIndex("production")).toBe(journeyIndex("payment_authorized"));
   });
 
@@ -534,6 +541,9 @@ describe("journeyIndex", () => {
 describe("waitingOn", () => {
   it("names whose move it is when the shop has nothing to do", () => {
     expect(waitingOn("awaiting_downpayment").title).toContain("client");
+    expect(waitingOn("awaiting_initial_payment").title).toContain("client");
+    expect(waitingOn("awaiting_initial_payment").body).toMatch(/do not start printing/i);
+    expect(waitingOn("initial_payment_review").title).toContain("GRIDGO");
     expect(waitingOn("downpayment_review").title).toContain("GRIDGO");
     expect(waitingOn("ready_for_dispatch").title).toContain("rider");
   });

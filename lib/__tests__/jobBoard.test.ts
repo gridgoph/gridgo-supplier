@@ -97,12 +97,17 @@ describe("job board find and stamps", () => {
       job({ id: "2", state: "supplier_self_qc" }),
       job({ id: "3", state: "out_for_delivery" }),
       job({ id: "4", state: "ready_for_dispatch" }),
+      job({ id: "5", state: "awaiting_initial_payment" }),
     ];
     const counts = jobStageCounts(jobs, NOW);
-    expect(counts.all).toBe(4);
+    expect(counts.all).toBe(5);
     expect(counts.on_press).toBe(2);
     expect(counts.with_rider).toBe(1);
     expect(counts.packed).toBe(1);
+    expect(counts.waiting_on_client).toBe(1);
+    expect(filterJobs(jobs, { ...DEFAULT_JOB_BOARD_QUERY, stage: "waiting_on_client" }, NOW).map((row) => row.id)).toEqual([
+      "5",
+    ]);
   });
 
   it("narrows then sorts", () => {

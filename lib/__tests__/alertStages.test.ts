@@ -51,6 +51,9 @@ describe("stageIndexForState", () => {
   it("covers every state the shop's own journey passes through", () => {
     const states = [
       "supplier_assigned",
+      "awaiting_checkout",
+      "awaiting_initial_payment",
+      "initial_payment_review",
       "awaiting_downpayment",
       "downpayment_review",
       "payment_authorized",

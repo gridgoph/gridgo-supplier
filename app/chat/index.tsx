@@ -1,7 +1,8 @@
 import { useCallback, useState } from "react";
-import { Pressable, ScrollView, Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
+import { Pressable } from "@/components/Pressable";
 import { useFocusEffect, useRouter } from "expo-router";
-import { Plus } from "lucide-react-native";
+import { ChevronRight, MessagesSquare, Plus } from "lucide-react-native";
 
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorNotice } from "@/components/ErrorNotice";
@@ -92,6 +93,24 @@ export default function ChatHistoryScreen() {
               <Text className="text-button text-text-primary">New chat</Text>
             </Pressable>
           </View>
+
+          <Pressable
+            onPress={() => router.push("/(tabs)/messages")}
+            accessibilityRole="button"
+            accessibilityLabel="Client messages"
+            className="gg-card gg-touch flex-row items-center gap-3"
+            style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+            testID="chat-client-messages"
+          >
+            <View className="h-11 w-11 items-center justify-center rounded-pill bg-surface-variant">
+              <MessagesSquare size={20} color={colors.textPrimary} strokeWidth={2} aria-hidden />
+            </View>
+            <View className="min-w-0 flex-1 gap-0.5">
+              <Text className="text-body font-medium text-text-primary">Client messages</Text>
+              <Text className="text-caption text-text-muted">Conversations with clients on your jobs</Text>
+            </View>
+            <ChevronRight size={18} color={colors.textMuted} aria-hidden />
+          </Pressable>
 
           {error && !threads ? (
             <ErrorNotice

@@ -114,6 +114,7 @@ export function jobMatchesStage(
     job.state === "client_correction" ||
     job.state === "awaiting_downpayment" ||
     job.state === "awaiting_checkout" ||
+    job.state === "awaiting_initial_payment" ||
     job.state === "issue_window_open"
   );
 }

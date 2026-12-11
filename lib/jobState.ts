@@ -87,6 +87,13 @@ export function presentOrderState(
   switch (state) {
     case "supplier_assigned":
       return { label: "Needs decision", tone: "warning", icon: "triangle-alert" };
+    case "supplier_accepted":
+      return { label: "Accepted", tone: "info", icon: "clock" };
+    case "awaiting_checkout":
+    case "awaiting_initial_payment":
+      return { label: "Waiting for payment", tone: "warning", icon: "clock" };
+    case "initial_payment_review":
+      return { label: "Checking payment", tone: "info", icon: "clock" };
     case "awaiting_downpayment":
       return { label: "Awaiting downpayment", tone: "warning", icon: "clock" };
     case "downpayment_review":
@@ -544,8 +551,15 @@ export const JOB_JOURNEY = [
   { id: "decision", label: "Decision", states: ["supplier_assigned"] },
   {
     id: "downpayment",
-    label: "Downpayment",
-    states: ["supplier_accepted", "awaiting_downpayment", "downpayment_review"],
+    label: "Payment",
+    states: [
+      "supplier_accepted",
+      "awaiting_checkout",
+      "awaiting_initial_payment",
+      "initial_payment_review",
+      "awaiting_downpayment",
+      "downpayment_review",
+    ],
   },
   { id: "production", label: "Production & packing", states: ["payment_authorized", "production", "supplier_self_qc"] },
   { id: "pickup", label: "Pickup", states: ["ready_for_dispatch", "rider_assigned"] },
@@ -669,6 +683,17 @@ export function waitingOn(
       return {
         title: "Waiting on the client's downpayment",
         body: "The client has your price and has been asked to pay 75% of their total. Production opens up once GRIDGO confirms it — do not start printing yet.",
+      };
+    case "awaiting_checkout":
+    case "awaiting_initial_payment":
+      return {
+        title: "Waiting on the client's payment",
+        body: "The client is paying for this job. Production opens up once payment is in — do not start printing yet.",
+      };
+    case "initial_payment_review":
+      return {
+        title: "GRIDGO is checking the payment",
+        body: "The client has sent their payment and Operations is confirming it. You will be able to start production here as soon as they do.",
       };
     case "downpayment_review":
       return {

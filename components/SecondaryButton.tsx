@@ -8,6 +8,7 @@ type Props = {
   disabled?: boolean;
   /** A second, smaller line under the verb, in the shop's own language (as on `PrimaryButton`). */
   hint?: string;
+  testID?: string;
 };
 
 /**
@@ -15,9 +16,10 @@ type Props = {
  *
  * Stays monochrome so the single yellow CTA keeps its meaning.
  */
-export function SecondaryButton({ label, accessibilityLabel, onPress, disabled, hint }: Props) {
+export function SecondaryButton({ label, accessibilityLabel, onPress, disabled, hint, testID }: Props) {
   return (
     <Pressable
+      testID={testID}
       onPress={onPress}
       disabled={disabled}
       accessibilityRole="button"
