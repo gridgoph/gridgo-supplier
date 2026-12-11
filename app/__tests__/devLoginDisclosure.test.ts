@@ -3,16 +3,13 @@ import { existsSync, mkdtempSync, readFileSync, readdirSync, statSync } from "no
 import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 
-import { DEV_LOGIN } from "@/lib/devLogin";
-
 const ROOT = resolve(__dirname, "../..");
-const GUARDED_MODULE = resolve(ROOT, "lib/devLogin.ts");
 
-/** Official Clerk supplier used by the __DEV__ prefill. */
+/** Address from the retired sign-in prefill. */
 const OFFICIAL_DEV_EMAIL = "markdavidprado@gmail.com";
 /** Retired demo domains. No `g` flag: reused with `.test()`. */
 const RETIRED_ACCOUNT_ADDRESS = /[A-Za-z0-9._%+-]+@gridgo\.(?:ph|local)\b/;
-/** The local fixture password from gridgo-api demo-fixtures. */
+/** Password from the retired fixture. */
 const DEMO_PASSWORD = "Ilovegridgo-0990";
 
 function sourceFiles(dir: string): string[] {
@@ -24,19 +21,9 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-/**
- * The captain signs in dozens of times a day. The credentials that make that
- * one tap live only behind `__DEV__`, so a release build cannot contain them.
- *
- * `scripts/assert-no-dev-credentials.mjs` proves the emitted export, but it can
- * only run after a production bundle. These assertions run on every `npm test`,
- * so a reintroduction is caught at review time and the export assertion is the
- * backstop rather than the first line of defence.
- */
 describe("dev login credential disclosure", () => {
-  it("keeps every demo address and the fixture password in the guarded module", () => {
+  it("keeps demo addresses and the fixture password out of app source", () => {
     const offenders = sourceFiles(ROOT)
-      .filter((file) => file !== GUARDED_MODULE)
       .filter((file) => {
         // Scripts that *assert* absence must name the strings they hunt for.
         if (file.startsWith(join(ROOT, "scripts"))) return false;
@@ -52,28 +39,8 @@ describe("dev login credential disclosure", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("drops the guarded module's credentials via a build-time __DEV__ branch", () => {
-    const source = readFileSync(GUARDED_MODULE, "utf8");
-
-    // Metro substitutes __DEV__, folding the false branch to a constant null.
-    // A runtime flag would still ship the literals inside the bundle.
-    expect(source).toContain("__DEV__");
-    expect(source).toMatch(/__DEV__\s*\?\s*\{/);
-    expect(source).toMatch(/:\s*null/);
-    // Inline in the true branch — not a hoisted module constant outside it.
-    expect(source).toContain(OFFICIAL_DEV_EMAIL);
-    expect(source).toContain(DEMO_PASSWORD);
-  });
-
-  it("uses the official Clerk supplier", () => {
-    // Jest is a development runtime, so the true branch is live.
-    expect(DEV_LOGIN).not.toBeNull();
-    expect(DEV_LOGIN!.email).toBe(OFFICIAL_DEV_EMAIL);
-    expect(DEV_LOGIN!.password).toBe(DEMO_PASSWORD);
-  });
-
   it(
-    "strips the demo address and password from a production export",
+    "keeps demo credentials out of a production export",
     () => {
       const outDir = mkdtempSync(join(tmpdir(), "gridgo-supplier-prod-"));
       // Platform-agnostic JS bundle. Hermes bytecode would need disassembly;

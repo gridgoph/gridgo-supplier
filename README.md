@@ -17,7 +17,7 @@ The mobile app also includes schedule, capacity, accreditation, and the shop’s
 
 Use Node.js 22.13 or newer, the minimum for [Expo SDK 57](https://docs.expo.dev/versions/v57.0.0/).
 
-Clerk provides identity; **gridgo-api** provides supplier data and authorization. Set `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` for your Clerk instance before starting Metro. The local supplier fixture is available only in development builds. Supabase and PayMongo are not app dependencies.
+Clerk provides identity; **gridgo-api** provides supplier data and authorization. Set `EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY` for your Clerk instance before starting Metro. Supabase and PayMongo are not app dependencies.
 
 ```bash
 # terminal 1
