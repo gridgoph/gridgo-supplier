@@ -50,34 +50,39 @@ export default function AddProductsCategoryScreen() {
   // second removal while it is open does not ask again.
   usePreventRemove(hasEntries && !completed && !leaving, ({ data }) => {
     void askLeaveVisit("self").then((leave) => {
-      // Stand the guard down first; the same removal goes through on the next render.
+      // Stand the guard down first; the same removal goes through on a later turn.
       if (leave) setLeaveAction(data.action);
     });
   });
 
+  // Every way out of the flow (Leave here, Leave from a later step, a confirmed save) waits a
+  // turn: standing a leave guard down changes its screen's header, and removing the screen in
+  // the same turn put that change after the removal in one native batch, which crashed Android
+  // (react-native-screens asserts on a header whose screen has left the stack; production
+  // switch-on, 11 Dec 2026).
   useEffect(() => {
-    if (leaveAction) navigation.dispatch(leaveAction);
+    if (!leaveAction) return;
+    const leave = setTimeout(() => navigation.dispatch(leaveAction), 0);
+    return () => clearTimeout(leave);
   }, [leaveAction, navigation]);
 
   // A later step asked and the shop said Leave: one targeted pop takes this screen and every step
   // above it off, landing on the screen the shop started from (review B3).
   useEffect(() => {
     if (leaving !== "flow") return;
-    const parent = navigation.getParent();
-    const exit = visitExit(navigation.getState() as StackStateLike, parent?.getState() as StackStateLike | undefined);
-    if (!exit) return;
-    (exit.on === "parent" && parent ? parent : navigation).dispatch(exit.action);
+    const leave = setTimeout(() => {
+      const parent = navigation.getParent();
+      const exit = visitExit(navigation.getState() as StackStateLike, parent?.getState() as StackStateLike | undefined);
+      if (!exit) return;
+      (exit.on === "parent" && parent ? parent : navigation).dispatch(exit.action);
+    }, 0);
+    return () => clearTimeout(leave);
   }, [leaving, navigation]);
 
   // A confirmed save ends the flow wherever the shop is in it: the steps come
   // off the stack and the result takes this screen's place, so back from the
-  // result goes where the shop came from (review B3).
-  //
-  // On the next turn, not this one: `completed` stands down this screen's and Review's leave
-  // guards, and React Navigation answers that by changing both screens' headers. Removing them
-  // in the same turn put that header change after their removal in one native batch, and
-  // Android crashed (react-native-screens asserts on a header whose screen has left the stack;
-  // production switch-on, 11 Dec 2026).
+  // result goes where the shop came from (review B3). On the next turn, like Leave above:
+  // `completed` stands down this screen's and Review's guards.
   useEffect(() => {
     if (!completed) return;
     const leave = setTimeout(() => {
