@@ -666,6 +666,33 @@ describe("B3: Leave lands where the shop started, through the real stack router"
     expect(routesAfter(rootStack(shop), parentNavigation.dispatch.mock.calls[0][0])).toEqual(["(tabs)"]);
   });
 
+  // Production switch-on, 11 Dec 2026: `leaving` stands down this screen's and Review's guards,
+  // which changes both headers; removing them in that same turn crashed Android. Jest has no
+  // native stack: this pins the app's half, that the pop waits for a later turn.
+  it("pops on a later turn than the one that stands the guards down", async () => {
+    const shop = shopStack(["[id]", "add-products/index", "add-products/[category]", "add-products/prices", "add-products/files", "add-products/review"]);
+    (askConfirm as jest.Mock).mockResolvedValue(true);
+    await openVisit(SERVER.newListing.before);
+    navigation.getState.mockReturnValue(shop);
+    parentNavigation.getState.mockReturnValue(rootStack(shop));
+    const category = await render(<AddProductsCategoryScreen />);
+    jest.useFakeTimers();
+    try {
+      await act(async () => {
+        await askLeaveVisit("flow");
+      });
+      expect(useAddProducts.getState().leaving).toBe("flow");
+      expect(navigation.dispatch).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.runOnlyPendingTimers();
+      });
+      expect(routesAfter(shop, navigation.dispatch.mock.calls[0][0])).toEqual(["[id]"]);
+    } finally {
+      jest.useRealTimers();
+    }
+    await category.unmount();
+  });
+
   it("leaves from an earlier step too: only Category and above go", async () => {
     const shop = shopStack(["[id]", "add-products/index", "add-products/[category]", "add-products/prices"]);
     await leaveFrom(shop);

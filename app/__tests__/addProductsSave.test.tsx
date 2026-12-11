@@ -477,6 +477,33 @@ describe("navigation", () => {
   });
 });
 
+describe("Leave waits a turn after the guard stands down (production switch-on, 11 Dec 2026)", () => {
+  // Standing the guard down changes the screen's header; removing the screen in that same turn
+  // crashed Android (react-native-screens). Jest has no native stack: this pins the app's half.
+  it("removes the first screen only on a later turn than the one that releases its guard", async () => {
+    (askConfirm as jest.Mock).mockResolvedValue(true);
+    const view = await render(<AddProductsCategoryScreen />);
+    await waitFor(() => expect(useAddProducts.getState().catalogue).not.toBeNull());
+    await act(async () => useAddProducts.getState().toggle("marketing_collateral", "ap_flyers"));
+    const guard = mockPreventRemove.at(-1)!;
+    expect(guard.prevent).toBe(true);
+
+    jest.useFakeTimers();
+    try {
+      await act(async () => guard.callback!({ data: { action: { type: "POP" } } }));
+      expect(mockPreventRemove.at(-1)?.prevent).toBe(false);
+      expect(navigation.dispatch).not.toHaveBeenCalled();
+      await act(async () => {
+        jest.runOnlyPendingTimers();
+      });
+      expect(navigation.dispatch).toHaveBeenCalledWith({ type: "POP" });
+    } finally {
+      jest.useRealTimers();
+    }
+    await view.unmount();
+  });
+});
+
 describe("the switch", () => {
   it("hands Files and Review to today's flow when the switch is off, saving nothing", async () => {
     (api.getSettings as jest.Mock).mockResolvedValue({ addProducts: { shopFlowEnabled: false } });
