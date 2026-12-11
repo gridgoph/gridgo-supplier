@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), back: jest.fn() },
@@ -41,6 +41,7 @@ function item(overrides: Record<string, unknown> = {}) {
   return {
     id: "item_1",
     version: 3,
+    supplierServiceId: "svc_1",
     name: "A3 prints",
     basePriceMinor: 1000,
     pricingUnit: "per_page",
@@ -63,7 +64,9 @@ describe("a product's quick actions", () => {
     (getCatalogItem as jest.Mock).mockResolvedValue(item());
     // No `operational`: the phone's own standing, as on an older GRIDGO.
     (getSupplierReadiness as jest.Mock).mockResolvedValue({});
-    (listMyCatalogServices as jest.Mock).mockResolvedValue({ services: [] });
+    (listMyCatalogServices as jest.Mock).mockResolvedValue({
+      services: [{ id: "svc_1", categoryCode: "marketing_collateral", state: "live" }],
+    });
     useSession.setState({ user: { id: "u1", role: "supplier", verificationStatus: "approved" } as never });
   });
 
@@ -78,6 +81,16 @@ describe("a product's quick actions", () => {
 
     await screen.findByRole("switch", { name: "Show to clients" });
     expect(await screen.findByText("Live. Hiding is instant. Your prices are kept.")).toBeTruthy();
+  });
+
+  it("names no standing under the switch when the product's category line could not be read", async () => {
+    (listMyCatalogServices as jest.Mock).mockRejectedValue(new Error("offline"));
+    view = await render(<ProductActionsSheet />);
+
+    await screen.findByRole("switch", { name: "Show to clients" });
+    await waitFor(() => expect(listMyCatalogServices).toHaveBeenCalled());
+    expect(screen.queryByText(/^On, /)).toBeNull();
+    expect(screen.queryByText(/^Live\./)).toBeNull();
   });
 
   // Production switch-on, 11 Dec 2026: an Add products listing just saved,

@@ -107,9 +107,13 @@ export default function ProductActionsSheet() {
   }, [version]);
 
   // The product's chip on My shop, said under the switch.
-  const standing = listing && services
-    ? boardStanding(listing, boardContextFor(listing, services), shopApproved, listingReadinessFor(readiness, listing.id))
-    : null;
+  // Not judged without the product's category line (a read that failed returns none): its file
+  // types would look missing and a live product would read "not ready".
+  const context = listing && services ? boardContextFor(listing, services) : null;
+  const standing =
+    listing && context && context.serviceLive !== null
+      ? boardStanding(listing, context, shopApproved, listingReadinessFor(readiness, listing.id))
+      : null;
 
   // Showing a product again is not a submission: the switch is only here for
   // one GRIDGO already approved (or a template product), so its photos were

@@ -249,7 +249,7 @@ export default function TemplateProductScreen() {
               actionLabel="Try again"
               onAction={() => void load()}
               secondaryLabel={id ? "Open the full product builder" : undefined}
-              onSecondary={id ? () => router.replace({ pathname: "/shop/[id]", params: { id } }) : undefined}
+              onSecondary={id ? () => router.replace({ pathname: "/shop/[id]", params: { id, full: "1" } }) : undefined}
             />
           ) : (
             <>
