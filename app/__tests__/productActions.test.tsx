@@ -14,6 +14,8 @@ jest.mock("@/lib/api", () => ({
   getCatalogItem: jest.fn(),
   updateCatalogItem: jest.fn(),
   deleteCatalogItem: jest.fn(),
+  getSupplierReadiness: jest.fn(),
+  listMyCatalogServices: jest.fn(),
 }));
 
 jest.mock("@/store/sheets", () => ({
@@ -23,11 +25,18 @@ jest.mock("@/store/sheets", () => ({
 }));
 
 import ProductActionsSheet from "@/app/product-actions";
-import { deleteCatalogItem, getCatalogItem, updateCatalogItem } from "@/lib/api";
+import {
+  deleteCatalogItem,
+  getCatalogItem,
+  getSupplierReadiness,
+  listMyCatalogServices,
+  updateCatalogItem,
+} from "@/lib/api";
+import { useSession } from "@/store/session";
 import { askConfirm, askPhotoPolicy } from "@/store/sheets";
 import { ensurePhotoPolicy, usePhotoPolicy } from "@/store/photoPolicy";
 
-/** An approved listing on the board, as GRIDGO sends it. */
+/** An approved, complete listing on the board, as GRIDGO sends it. */
 function item(overrides: Record<string, unknown> = {}) {
   return {
     id: "item_1",
@@ -35,10 +44,13 @@ function item(overrides: Record<string, unknown> = {}) {
     name: "A3 prints",
     basePriceMinor: 1000,
     pricingUnit: "per_page",
+    subcategoryCode: "flyers",
+    fileFormatMode: "override",
+    formatCodes: ["pdf"],
     active: true,
     reviewStatus: "approved",
     hasApprovedVersion: true,
-    photos: [],
+    photos: [{ id: "ph_1", fileId: "file_1" }],
     ...overrides,
   };
 }
@@ -49,11 +61,63 @@ describe("a product's quick actions", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     (getCatalogItem as jest.Mock).mockResolvedValue(item());
+    // No `operational`: the phone's own standing, as on an older GRIDGO.
+    (getSupplierReadiness as jest.Mock).mockResolvedValue({});
+    (listMyCatalogServices as jest.Mock).mockResolvedValue({ services: [] });
+    useSession.setState({ user: { id: "u1", role: "supplier", verificationStatus: "approved" } as never });
   });
 
   afterEach(async () => {
     await view?.unmount();
     view = undefined;
+    useSession.setState({ user: null });
+  });
+
+  it("says Live under the switch for a product clients can order", async () => {
+    view = await render(<ProductActionsSheet />);
+
+    await screen.findByRole("switch", { name: "Show to clients" });
+    expect(await screen.findByText("Live. Hiding is instant. Your prices are kept.")).toBeTruthy();
+  });
+
+  // Production switch-on, 11 Dec 2026: an Add products listing just saved,
+  // with no sample photo and waiting for its first check, read "Live".
+  it("never calls a product Live that is on but not ready yet", async () => {
+    (getCatalogItem as jest.Mock).mockResolvedValue(
+      item({
+        name: "Business cards",
+        reviewStatus: "pending",
+        hasApprovedVersion: false,
+        photos: [],
+        template: { templateId: "tpl_cards", managed: true, shopConfirmed: true, readyTime: "next_day" },
+      }),
+    );
+    view = await render(<ProductActionsSheet />);
+
+    const toggle = await screen.findByRole("switch", { name: "Show to clients" });
+    expect(toggle.props.accessibilityState?.checked ?? toggle.props.value).toBe(true);
+    expect(await screen.findByText(/^On, not ready yet\. Add at least one sample photo/)).toBeTruthy();
+    expect(screen.queryByText(/^Live\./)).toBeNull();
+  });
+
+  it("takes GRIDGO's word for a product that is on and still being checked", async () => {
+    (getSupplierReadiness as jest.Mock).mockResolvedValue({
+      operational: {
+        ready: false,
+        missing: [],
+        listings: [
+          {
+            catalogItemId: "item_1",
+            ready: false,
+            missing: [{ code: "photo", message: "Attach at least one fully uploaded listing photo." }],
+          },
+        ],
+      },
+    });
+    view = await render(<ProductActionsSheet />);
+
+    expect(await screen.findByText("On, not ready yet. Attach at least one fully uploaded listing photo.")).toBeTruthy();
+    expect(screen.queryByText(/^Live\./)).toBeNull();
   });
 
   it("hides it from clients, keeps its prices, and offers Undo", async () => {

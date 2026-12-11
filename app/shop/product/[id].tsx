@@ -302,7 +302,7 @@ export default function TemplateProductScreen() {
               value={listing.onTheBoard}
               onChange={(next) => void toggleLive(next)}
               label={SHOW_LABEL}
-              hint={showHint(listing.onTheBoard)}
+              hint={showHint(listing.onTheBoard, { live: standing.label === "Live", label: standing.label })}
               disabled={busy != null}
             />
           </View>
