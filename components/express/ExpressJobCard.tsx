@@ -12,19 +12,22 @@ import { OnTheWayCard } from "@/components/express/OnTheWayCard";
 import { OrderReference } from "@/components/OrderReference";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { ReadyWaitsOnPayment } from "@/components/express/ReadyWaitsOnPayment";
+import { SecondaryButton } from "@/components/SecondaryButton";
 import { StatusChip } from "@/components/StatusChip";
 import { useExpressCard } from "@/hooks/useExpressCard";
 import { useNow } from "@/hooks/useNow";
 import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { acceptWindow, acceptWindowTickMs, formatCountdown } from "@/lib/acceptWindow";
+import { clientChatOf } from "@/lib/clientChat";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
 import { orderDesignLinks } from "@/lib/designLink";
 import { expressGroup, fileReplacement, pinHandover, replacementStatus, unpaidReplacementOutcome } from "@/lib/expressOrder";
+import { presentJobStatus } from "@/lib/jobState";
 import { isDiscussing, priceDiscussionOf } from "@/lib/priceDiscussion";
 import { ASK_PRICE_UNPAID_LINE, isAskPriceJob, isAwaitingPrices } from "@/lib/askPrice";
 import { expressAlertHref } from "@/lib/expressAlert";
-import { counterWorkLine, expressDueLine, expressStage, fulfilmentLine, paymentLine, settingsLine, workLine } from "@/lib/todo";
+import { counterWorkLine, expressDueLine, expressStage, fulfilmentLine, paymentLine, paymentLineBeside, settingsLine, workLine } from "@/lib/todo";
 import { useHomePrinter } from "@/store/homePrinter";
 
 type Props = {
@@ -54,6 +57,9 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   const now = useNow(acceptWindowTickMs(acceptWindow(job)));
   const window = acceptWindow(job, now);
   const offer = stage === "offer";
+  const awaitingPayment = stage === "awaiting_payment";
+  const awaitingStatus = awaitingPayment ? presentJobStatus(job) : null;
+  const clientChat = awaitingPayment ? clientChatOf(job) : null;
   const expired = card.expired || window.kind === "expired";
   const due = expressDueLine(job, now);
   const settings = settingsLine(job);
@@ -68,7 +74,12 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   const discussing = isDiscussing(discussion);
   const askJob = offer && isAskPriceJob(job);
   // Nothing is paid on an Ask price offer until the client agrees the shop's price.
-  const paid = askJob && discussion?.status !== "agreed" ? ASK_PRICE_UNPAID_LINE : paymentLine(job);
+  const paid =
+    askJob && discussion?.status !== "agreed"
+      ? ASK_PRICE_UNPAID_LINE
+      : awaitingStatus
+        ? paymentLineBeside(job, awaitingStatus.label)
+        : paymentLine(job);
   // The job's own price is unset while an Ask price is being agreed: the shop's offer is what it earns.
   const price = askJob ? discussion?.offer?.newPrice.printingMinor ?? null : job.supplierPriceMinor;
   // Ask price (gridgo-api#530): no listed price yet, so the minute is for naming one, not for Accept.
@@ -99,7 +110,7 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
   return (
     <View
       className="gap-4 rounded-card border-2 border-accent bg-surface-high p-4"
-      testID={offer ? "express-offer-card" : "express-working-card"}
+      testID={offer ? "express-offer-card" : awaitingPayment ? "express-awaiting-payment-card" : "express-working-card"}
     >
       <View className="flex-row flex-wrap items-center justify-between gap-2">
         {offer ? (
@@ -109,7 +120,13 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
           </View>
         ) : (
           <View className="max-w-full flex-row flex-wrap items-center gap-2">
-            {stopped ? <StatusChip {...stopped} /> : <StatusChip tone="success" icon="circle-check" label="Accepted" />}
+            {stopped ? (
+              <StatusChip {...stopped} />
+            ) : awaitingStatus ? (
+              <StatusChip {...awaitingStatus} />
+            ) : (
+              <StatusChip tone="success" icon="circle-check" label="Accepted" />
+            )}
             <OrderReference id={job.id} />
           </View>
         )}
@@ -212,6 +229,21 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
               onPress={() => router.push({ pathname: "/job/[id]/decline", params: { id: job.id } })}
             />
           </View>
+        </View>
+      ) : awaitingPayment ? (
+        <View className="gap-3" testID="express-card-awaiting-payment">
+          <Text className="text-body text-text-secondary">
+            {job.state === "initial_payment_review"
+              ? "GRIDGO is checking the client's payment. Do not start printing yet."
+              : "Waiting for the client to pay. Do not start printing yet."}
+          </Text>
+          {clientChat?.status !== "unavailable" ? (
+            <SecondaryButton
+              label="Open chat"
+              onPress={() => router.push({ pathname: "/job/[id]/client-messages", params: { id: job.id } })}
+              testID="express-card-open-chat"
+            />
+          ) : null}
         </View>
       ) : job.state === "payment_authorized" ? (
         <PrimaryButton label="Print" onPress={() => router.push({ pathname: "/job/[id]/print", params: { id: job.id } })} />

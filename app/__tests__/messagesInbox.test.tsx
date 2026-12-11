@@ -110,3 +110,52 @@ it("reads the inbox again when a reply the shop sent lands after it went back", 
   await waitFor(() => expect(screen.queryByText("No reply yet · 1 min")).toBeNull());
   expect(screen.getByText("Ready na po.", { exact: false })).toBeTruthy();
 });
+
+it("shows an accepted Express job awaiting payment in the shared inbox with Waiting for payment and opens its chat", async () => {
+  const awaitingThread = parseShopInbox({
+    threads: [
+      {
+        orderId: "ord_awaiting",
+        orderNumber: "EX-1088",
+        status: "awaiting_initial_payment",
+        clientFirstName: "Alex",
+        chat: { status: "open" },
+        updatedAt: minutesAgo(1),
+        unread: 0,
+        needsReply: false,
+        unansweredSince: null,
+        owner: { firstName: "Bea", mine: true },
+        followedUpBy: [],
+        lastMessage: {
+          id: "m3",
+          senderLabel: "Bea · Sample Print Hub",
+          senderFirstName: "Bea",
+          systemEvent: "accepted",
+          body: "Bea accepted the order",
+          mine: true,
+          createdAt: minutesAgo(1),
+          attachments: [],
+        },
+      },
+    ],
+    unreadCount: 0,
+    nextOffset: null,
+  });
+  const awaitingJob = {
+    id: "ord_awaiting",
+    title: "Express documents",
+    state: "awaiting_initial_payment",
+    orderType: "express",
+    expressOrder: { printSettings: [{ fileId: "f", pages: { total: 20, printed: 20 }, copies: 1, colour: "bw", paper: "a4" }] },
+  } as unknown as api.Order;
+  jest.mocked(api.getShopChats).mockResolvedValue(awaitingThread);
+  jest.mocked(api.listJobs).mockResolvedValue([awaitingJob]);
+
+  await render(<MessagesScreen />);
+  expect(await screen.findByText("EX-1088 · 20 pages · Waiting for payment")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Alex"));
+  expect(router.push).toHaveBeenCalledWith({
+    pathname: "/job/[id]/client-messages",
+    params: { id: "ord_awaiting", client: "Alex" },
+  });
+});

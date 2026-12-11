@@ -145,6 +145,12 @@ describe("supplier chat history", () => {
       params: { thread: "3d2c1b0a-9e8d-4c3b-8a21-234567890abc" },
     });
   });
+
+  it("links to Client messages so an Owner tapping Chat can still reach client conversations", async () => {
+    await renderInSafeArea(<ChatListScreen />);
+    fireEvent.press(await screen.findByTestId("chat-client-messages"));
+    expect(mockPush).toHaveBeenCalledWith("/(tabs)/messages");
+  });
 });
 
 describe("a supplier chat thread route", () => {
