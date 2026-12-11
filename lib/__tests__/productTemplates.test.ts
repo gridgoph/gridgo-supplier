@@ -1,5 +1,6 @@
 import { normalizeListing } from "@/lib/listings";
 import {
+  addProductsSavedRows,
   checkProductsLine,
   draftRows,
   fromPriceLine,
@@ -243,5 +244,56 @@ describe("an older product hidden until priced", () => {
       "/shop/product/sci_3",
     );
     expect(productHref(normalizeListing({ id: "sci_4", name: "Old", template: { templateId: "tpl_flyers" } })!)).toBe("/shop/sci_4");
+  });
+});
+
+describe("Add products saved price table", () => {
+  it("reads saved options from the listing and keeps flagged rows and extra saved prices", () => {
+    const listing = normalizeListing({
+      id: "sci_cards",
+      name: "Business cards",
+      basePriceMinor: 30000,
+      pricingUnit: "per_package",
+      packageQty: 100,
+      unitName: "box",
+      optionGroups: [
+        {
+          id: "sci_cards_template_variants",
+          name: "Option",
+          kind: "spec",
+          required: true,
+          sortOrder: 0,
+          options: [
+            { id: "sco_1", label: "Standard / One side", priceModifierMinor: 0, active: true, sortOrder: 0 },
+            { id: "sco_2", label: "Standard / Two sides", priceModifierMinor: 15000, active: true, sortOrder: 1 },
+          ],
+        },
+      ],
+      template: {
+        addProductsServiceId: "ap_business_cards",
+        managed: true,
+        groupId: "sci_cards_template_variants",
+        optionKeys: { sco_1: "standard.one_side", sco_2: "standard.two_sides" },
+        priceCheck: { flags: [{ optionKey: "standard.two_sides" }] },
+        table: {
+          rowHeader: "Paper",
+          rows: [{ key: "matte", label: "Matte" }],
+          columns: [{ key: "one_side", label: "One side" }],
+          extraAxis: null,
+        },
+      },
+    })!;
+
+    expect(
+      addProductsSavedRows(listing, [
+        { optionKey: "standard.one_side", priceMinor: 30000 },
+        { optionKey: "standard.two_sides", priceMinor: 45000 },
+        { optionKey: "matte.one_side", priceMinor: 38000 },
+      ]),
+    ).toEqual([
+      { key: "standard.one_side", label: "Standard / One side", priceMinor: 30000, flagged: false },
+      { key: "standard.two_sides", label: "Standard / Two sides", priceMinor: 45000, flagged: true },
+      { key: "matte.one_side", label: "Matte / One side", priceMinor: 38000, flagged: false },
+    ]);
   });
 });

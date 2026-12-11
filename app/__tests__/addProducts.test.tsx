@@ -714,4 +714,36 @@ describe("Visit isolation, acting context changes and Prices placeholder (B3)", 
     expect(screen.queryByTestId("add-products-price-next")).toBeNull();
     await coldOkView.unmount();
   });
+
+  it("opens a saved service's Prices step directly when launched from its product page, and goes back when switched off", async () => {
+    const withAddedFlyers = {
+      ...SAMPLE_ADD_PRODUCTS_PAYLOAD,
+      services: SAMPLE_ADD_PRODUCTS_PAYLOAD.services.map((svc) =>
+        svc.id === "ap_flyers" ? { ...svc, addedItemIds: ["sci_flyers_1"] } : svc,
+      ),
+    };
+    (api.getAddProducts as jest.Mock).mockResolvedValueOnce(withAddedFlyers);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ from: "product", service: "ap_flyers" });
+
+    const view = await render(<AddProductsCategoryScreen />);
+    await waitFor(() =>
+      expect(router.push).toHaveBeenCalledWith({
+        pathname: "/shop/add-products/prices",
+        params: { services: "ap_flyers" },
+      }),
+    );
+    expect(useAddProducts.getState().editSaved).toBe(true);
+    await view.unmount();
+
+    jest.clearAllMocks();
+    useAddProducts.getState().reset();
+    useAddProducts.setState({ activeScreens: 0 });
+    (api.getSettings as jest.Mock).mockResolvedValueOnce({ addProducts: { shopFlowEnabled: false } });
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ from: "product", service: "ap_flyers" });
+
+    const offView = await render(<AddProductsCategoryScreen />);
+    await waitFor(() => expect(router.back).toHaveBeenCalled());
+    expect(router.replace).not.toHaveBeenCalled();
+    await offView.unmount();
+  });
 });

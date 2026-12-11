@@ -21,7 +21,14 @@ import {
   type ProductionTimeReview,
 } from "@/lib/productionDays";
 import { listingOwnSteps, type ListingReadiness } from "@/lib/readiness";
-import { readStockPhotoUrl, readTemplateFacts, type TemplateFacts } from "@/lib/productTemplates";
+import {
+  PRICE_CHECK_REVISION_NOTE,
+  PRICE_CHECK_TODAY_LABEL,
+  PRICE_CHECK_TODAY_NOTE,
+  readStockPhotoUrl,
+  readTemplateFacts,
+  type TemplateFacts,
+} from "@/lib/productTemplates";
 import { readPrintLayouts, type PrintLayoutCode } from "@/lib/printLayout";
 import { EXPRESS_LAYOUT_ERROR_CODE } from "@/lib/express";
 import { readExpressPricing, type ExpressPricing } from "@/lib/expressPlanPricing";
@@ -286,6 +293,8 @@ export type Listing = {
   basePriceMinor: number;
   pricingUnit: PricingUnit;
   packageQty: number | null;
+  /** The shop's chosen unit noun on Add products listings ("box", "pack", "dozen"…), absent on legacy listings and older servers. */
+  unitName?: string | null;
   /** Required by an area or length unit, meaningless to the others. */
   measureUnit: MeasureUnit | null;
   /** Smallest size the shop bills for, in thousandths of `measureUnit`. */
@@ -340,6 +349,8 @@ export type Listing = {
   expressPricing?: ExpressPricing;
   /** The least the shop will run. */
   minimumOrderQuantity: number | null;
+  /** Minimum order in pieces on Add products listings (`minimumOrderQuantity * packageQty` for packs), absent on older servers. */
+  minimumOrderPieces?: number | null;
   priceTiers: PriceTier[];
   speedTiers: SpeedTier[];
   turnaroundMode: TurnaroundMode;
@@ -657,6 +668,8 @@ export function normalizeListing(body: unknown, index = 0): Listing | null {
     str(pick(raw, "fileFormatMode", "file_format_mode")) === "override" ? "override" : "inherit";
   const time = readListingTime(raw);
   const expressPricing = readExpressPricing(pick(raw, "expressPricing", "express_pricing"));
+  const unitName = str(pick(raw, "unitName", "unit_name"));
+  const minimumOrderPieces = num(pick(raw, "minimumOrderPieces", "minimum_order_pieces"));
 
   return {
     id,
@@ -668,6 +681,7 @@ export function normalizeListing(body: unknown, index = 0): Listing | null {
     basePriceMinor: num(pick(raw, "basePriceMinor", "base_price_minor")) ?? 0,
     pricingUnit,
     packageQty: num(pick(raw, "packageQty", "package_qty")),
+    ...(unitName ? { unitName } : {}),
     measureUnit,
     minimumWidthMilli: num(pick(raw, "minimumWidthMilli", "minimum_width_milli")),
     minimumHeightMilli: num(pick(raw, "minimumHeightMilli", "minimum_height_milli")),
@@ -691,6 +705,7 @@ export function normalizeListing(body: unknown, index = 0): Listing | null {
     ...(expressPricing ? { expressPricing } : {}),
     ...(str(pick(raw, "quoteRequestId", "quote_request_id")) ? { quoteListing: true } : {}),
     minimumOrderQuantity: num(pick(raw, "minimumOrderQuantity", "minimum_order_quantity")),
+    ...(minimumOrderPieces != null ? { minimumOrderPieces } : {}),
     priceTiers: readPriceTiers(pick(raw, "priceTiers", "price_tiers")),
     speedTiers: readSpeedTiers(pick(raw, "speedTiers", "speed_tiers")),
     turnaroundMode,
@@ -829,11 +844,93 @@ export function pickLine(group: SpecGroup): string {
   return group.required ? "Pick 1" : "Optional";
 }
 
-/** The unit, in the words a shop and a client both use. */
+const KNOWN_UNIT_NOUNS: Record<string, { singular: string; plural: string }> = {
+  piece: { singular: "piece", plural: "pieces" },
+  pieces: { singular: "piece", plural: "pieces" },
+  page: { singular: "page", plural: "pages" },
+  pages: { singular: "page", plural: "pages" },
+  sheet: { singular: "sheet", plural: "sheets" },
+  sheets: { singular: "sheet", plural: "sheets" },
+  pack: { singular: "pack", plural: "packs" },
+  packs: { singular: "pack", plural: "packs" },
+  box: { singular: "box", plural: "boxes" },
+  boxes: { singular: "box", plural: "boxes" },
+  dozen: { singular: "dozen", plural: "dozens" },
+  dozens: { singular: "dozen", plural: "dozens" },
+  set: { singular: "set", plural: "sets" },
+  sets: { singular: "set", plural: "sets" },
+  pad: { singular: "pad", plural: "pads" },
+  pads: { singular: "pad", plural: "pads" },
+  ream: { singular: "ream", plural: "reams" },
+  reams: { singular: "ream", plural: "reams" },
+  roll: { singular: "roll", plural: "rolls" },
+  rolls: { singular: "roll", plural: "rolls" },
+  book: { singular: "book", plural: "books" },
+  books: { singular: "book", plural: "books" },
+  booklet: { singular: "booklet", plural: "booklets" },
+  booklets: { singular: "booklet", plural: "booklets" },
+  copy: { singular: "copy", plural: "copies" },
+  copies: { singular: "copy", plural: "copies" },
+  pair: { singular: "pair", plural: "pairs" },
+  pairs: { singular: "pair", plural: "pairs" },
+  bundle: { singular: "bundle", plural: "bundles" },
+  bundles: { singular: "bundle", plural: "bundles" },
+};
+
+function normalizedUnitName(unitName: string): string {
+  const trimmed = unitName.trim();
+  const stripped = trimmed.replace(/^per\s+/i, "").trim();
+  return stripped || trimmed;
+}
+
+function endsWithPackageCount(raw: string, packageQty: number): boolean {
+  return new RegExp(`\\bof\\s+${packageQty}$`, "i").test(raw);
+}
+
+function stripTrailingPackageCount(raw: string, packageQty?: number | null): string {
+  if (!packageQty) return raw;
+  const stripped = raw.replace(new RegExp(`\\s+of\\s+${packageQty}$`, "i"), "").trim();
+  return stripped || raw;
+}
+
+function unitDisplayNoun(unitName: string, packageQty?: number | null): { singular: string; plural: string } {
+  const normalized = stripTrailingPackageCount(normalizedUnitName(unitName), packageQty);
+  const known = KNOWN_UNIT_NOUNS[normalized.toLowerCase()];
+  if (known) return known;
+  if (/s$/i.test(normalized)) return { singular: normalized, plural: normalized };
+  if (/(?:sh|ch|x|z)$/i.test(normalized)) return { singular: normalized, plural: `${normalized}es` };
+  return { singular: normalized, plural: `${normalized}s` };
+}
+
+/**
+ * The unit, in the words a shop and a client both use.
+ *
+ * Uses `unitName` when GRIDGO sends it (Add products listings: "per box of 100",
+ * "per dozen", "per roll") and falls back to `pricingUnit` for legacy listings
+ * and older servers.
+ */
 export function unitLine(
-  listing: Pick<Listing, "pricingUnit" | "packageQty" | "measureUnit"> & Pick<Partial<Listing>, "pricedByColour">,
+  listing: Pick<Listing, "pricingUnit" | "packageQty" | "measureUnit"> &
+    Pick<Partial<Listing>, "pricedByColour" | "unitName">,
 ): string {
   if (listing.pricedByColour) return "per sheet";
+  if (typeof listing.unitName === "string" && listing.unitName.trim()) {
+    const raw = normalizedUnitName(listing.unitName);
+    if (listing.pricingUnit === "per_package") {
+      if (raw.toLowerCase() === "dozen" && (!listing.packageQty || listing.packageQty === 12)) {
+        return "per dozen";
+      }
+      if (listing.packageQty) {
+        if (endsWithPackageCount(raw, listing.packageQty)) return `per ${raw}`;
+        const { singular } = unitDisplayNoun(raw);
+        return `per ${singular} of ${listing.packageQty}`;
+      }
+      const { singular } = unitDisplayNoun(raw);
+      return `per ${singular}`;
+    }
+    const { singular } = unitDisplayNoun(raw);
+    return `per ${singular}`;
+  }
   switch (listing.pricingUnit) {
     case "per_package":
       return listing.packageQty ? `per pack of ${listing.packageQty}` : "per pack";
@@ -848,6 +945,60 @@ export function unitLine(
     default:
       return "per piece";
   }
+}
+
+/**
+ * The minimum order with its unit, for the product page (e.g. "1 box of 100
+ * (100 pieces)", "50 pieces", "1 dozen (12 pieces)"). Null when no minimum is
+ * set. Works on older servers without `unitName` or `minimumOrderPieces`.
+ */
+export function minimumOrderLine(
+  listing: Pick<Listing, "pricingUnit" | "packageQty" | "measureUnit" | "minimumOrderQuantity"> &
+    Pick<Partial<Listing>, "unitName" | "minimumOrderPieces">,
+): string | null {
+  const ordered =
+    listing.minimumOrderQuantity != null && listing.minimumOrderQuantity > 0
+      ? listing.minimumOrderQuantity
+      : null;
+  const piecesFromApi =
+    listing.minimumOrderPieces != null && listing.minimumOrderPieces > 0
+      ? listing.minimumOrderPieces
+      : null;
+  if (ordered == null && piecesFromApi == null) return null;
+
+  if (listing.pricingUnit === "per_package" && listing.packageQty && listing.packageQty > 1) {
+    const qty = listing.packageQty;
+    const packs = ordered ?? Math.ceil((piecesFromApi ?? qty) / qty);
+    const pieces = piecesFromApi ?? packs * qty;
+    const rawUnit =
+      typeof listing.unitName === "string" && listing.unitName.trim()
+        ? normalizedUnitName(listing.unitName)
+        : "pack";
+    const noun = unitDisplayNoun(rawUnit, qty);
+    const word = packs === 1 ? noun.singular : noun.plural;
+    const piecesText = `${pieces} ${pieces === 1 ? "piece" : "pieces"}`;
+    if (noun.singular.toLowerCase() === "dozen" && qty === 12) {
+      return `${packs} ${word} (${piecesText})`;
+    }
+    return `${packs} ${word} of ${qty} (${piecesText})`;
+  }
+
+  const count = ordered ?? piecesFromApi!;
+  if (listing.pricingUnit === "per_page") {
+    return `${count} ${count === 1 ? "page" : "pages"}`;
+  }
+  if (listing.pricingUnit === "per_area") {
+    return listing.measureUnit ? `${count} sq.${listing.measureUnit}` : `${count} square units`;
+  }
+  if (listing.pricingUnit === "per_length") {
+    return listing.measureUnit ? `${count} ${listing.measureUnit}` : `${count} units`;
+  }
+  const rawUnit =
+    typeof listing.unitName === "string" && listing.unitName.trim()
+      ? normalizedUnitName(listing.unitName)
+      : "piece";
+  const noun = unitDisplayNoun(rawUnit);
+  return `${count} ${count === 1 ? noun.singular : noun.plural}`;
 }
 
 /** What the shop is choosing between, said plainly, for the price block. */
@@ -1165,7 +1316,7 @@ export type RevisionStanding = {
 
 export type BoardStanding = {
   kind: BoardStandingKind;
-  /** One of `BOARD_STANDING_LABEL`. */
+  /** One of `BOARD_STANDING_LABEL`, except an Add products listing in review, which says "Price check today". */
   label: string;
   tone: StandingTone;
   icon: StandingIcon;
@@ -1301,6 +1452,17 @@ function firstReviewStanding(
       note: "Ready to send. Submit it for review when you want clients to see it.",
     };
   }
+  if (listing.template?.addProductsServiceId) {
+    return {
+      kind: "pending_review",
+      label: PRICE_CHECK_TODAY_LABEL,
+      tone: "info",
+      icon: "clock",
+      note: shopApproved
+        ? PRICE_CHECK_TODAY_NOTE
+        : "The GRIDGO team checks the prices today. Clients see it once your shop and this product are approved.",
+    };
+  }
   return {
     kind: "pending_review",
     label: BOARD_STANDING_LABEL.pending_review,
@@ -1315,6 +1477,16 @@ function firstReviewStanding(
 function revisionStanding(listing: Listing): RevisionStanding | null {
   if (!reviewsListings(listing)) return null;
   if (listing.reviewStatus === "pending") {
+    if (listing.template?.addProductsServiceId) {
+      return {
+        kind: "pending_review",
+        label: PRICE_CHECK_TODAY_LABEL,
+        tone: "info",
+        icon: "clock",
+        note: PRICE_CHECK_REVISION_NOTE,
+        reason: null,
+      };
+    }
     return {
       kind: "pending_review",
       label: BOARD_STANDING_LABEL.pending_review,

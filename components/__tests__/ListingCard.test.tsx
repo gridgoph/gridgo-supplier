@@ -173,6 +173,39 @@ describe("review and take-down on the wall", () => {
     expect(screen.getByText("Pending review")).toBeTruthy();
     await view.unmount();
   });
+
+  it("shows Price check today and the shop's chosen box unit on a pending Add products card", async () => {
+    const addProductsCard: Listing = {
+      ...reviewed,
+      name: "Business cards",
+      subcategoryCode: "business_cards",
+      basePriceMinor: 30000,
+      pricingUnit: "per_package",
+      packageQty: 100,
+      unitName: "box",
+      photos: [],
+      template: {
+        templateId: null,
+        managed: true,
+        shopConfirmed: true,
+        needsPrice: false,
+        readyTime: "2_3_days",
+        unit: "piece",
+        clientTips: [],
+        mergedInto: null,
+        flaggedOptionKeys: [],
+        addProductsServiceId: "ap_business_cards",
+      },
+    };
+    const view = await render(
+      <ListingCard listing={addProductsCard} catalog={null} services={[]} shopApproved onPress={() => undefined} />,
+    );
+    expect(screen.getByText("Price check today")).toBeTruthy();
+    expect(screen.getByText("₱300.00 per box of 100")).toBeTruthy();
+    expect(screen.queryByText(/sample photo/i)).toBeNull();
+    expect(screen.queryByText("Not ready yet")).toBeNull();
+    await view.unmount();
+  });
 });
 
 describe("Check your production time", () => {
