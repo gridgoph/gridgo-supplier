@@ -26,6 +26,7 @@ jest.mock("@/lib/productTemplatesApi", () => ({
   setLive: jest.fn(),
 }));
 
+import { router } from "expo-router";
 import TemplateProductScreen from "@/app/shop/product/[id]";
 import { normalizeListing } from "@/lib/listings";
 import { normalizeCatalogue } from "@/lib/productTemplates";
@@ -56,10 +57,28 @@ const catalogue = normalizeCatalogue({
       machinesNeeded: [],
       addedItemIds: ["sci_1"],
     },
+    {
+      id: "tpl_business_cards",
+      name: "Business cards",
+      description: "Business cards.",
+      categoryCode: "marketing_print",
+      subcategoryCode: "business_cards",
+      group: "marketing",
+      unit: "piece",
+      options: [
+        { key: "matte_single", label: "Standard / Matte / Single-sided" },
+        { key: "gloss_double", label: "Standard / Gloss cardstock / Double-sided" },
+      ],
+      stockPhotos: [{ url: "/product-template-photos/lst_cards.jpg" }],
+      clientTips: ["Send a clear, print-ready PDF."],
+      machinesNeeded: [],
+      addedItemIds: [],
+    },
   ],
   readyTimes: [
     { code: "same_day", label: "Same day" },
     { code: "next_day", label: "Next working day" },
+    { code: "2_3_days", label: "2–3 working days" },
   ],
 });
 
@@ -148,6 +167,103 @@ describe("a GRIDGO template product", () => {
     await fireEvent.press(screen.getByLabelText("Show to clients"));
     await waitFor(() => expect(setLive).toHaveBeenCalledWith(hidden, true));
     expect(await screen.findByText("Live. Clients can order it.")).toBeTruthy();
+    await view.unmount();
+  });
+});
+
+describe("an Add products product page", () => {
+  function addProductsListing(extra: Record<string, unknown> = {}) {
+    return normalizeListing({
+      id: "sci_1",
+      name: "Business cards",
+      subcategoryCode: "business_cards",
+      basePriceMinor: 30000,
+      pricingUnit: "per_package",
+      packageQty: 100,
+      unitName: "box",
+      minimumOrderQuantity: 1,
+      minimumOrderPieces: 100,
+      active: true,
+      version: 1,
+      reviewStatus: "pending",
+      hasApprovedVersion: false,
+      turnaroundMode: "override",
+      turnaroundDays: 3,
+      minimumTurnaroundDays: 2,
+      optionGroups: [
+        {
+          id: "sci_1_template_variants",
+          name: "Option",
+          kind: "spec",
+          required: true,
+          sortOrder: 0,
+          options: [
+            { id: "sco_1", label: "Standard / One side", priceModifierMinor: 0, active: true, sortOrder: 0 },
+          ],
+        },
+      ],
+      template: {
+        addProductsServiceId: "ap_business_cards",
+        managed: true,
+        shopConfirmed: true,
+        readyTime: "2_3_days",
+        unit: "piece",
+        addProductsUnit: { code: "box", packQty: 100 },
+        groupId: "sci_1_template_variants",
+        optionKeys: { sco_1: "standard.one_side" },
+      },
+      ...extra,
+    })!;
+  }
+
+  it("shows the saved price table, unit and minimum order with unit, and never shows unrelated v1 template options", async () => {
+    const listing = addProductsListing();
+    (loadTemplateProduct as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: { listing, prices: [{ optionKey: "standard.one_side", priceMinor: 30000 }] },
+    });
+
+    const view = await render(<TemplateProductScreen />);
+    expect(await screen.findByText("Standard / One side")).toBeTruthy();
+    expect(screen.getByText("₱300.00")).toBeTruthy();
+    expect(screen.getAllByText(/per box of 100/).length).toBeGreaterThan(0);
+    expect(screen.getByText("1 box of 100 (100 pieces)")).toBeTruthy();
+    expect(screen.getByText("Price check today")).toBeTruthy();
+    expect(screen.getByText("2–3 working days")).toBeTruthy();
+
+    // Unrelated v1 template options must never appear or overwrite the saved table.
+    expect(screen.queryByText("Standard / Matte / Single-sided")).toBeNull();
+    expect(screen.queryByText("Standard / Gloss cardstock / Double-sided")).toBeNull();
+    expect(screen.queryByText("Price shows here")).toBeNull();
+    expect(screen.queryByText("GRIDGO photo")).toBeNull();
+
+    // Editing hands off to today's Add products save path, never the v1 template save.
+    await fireEvent.press(screen.getByLabelText("Edit prices and ready time"));
+    expect(router.push).toHaveBeenCalledWith({
+      pathname: "/shop/add-products",
+      params: { from: "product", service: "ap_business_cards" },
+    });
+    expect(saveTemplateProduct).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it("still opens and shows the saved table when the v1 template catalogue has no match or is unavailable", async () => {
+    const listing = addProductsListing({
+      subcategoryCode: "custom_merch",
+      unitName: undefined,
+      minimumOrderPieces: undefined,
+      minimumOrderQuantity: 1,
+    });
+    (loadTemplateCatalogue as jest.Mock).mockResolvedValueOnce({ status: "not_open_yet" });
+    (loadTemplateProduct as jest.Mock).mockResolvedValue({
+      status: "ok",
+      value: { listing, prices: [{ optionKey: "standard.one_side", priceMinor: 30000 }] },
+    });
+
+    const view = await render(<TemplateProductScreen />);
+    expect(await screen.findByText("Standard / One side")).toBeTruthy();
+    // Older server without unitName / minimumOrderPieces falls back to "pack of 100 (100 pieces)".
+    expect(screen.getByText("1 pack of 100 (100 pieces)")).toBeTruthy();
     await view.unmount();
   });
 });

@@ -9,6 +9,7 @@ import {
   fromPriceMinor,
   gridgoNeeds,
   hasRequiredSpec,
+  minimumOrderLine,
   measurementKind,
   multiplierLabel,
   needsPrinterCap,
@@ -520,6 +521,55 @@ describe("how a shop says it sells something", () => {
     expect(unitLine({ ...base, pricingUnit: "whole_job", packageQty: null, measureUnit: null })).toBe("for the whole job");
   });
 
+  it("uses the shop's chosen unitName on Add products listings and falls back cleanly without it", () => {
+    const cards = normalizeListing({
+      id: "sci_cards",
+      name: "Business cards",
+      basePriceMinor: 30000,
+      pricingUnit: "per_package",
+      packageQty: 100,
+      unitName: "box",
+      minimumOrderQuantity: 1,
+      minimumOrderPieces: 100,
+    })!;
+    expect(cards.unitName).toBe("box");
+    expect(cards.minimumOrderPieces).toBe(100);
+    expect(unitLine(cards)).toBe("per box of 100");
+    expect(priceLine(cards)).toBe("₱300.00 per box of 100");
+
+    expect(unitLine({ ...base, pricingUnit: "per_package", packageQty: 12, unitName: "dozen" })).toBe("per dozen");
+    expect(unitLine({ ...base, pricingUnit: "per_package", packageQty: 500, unitName: "Ream of 500" })).toBe("per Ream of 500");
+    expect(unitLine({ ...base, pricingUnit: "per_unit", packageQty: null, unitName: "per roll" })).toBe("per roll");
+    expect(unitLine({ ...base, pricingUnit: "per_unit", packageQty: null, unitName: "sheet" })).toBe("per sheet");
+
+    // Older servers / legacy listings omit unitName and keep "per pack of N".
+    const legacy = normalizeListing({
+      id: "sci_legacy",
+      name: "Flyers",
+      basePriceMinor: 20000,
+      pricingUnit: "per_package",
+      packageQty: 100,
+    })!;
+    expect(legacy.unitName).toBeUndefined();
+    expect(unitLine(legacy)).toBe("per pack of 100");
+
+    // Minimum order with unit (and fallback on older servers without unitName / minimumOrderPieces).
+    expect(minimumOrderLine(cards)).toBe("1 box of 100 (100 pieces)");
+    expect(minimumOrderLine({ ...cards, minimumOrderQuantity: 2, minimumOrderPieces: 200 })).toBe(
+      "2 boxes of 100 (200 pieces)",
+    );
+    expect(
+      minimumOrderLine({ ...base, pricingUnit: "per_package", packageQty: 12, unitName: "dozen", minimumOrderQuantity: 1, minimumOrderPieces: 12 }),
+    ).toBe("1 dozen (12 pieces)");
+    expect(
+      minimumOrderLine({ ...base, pricingUnit: "per_unit", packageQty: null, unitName: "piece", minimumOrderQuantity: 50 }),
+    ).toBe("50 pieces");
+    expect(
+      minimumOrderLine({ ...base, pricingUnit: "per_package", packageQty: 100, minimumOrderQuantity: 1 }),
+    ).toBe("1 pack of 100 (100 pieces)");
+    expect(minimumOrderLine({ ...base, minimumOrderQuantity: null })).toBeNull();
+  });
+
   it("knows which question each unit makes the client answer", () => {
     expect(measurementKind("per_area")).toBe("area");
     expect(measurementKind("per_length")).toBe("length");
@@ -651,17 +701,17 @@ describe("listing review", () => {
   });
 
   // GRIDGO skips the photo blocker for a listing saved from Add products (gridgo-supplier#347).
-  it("never asks an Add products listing for a sample photo GRIDGO does not require", () => {
+  it("never asks an Add products listing for a sample photo and says Price check today while pending", () => {
     const addProducts = {
       ...NEW,
       photos: [],
       template: {
-        templateId: "tpl_cards",
+        templateId: null,
         managed: true,
         shopConfirmed: true,
         needsPrice: false,
-        readyTime: null,
-        unit: null,
+        readyTime: "2_3_days",
+        unit: "piece" as const,
         clientTips: [],
         mergedInto: null,
         flaggedOptionKeys: [],
@@ -669,7 +719,20 @@ describe("listing review", () => {
       },
     };
     expect(gridgoNeeds(addProducts, NOTHING_INHERITED)).not.toContain(PHOTO_NEEDED);
-    expect(boardStanding(addProducts, NOTHING_INHERITED, true).label).toBe("Pending review");
+    expect(boardPrompt([addProducts], [], true).kind).toBe("ready");
+    const standing = boardStanding(addProducts, NOTHING_INHERITED, true);
+    expect(standing.kind).toBe("pending_review");
+    expect(standing.label).toBe("Price check today");
+    expect(standing.note).toBe("The GRIDGO team checks the prices today. It goes live once they do, and we tell you.");
+
+    const waitingShop = boardStanding(addProducts, NOTHING_INHERITED, false);
+    expect(waitingShop.label).toBe("Price check today");
+    expect(waitingShop.note).toContain("shop");
+
+    const editedLive = boardStanding({ ...addProducts, hasApprovedVersion: true }, NOTHING_INHERITED, true);
+    expect(editedLive.kind).toBe("live");
+    expect(editedLive.revision?.label).toBe("Price check today");
+    expect(editedLive.revision?.note).toBe("Clients see your earlier prices until the GRIDGO team checks the new ones.");
   });
 
   it("asks for a required spec before a new listing can be reviewed", () => {
