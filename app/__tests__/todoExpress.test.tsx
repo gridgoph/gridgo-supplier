@@ -97,6 +97,47 @@ it("accepts from the card in one tap", async () => {
   await view.unmount();
 });
 
+it("keeps an accepted Express job awaiting payment on Home with Open chat and Details, never Print", async () => {
+  signIn(owner);
+  const awaiting = express({
+    state: "awaiting_initial_payment",
+    shopAcceptance: { status: "accepted" },
+    payments: { initial: { method: "qr_manual", status: "not_submitted" } },
+    clientShopChat: { status: "open", closesAt: null },
+    expressOrder: { status: "accepted", acceptFlow: 2, printSettings: [print], events: [] },
+  });
+  (listJobs as jest.Mock).mockResolvedValue([awaiting]);
+  const view = await render(<HomeScreen />);
+  expect(await screen.findByTestId("express-awaiting-payment-card")).toBeTruthy();
+  expect(screen.getByText("Waiting for payment")).toBeTruthy();
+  expect(screen.getByText("Waiting for the client to pay. Do not start printing yet.")).toBeTruthy();
+  expect(screen.queryByText("Print")).toBeNull();
+  expect(screen.queryByTestId("express-card-ready")).toBeNull();
+  await fireEvent.press(screen.getByTestId("express-card-open-chat"));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/client-messages", params: { id: awaiting.id } });
+  await fireEvent.press(screen.getByText("Details"));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]", params: { id: awaiting.id } });
+  await view.unmount();
+});
+
+it("shows Checking payment while GRIDGO reviews an Express payment receipt", async () => {
+  signIn(owner);
+  const reviewing = express({
+    state: "initial_payment_review",
+    shopAcceptance: { status: "accepted" },
+    payments: { initial: { method: "qr_manual", status: "pending_confirmation" } },
+    clientShopChat: { status: "open", closesAt: null },
+    expressOrder: { status: "accepted", acceptFlow: 2, printSettings: [print], events: [] },
+  });
+  (listJobs as jest.Mock).mockResolvedValue([reviewing]);
+  const view = await render(<HomeScreen />);
+  expect(await screen.findByTestId("express-awaiting-payment-card")).toBeTruthy();
+  expect(screen.getByText("Checking payment")).toBeTruthy();
+  expect(screen.getByText("GRIDGO is checking the client's payment. Do not start printing yet.")).toBeTruthy();
+  expect(screen.queryByText("Print")).toBeNull();
+  await view.unmount();
+});
+
 it("opens the printing step before offering to mark a paid job ready", async () => {
   signIn(owner);
   const working = express({ state: "payment_authorized", shopAcceptance: null });

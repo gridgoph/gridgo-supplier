@@ -96,6 +96,8 @@ describe("the shared shop inbox", () => {
   });
 
   it("speaks order states in the inbox's words", () => {
+    expect(chatStatusLabel("awaiting_initial_payment")).toBe("Waiting for payment");
+    expect(chatStatusLabel("initial_payment_review")).toBe("Checking payment");
     expect(chatStatusLabel("production")).toBe("Printing");
     expect(chatStatusLabel("ready_for_dispatch")).toBe("Ready");
     expect(chatStatusLabel("completed")).toBe("Picked up");

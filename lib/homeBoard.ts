@@ -285,9 +285,12 @@ export function buildTodo(jobs: Order[], now: Date = new Date()): TodoBoard {
     .sort((a, b) => clock(a, now) - clock(b, now));
   const offered = new Set(offers.map((job) => job.id));
   const working = live.filter((job) => !offered.has(job.id) && expressStage(job) === "working").sort((a, b) => when(a) - when(b));
+  const awaitingPayment = live
+    .filter((job) => !offered.has(job.id) && expressStage(job) === "awaiting_payment")
+    .sort((a, b) => when(a) - when(b));
   // A client walking over (report 83C6494A) is the next thing at the counter: soonest to arrive first.
   const coming = live.filter(clientOnTheWay).sort((a, b) => arrival(a) - arrival(b));
-  const express = [...offers, ...coming, ...working];
+  const express = [...offers, ...coming, ...working, ...awaitingPayment];
   const carded = new Set(express.map((job) => job.id));
   return {
     express,

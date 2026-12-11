@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 import JobsScreen from "@/app/(tabs)/jobs";
 import * as api from "@/lib/api";
 import type { Order, ProductionItem } from "@/lib/api";
@@ -52,4 +52,26 @@ it("tags a finished job under Needs you with what it needs, not Completed (UX re
   expect(await screen.findByText("NEEDS YOU")).toBeTruthy();
   expect(screen.getByText("Photo needed")).toBeTruthy();
   expect(screen.queryByText("Completed")).toBeNull();
+});
+
+it("shows an accepted Express job awaiting payment with Waiting for payment and under the Waiting on client filter", async () => {
+  const awaitingExpress: Order = {
+    ...job,
+    id: "ord_express_awaiting",
+    title: "Express documents",
+    state: "awaiting_initial_payment",
+    orderType: "express",
+    fulfillmentMode: "pickup",
+    supplierPriceMinor: 2400,
+    payments: { initial: { amountMinor: 2400, method: "qr_manual", status: "not_submitted", submittedAt: null, confirmedAt: null, confirmationSource: null } },
+    shopAcceptance: { assignedAt: "2026-12-11T00:52:33Z", deadlineAt: "2026-12-11T00:53:33Z", workingMinutes: 1, status: "accepted" },
+    expressOrder: { status: "accepted", acceptFlow: 2, printSettings: [] },
+  } as Order;
+  jest.mocked(api.listJobs).mockResolvedValue([job, awaitingExpress]);
+  await render(<JobsScreen />);
+  expect(await screen.findByText("Express documents")).toBeTruthy();
+  expect(screen.getByText("Waiting for payment")).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "Waiting on client, 1" }));
+  expect(screen.getByText("Express documents")).toBeTruthy();
+  expect(screen.queryByText("Flyers")).toBeNull();
 });

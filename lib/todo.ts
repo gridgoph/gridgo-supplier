@@ -224,15 +224,19 @@ export function quickAction(order: Order, now: Date = new Date()): QuickAction |
 /* -------------------------------------------------------------------------- */
 /* Express: the card on top                                                    */
 
-export type ExpressStage = "offer" | "working" | "counter";
+export type ExpressStage = "offer" | "awaiting_payment" | "working" | "counter";
 
 /**
- * Where an Express job stands for its card: still an offer, accepted and on
- * the press, or ready and waiting for the client's code.
+ * Where an Express job stands for its card: still an offer, accepted and
+ * waiting on the client's payment, on the press, or ready and waiting for the
+ * client's code.
  */
 export function expressStage(order: Order): ExpressStage | null {
   if (!isExpressDocumentOrder(order)) return null;
   if (order.state === "supplier_assigned") return "offer";
+  if (order.state === "awaiting_initial_payment" || order.state === "initial_payment_review") {
+    return "awaiting_payment";
+  }
   if (["payment_authorized", "production", "supplier_self_qc"].includes(order.state)) return "working";
   if (awaitsCounterCode(order)) return "counter";
   return null;

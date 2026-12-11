@@ -110,3 +110,25 @@ it("reads the inbox again when a reply the shop sent lands after it went back", 
   await waitFor(() => expect(screen.queryByText("No reply yet · 1 min")).toBeNull());
   expect(screen.getByText("Ready na po.", { exact: false })).toBeTruthy();
 });
+
+it("keeps an accepted Express job awaiting payment reachable in Other conversations when the shared inbox has not listed it yet", async () => {
+  const awaiting = {
+    id: "ord_awaiting",
+    title: "Express documents",
+    state: "awaiting_initial_payment",
+    orderType: "express",
+    clientShopChat: { status: "open", closesAt: null },
+    expressOrder: { status: "accepted", acceptFlow: 2, printSettings: [] },
+  } as unknown as api.Order;
+  jest.mocked(api.listJobs).mockResolvedValue([expressJob, awaiting]);
+
+  await render(<MessagesScreen />);
+  expect(await screen.findByText("Express documents")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Express documents"));
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/client-messages", params: { id: "ord_awaiting" } });
+
+  // Filtering the shared inbox to Needs reply must not duplicate threads already listed in All.
+  await fireEvent.press(screen.getByTestId("messages-filter-needs_reply"));
+  await waitFor(() => expect(api.getShopChats).toHaveBeenCalledWith("needs_reply"));
+  expect(screen.queryByText("Express print")).toBeNull();
+});

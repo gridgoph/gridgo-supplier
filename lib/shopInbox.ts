@@ -111,6 +111,11 @@ export function chatStatusLabel(state: string): string {
   switch (state) {
     case "supplier_assigned":
       return "New";
+    case "awaiting_checkout":
+    case "awaiting_initial_payment":
+      return "Waiting for payment";
+    case "initial_payment_review":
+      return "Checking payment";
     case "awaiting_downpayment":
     case "downpayment_review":
     case "payment_authorized":

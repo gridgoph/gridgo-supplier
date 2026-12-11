@@ -201,6 +201,8 @@ describe("what an Express card says", () => {
 
   it("knows each stage", () => {
     expect(expressStage(express())).toBe("offer");
+    expect(expressStage(express({ state: "awaiting_initial_payment" }))).toBe("awaiting_payment");
+    expect(expressStage(express({ state: "initial_payment_review" }))).toBe("awaiting_payment");
     expect(expressStage(express({ state: "payment_authorized" }))).toBe("working");
     expect(expressStage(express({ state: "ready_for_dispatch" }))).toBe("counter");
     expect(expressStage(regular())).toBeNull();
@@ -250,9 +252,10 @@ describe("To do", () => {
   it("puts Express offers then accepted Express jobs on top, and the rest after", () => {
     const offer = express();
     const working = express({ id: "ord_working", state: "payment_authorized", shopAcceptance: null } as never);
+    const awaiting = express({ id: "ord_awaiting", state: "awaiting_initial_payment", shopAcceptance: { status: "accepted" } } as never);
     const counter = express({ id: "ord_counter", state: "ready_for_dispatch", shopAcceptance: null } as never);
-    const board = buildTodo([counter, working, regular({ state: "production" }), offer], NOW);
-    expect(board.express.map((job) => job.id)).toEqual(["ord_express", "ord_working"]);
+    const board = buildTodo([awaiting, counter, working, regular({ state: "production" }), offer], NOW);
+    expect(board.express.map((job) => job.id)).toEqual(["ord_express", "ord_working", "ord_awaiting"]);
     expect(board.after.map((row) => row.orderId).sort()).toEqual(["ord_counter", "ord_regular"]);
   });
 

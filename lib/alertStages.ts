@@ -87,6 +87,9 @@ export const ALERT_STAGES: readonly AlertStage[] = [
     states: [
       "supplier_assigned",
       "supplier_accepted",
+      "awaiting_checkout",
+      "awaiting_initial_payment",
+      "initial_payment_review",
       "awaiting_downpayment",
       "downpayment_review",
     ],
