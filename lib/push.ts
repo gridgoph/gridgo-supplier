@@ -165,6 +165,18 @@ export function devicePlatform(os: string = Platform.OS): DevicePlatform | null 
 export type PushTokenProvider = "fcm" | "apns";
 
 /**
+ * Push features this build can open and answer.
+ *
+ * Sent on every `POST /devices` registration and refresh so GRIDGO offers
+ * build-gated features (starting with Knock, `express_knock`) only to shops
+ * running a build that can handle them, and picks up an upgrade on the next
+ * launch without signing out. Add later capabilities here.
+ */
+export const DEVICE_CAPABILITIES = ["express_knock"] as const;
+
+export type DeviceCapability = (typeof DEVICE_CAPABILITIES)[number];
+
+/**
  * The `tokenProvider` a token from expo-notifications carries.
  *
  * Expo returns Android's FCM token and iOS's **native APNs** token. The server

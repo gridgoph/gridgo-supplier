@@ -22,7 +22,12 @@ import { parsePriceDiscussion, type PriceDiscussion, type PriceReason } from "@/
 import { parseAskPriceForm, parseAskPriceSaved, type AskPriceForm, type AskPriceSaved } from "@/lib/askPrice";
 import { parseShopInbox, type ShopInbox, type ShopInboxFilter } from "@/lib/shopInbox";
 import { parseRiderApproach, type RiderApproach } from "@/lib/riderApproach";
-import { pushTokenProvider, type DevicePlatform, type PushTokenProvider } from "@/lib/push";
+import {
+  DEVICE_CAPABILITIES,
+  pushTokenProvider,
+  type DevicePlatform,
+  type PushTokenProvider,
+} from "@/lib/push";
 import { installChannel } from "@/lib/buildDistribution";
 import { readShopVerification, type ShopVerification, type ShopVerificationRead } from "@/lib/shopVerification";
 import {
@@ -1558,12 +1563,21 @@ export async function logout(deviceToken?: string | null): Promise<void> {
 /**
  * The `POST /devices` body, signed in or not. `installChannel` says how this
  * build was installed, so a release notice reaches it only once its own store
- * has the version; registration runs on every launch, so an install that
- * predates the field reports it on its next one.
+ * has the version; `capabilities` names the build-gated push flows this build
+ * can handle (`DEVICE_CAPABILITIES`), so GRIDGO only offers them to updated
+ * installs. Registration runs on every launch, so an upgrade is picked up on
+ * the next one without signing out.
  */
 function deviceBody(token: string, platform: DevicePlatform, tokenProvider: PushTokenProvider) {
   const channel = installChannel(platform);
-  return { token, platform, appRole: "supplier", tokenProvider, ...(channel ? { installChannel: channel } : {}) };
+  return {
+    token,
+    platform,
+    appRole: "supplier",
+    tokenProvider,
+    capabilities: [...DEVICE_CAPABILITIES],
+    ...(channel ? { installChannel: channel } : {}),
+  };
 }
 
 /**
