@@ -259,7 +259,7 @@ describe("registerIfGranted", () => {
 
       expect(mocked.setNotificationCategoryAsync).toHaveBeenCalledWith(CLIENTS_WAITING_CATEGORY, [
         { identifier: CLIENTS_WAITING_OPEN_ACTION, buttonTitle: "Open for 1 hour", options: { opensAppToForeground: true } },
-        { identifier: CLIENTS_WAITING_NOT_TODAY_ACTION, buttonTitle: "Not today", options: { opensAppToForeground: false } },
+        { identifier: CLIENTS_WAITING_NOT_TODAY_ACTION, buttonTitle: "Not today", options: { opensAppToForeground: true } },
       ]);
     }
     Object.defineProperty(Platform, "OS", { value: "android", configurable: true });

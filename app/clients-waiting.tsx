@@ -1,8 +1,8 @@
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { router, useFocusEffect } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { FileText, Ruler } from "lucide-react-native";
+import { FileText, Info, Ruler } from "lucide-react-native";
 
 import { EmptyState } from "@/components/EmptyState";
 import { ErrorNotice } from "@/components/ErrorNotice";
@@ -20,10 +20,10 @@ import {
   CLIENTS_WAITING_EMPTY_TITLE,
   CLIENTS_WAITING_NOTE,
   CLIENTS_WAITING_STAFF_BUTTON,
-  OPEN_FOR_CHOICES,
   formatWaitingDistance,
   formatWaitingNeeded,
   normalizeClientsWaiting,
+  openForChoicesForStatus,
   waitingHeadline,
   waitingJobSpecs,
   waitingJobTitle,
@@ -54,6 +54,7 @@ export default function ClientsWaitingScreen() {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
   const staff = useSession((s) => isShopStaff(s.user));
+  const shopStatus = useShopStatus((s) => s.status);
   const saving = useShopStatus((s) => s.saving);
 
   const [snapshot, setSnapshot] = useState<ClientsWaitingSnapshot | null>(null);
@@ -63,6 +64,11 @@ export default function ClientsWaitingScreen() {
   const [saveError, setSaveError] = useState<string | null>(null);
   const [choice, setChoice] = useState<OpenForChoice>(60);
   const leaving = useRef(false);
+
+  const openChoices = useMemo(() => openForChoicesForStatus(shopStatus), [shopStatus]);
+  const selectedChoice: OpenForChoice = openChoices.some((option) => option.value === choice)
+    ? choice
+    : (openChoices[0]?.value ?? 60);
 
   const leave = useCallback(() => {
     if (leaving.current) return;
@@ -123,7 +129,7 @@ export default function ClientsWaitingScreen() {
       setSaveError(useShopStatus.getState().error ?? offlineMessage("open your shop"));
       return;
     }
-    const outcome = await useShopStatus.getState().save({ openFor: choice });
+    const outcome = await useShopStatus.getState().save({ openFor: selectedChoice });
     if (outcome.ok) {
       invalidate("*");
       useToasts.getState().show({
@@ -215,7 +221,7 @@ export default function ClientsWaitingScreen() {
               {CLIENTS_WAITING_NOTE}
             </Text>
 
-            {closed ? (
+            {closed && !staff ? (
               <View className="gap-2.5 pt-1" testID="clients-waiting-open-for">
                 <Text className="text-body font-bold text-text-primary">Open for</Text>
                 <View
@@ -223,9 +229,8 @@ export default function ClientsWaitingScreen() {
                   accessibilityRole="radiogroup"
                   accessibilityLabel="Open for"
                 >
-                  {OPEN_FOR_CHOICES.map((option) => {
-                    const selected = choice === option.value;
-                    const disabled = staff || saving;
+                  {openChoices.map((option) => {
+                    const selected = selectedChoice === option.value;
                     return (
                       <Pressable
                         key={String(option.value)}
@@ -233,16 +238,16 @@ export default function ClientsWaitingScreen() {
                           setChoice(option.value);
                           setSaveError(null);
                         }}
-                        disabled={disabled}
+                        disabled={saving}
                         accessibilityRole="radio"
                         accessibilityLabel={`Open for ${option.label}`}
-                        accessibilityState={{ selected, disabled }}
+                        accessibilityState={{ selected, disabled: saving }}
                         className={[
                           "gg-touch items-center justify-center rounded-pill px-4",
                           selected
                             ? "bg-action-yellow"
                             : "border border-outline bg-surface",
-                          disabled ? "gg-disabled" : "",
+                          saving ? "gg-disabled" : "",
                         ]
                           .filter(Boolean)
                           .join(" ")}
@@ -271,17 +276,19 @@ export default function ClientsWaitingScreen() {
         <View className="gap-2 border-t border-outline-subtle bg-canvas px-4 pt-3">
           {saveError ? (
             <View testID="clients-waiting-save-error">
-              <ErrorNotice message={saveError} onRetry={() => void openNow()} announce />
+              <ErrorNotice message={saveError} announce />
             </View>
           ) : null}
           {closed ? (
             <>
               {staff ? (
-                <PrimaryButton
-                  label={CLIENTS_WAITING_STAFF_BUTTON}
-                  disabled
-                  testID="clients-waiting-open"
-                />
+                <View
+                  className="flex-row items-center justify-center gap-2 py-2"
+                  testID="clients-waiting-staff-note"
+                >
+                  <Info size={16} color={colors.textMuted} strokeWidth={2} aria-hidden />
+                  <Text className="text-body text-text-muted">{CLIENTS_WAITING_STAFF_BUTTON}</Text>
+                </View>
               ) : (
                 <PrimaryButton
                   label={saving ? "Opening…" : "Open now and take jobs"}

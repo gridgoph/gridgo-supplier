@@ -35,6 +35,22 @@ export const OPEN_FOR_CHOICES: readonly { value: OpenForChoice; label: string }[
   { value: "midnight", label: "Rest of day" },
 ];
 
+/**
+ * Filter the Open for chips to the choices GRIDGO's shop-status settings allow
+ * (`openOptions.minutes` and `openOptions.midnight`). Keeps all three defaults
+ * while shop status is still loading or absent on an older status response.
+ */
+export function openForChoicesForStatus(
+  status: { openMinutes: readonly number[]; openUntilMidnight: boolean } | null | undefined,
+): readonly { value: OpenForChoice; label: string }[] {
+  if (!status) return OPEN_FOR_CHOICES;
+  if (!status.openMinutes.length && !status.openUntilMidnight) return OPEN_FOR_CHOICES;
+  const filtered = OPEN_FOR_CHOICES.filter((option) =>
+    option.value === "midnight" ? status.openUntilMidnight : status.openMinutes.includes(option.value),
+  );
+  return filtered.length ? filtered : OPEN_FOR_CHOICES;
+}
+
 export type WaitingClient = {
   productType: string;
   paper: string;

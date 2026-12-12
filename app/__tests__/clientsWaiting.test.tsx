@@ -197,21 +197,54 @@ describe("Clients waiting screen", () => {
     expect(mockBack).toHaveBeenCalledTimes(1);
   });
 
-  it("lets a staff member read the list while explaining only the owner can open the shop", async () => {
+  it("filters Open for chips to status openOptions and keeps all three defaults while status loads", async () => {
+    useShopStatus.setState({ status: null, phase: "loading", error: null, saving: false });
+    mockedApi.getShopStatus.mockReturnValueOnce(new Promise(() => {}));
+
+    const loadingView = await render(<ClientsWaitingScreen />);
+    await screen.findByTestId("clients-waiting-summary");
+    expect(screen.getByTestId("clients-waiting-chip-60")).toBeTruthy();
+    expect(screen.getByTestId("clients-waiting-chip-180")).toBeTruthy();
+    expect(screen.getByTestId("clients-waiting-chip-midnight")).toBeTruthy();
+    await loadingView.unmount();
+
+    useShopStatus.setState({
+      status: normalizeShopStatus({
+        version: 5,
+        isOpenNow: false,
+        expressEnabled: true,
+        nightJobs: "off",
+        printerDemandPings: true,
+        openOptions: { minutes: [60], midnight: true },
+      })!,
+      phase: "ready",
+      error: null,
+      saving: false,
+    });
+
+    await render(<ClientsWaitingScreen />);
+    await screen.findByTestId("clients-waiting-summary");
+    expect(screen.getByTestId("clients-waiting-chip-60")).toBeTruthy();
+    expect(screen.queryByTestId("clients-waiting-chip-180")).toBeNull();
+    expect(screen.getByTestId("clients-waiting-chip-midnight")).toBeTruthy();
+  });
+
+  it("lets a staff member read the list without chips or a yellow button, showing only the owner note", async () => {
     useSession.setState({ user: STAFF, loading: false, sessionWait: null });
     await render(<ClientsWaitingScreen />);
 
     await screen.findByTestId("clients-waiting-summary");
-    const button = screen.getByTestId("clients-waiting-open");
+    expect(screen.getByTestId("clients-waiting-staff-note")).toBeTruthy();
     expect(screen.getByText("Only the owner can open the shop")).toBeTruthy();
-    expect(button.props.accessibilityState).toMatchObject({ disabled: true });
-    expect(screen.getByTestId("clients-waiting-chip-60").props.accessibilityState).toMatchObject({ disabled: true });
+    expect(screen.queryByTestId("clients-waiting-open")).toBeNull();
+    expect(screen.queryByTestId("clients-waiting-open-for")).toBeNull();
 
-    await fireEvent.press(button);
+    await fireEvent.press(screen.getByTestId("clients-waiting-not-today"));
     expect(mockedApi.updateShopStatus).not.toHaveBeenCalled();
+    expect(mockBack).toHaveBeenCalledTimes(1);
   });
 
-  it("shows a save failure with retry and succeeds on retry", async () => {
+  it("shows a compact save error without covering chips and succeeds when retrying via the main button", async () => {
     mockedApi.updateShopStatus
       .mockRejectedValueOnce(new api.ApiError(500, { error: "server_error", message: "Could not save." }))
       .mockResolvedValueOnce({
@@ -228,9 +261,10 @@ describe("Clients waiting screen", () => {
 
     await fireEvent.press(screen.getByTestId("clients-waiting-open"));
     expect(await screen.findByTestId("clients-waiting-save-error")).toBeTruthy();
+    expect(screen.queryByText("Try again")).toBeNull();
     expect(mockDismissTo).not.toHaveBeenCalled();
 
-    await fireEvent.press(screen.getByText("Try again"));
+    await fireEvent.press(screen.getByTestId("clients-waiting-open"));
     await waitFor(() => expect(mockedApi.updateShopStatus).toHaveBeenCalledTimes(2));
     expect(mockDismissTo).toHaveBeenCalledWith("/(tabs)/home");
   });

@@ -167,7 +167,8 @@ async function ensureClientsWaitingCategory(Notifications: NonNullable<ReturnTyp
     await withDeadline(
       Notifications.setNotificationCategoryAsync(CLIENTS_WAITING_CATEGORY, [
         { identifier: CLIENTS_WAITING_OPEN_ACTION, buttonTitle: "Open for 1 hour", options: { opensAppToForeground: true } },
-        { identifier: CLIENTS_WAITING_NOT_TODAY_ACTION, buttonTitle: "Not today", options: { opensAppToForeground: false } },
+        // Opens to foreground so the session can reliably mark the alert read even from a killed app, matching Knock's Not today.
+        { identifier: CLIENTS_WAITING_NOT_TODAY_ACTION, buttonTitle: "Not today", options: { opensAppToForeground: true } },
       ]),
       api.API_REQUEST_MS,
     );

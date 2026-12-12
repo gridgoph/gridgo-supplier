@@ -3,6 +3,7 @@ import {
   formatWaitingNeeded,
   isClientsWaitingNotice,
   normalizeClientsWaiting,
+  openForChoicesForStatus,
   rawDemandVersion,
   waitingHeadline,
   waitingJobSpecs,
@@ -144,6 +145,17 @@ describe("Clients waiting formatting", () => {
     expect(waitingHeadline(3)).toBe("clients near you want to print");
     expect(waitingSubline(true)).toBe("You're closed. Open now and they can send to you.");
     expect(waitingSubline(false)).toBe("You're open. Clients near you can send to you.");
+  });
+
+  it("filters Open for chips to status openOptions while keeping all three defaults before load", () => {
+    expect(openForChoicesForStatus(null).map((c) => c.value)).toEqual([60, 180, "midnight"]);
+    expect(openForChoicesForStatus({ openMinutes: [60], openUntilMidnight: true }).map((c) => c.value)).toEqual([
+      60,
+      "midnight",
+    ]);
+    expect(openForChoicesForStatus({ openMinutes: [180], openUntilMidnight: false }).map((c) => c.value)).toEqual([
+      180,
+    ]);
   });
 });
 

@@ -141,7 +141,12 @@ export async function acceptFromPush(orderId: string): Promise<Href> {
 
 /** Open for 1 hour from a Clients waiting notification; where the shop lands either way. */
 export async function openShopForAnHourFromPush(): Promise<Href> {
-  if (!useShopStatus.getState().status) await useShopStatus.getState().load();
+  await useShopStatus.getState().load();
+  // Never shorten a shop that is already open (for example, already open for 3 hours or rest of day).
+  if (useShopStatus.getState().status?.isOpenNow) {
+    invalidate("*");
+    return "/(tabs)/home" as Href;
+  }
   const outcome = await useShopStatus.getState().save({ openFor: 60 });
   if (outcome.ok) {
     invalidate("*");
