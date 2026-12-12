@@ -20,6 +20,8 @@ export type Toast = {
   body: string;
   /** Set when the toast is about a job the shop can open. */
   orderId?: string;
+  /** Where a tap goes when it is not a job (a knock opens its own screen). */
+  href?: string;
 };
 
 type ToastState = {
