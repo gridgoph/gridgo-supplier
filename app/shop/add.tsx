@@ -17,9 +17,10 @@ import { PriceTable } from "@/components/templates/PriceTable";
 import { ReadyTimeChips } from "@/components/templates/ReadyTimeChips";
 import { TemplateFlowShell } from "@/components/templates/TemplateFlowShell";
 import { TemplateTile, type TileState } from "@/components/templates/TemplateTile";
-import { loadServiceLines } from "@/hooks/useBoard";
+import { readServiceLines } from "@/hooks/useBoard";
 import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
+import { offlineMessage } from "@/lib/apiErrors";
 import { isActiveLine } from "@/lib/supplierServices";
 import { returnToCatalogues } from "@/lib/shopReturn";
 import { isPrinterCapSet, needsPrinterCap, type Listing, type ServiceLine } from "@/lib/listings";
@@ -84,7 +85,9 @@ export default function AddProductScreen() {
   const [groups, setGroups] = useState<string[]>([]);
   const [chips, setChips] = useState<ReadyTimeChip[]>([]);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [services, setServices] = useState<ServiceLine[]>([]);
+  /** Null until GRIDGO has answered: an unread list is not an empty one. */
+  const [services, setServices] = useState<ServiceLine[] | null>(null);
+  const [servicesError, setServicesError] = useState<string | null>(null);
   const [catalog, setCatalog] = useState<ServiceCatalog | null>(null);
 
   const [ticked, setTicked] = useState<ProductTemplate[]>([]);
@@ -138,18 +141,29 @@ export default function AddProductScreen() {
     };
   }, [apply, query]);
 
-  useEffect(() => {
-    let cancelled = false;
-    void Promise.all([loadServiceLines(), api.getTaxonomy().catch(() => null)]).then(([lines, taxonomy]) => {
-      if (cancelled) return;
-      // Active lines first, so a product sits under the line GRIDGO matches on.
-      setServices([...lines].sort((a, b) => Number(isActiveLine(b)) - Number(isActiveLine(a))));
-      if (taxonomy) setCatalog(buildCatalog(taxonomy));
-    });
-    return () => {
-      cancelled = true;
-    };
+  const applyServices = useCallback((lines: Awaited<ReturnType<typeof readServiceLines>>, taxonomy: api.Taxonomy | null) => {
+    if (taxonomy) setCatalog(buildCatalog(taxonomy));
+    setServicesError(lines.status === "failed" ? lines.message : null);
+    if (lines.status !== "ok") return;
+    // Active lines first, so a product sits under the line GRIDGO matches on.
+    setServices([...lines.value].sort((a, b) => Number(isActiveLine(b)) - Number(isActiveLine(a))));
   }, []);
+
+  const servicesRead = useRef(0);
+  const readServices = useCallback(() => {
+    const read = (servicesRead.current += 1);
+    void Promise.all([readServiceLines(), api.getTaxonomy().catch(() => null)]).then(([lines, taxonomy]) => {
+      if (read === servicesRead.current) applyServices(lines, taxonomy);
+    });
+  }, [applyServices]);
+
+  useEffect(() => {
+    readServices();
+    return () => {
+      // Unmounted: no answer still on its way may land.
+      servicesRead.current += 1;
+    };
+  }, [readServices]);
 
   /* ------------------------------------------------------------- navigation */
 
@@ -176,7 +190,8 @@ export default function AddProductScreen() {
 
   function tileState(template: ProductTemplate): TileState {
     if (template.addedItemIds.length) return "added";
-    if (!serviceFor(template, services, catalog)) return "no_service";
+    // Until the shop's services are read, no product is "outside" them.
+    if (services && !serviceFor(template, services, catalog)) return "no_service";
     return ticked.some((t) => t.id === template.id) ? "ticked" : "open";
   }
 
@@ -242,7 +257,7 @@ export default function AddProductScreen() {
       : null;
 
   function body(d: Draft): Record<string, unknown> | null {
-    const service = serviceFor(d.template, services, catalog);
+    const service = services ? serviceFor(d.template, services, catalog) : null;
     if (!service) return null;
     return {
       templateId: d.template.id,
@@ -300,7 +315,10 @@ export default function AddProductScreen() {
     }
     const request = body(draft);
     if (!request) {
-      setSaveError("Add this kind of work to the services you offer first.");
+      setSaveError(
+        services ? "Add this kind of work to the services you offer first." : (servicesError ?? offlineMessage("load your services")),
+      );
+      if (!services) readServices();
       return;
     }
     setSaving(true);
@@ -411,6 +429,12 @@ export default function AddProductScreen() {
         ) : loadError ? (
           <View className="mt-4">
             <ErrorNotice message={loadError} onRetry={() => void load(query)} />
+          </View>
+        ) : null}
+
+        {servicesError ? (
+          <View className="mt-4">
+            <ErrorNotice message={servicesError} onRetry={readServices} />
           </View>
         ) : null}
 
