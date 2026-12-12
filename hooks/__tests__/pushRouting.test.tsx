@@ -4,8 +4,14 @@ import { useAlertsStore } from "@/store/alerts";
 import {act,renderHook} from "@testing-library/react-native";
 import {usePushNotifications} from "@/hooks/usePushNotifications";
 import {useSession} from "@/store/session";
-import {invalidate} from "@/lib/live";
+import { invalidate } from "@/lib/live";
 import * as api from "@/lib/api";
+import {
+  CLIENTS_WAITING_NOT_TODAY_ACTION,
+  CLIENTS_WAITING_OPEN_ACTION,
+} from "@/lib/clientsWaiting";
+import { normalizeShopStatus } from "@/lib/shopStatus";
+import { useShopStatus } from "@/store/shopStatus";
 let mockReady=false;
 const mockPush=jest.fn();
 const mockLast=jest.fn();
@@ -17,7 +23,7 @@ jest.mock("expo-notifications",()=>({
   addNotificationResponseReceivedListener:jest.fn(()=>({remove:jest.fn()})),addNotificationReceivedListener:jest.fn(()=>({remove:jest.fn()})),addPushTokenListener:jest.fn(()=>({remove:jest.fn()}))
 }));
 jest.mock("@/store/push",()=>({usePush:{getState:()=>({registerIfGranted:jest.fn(),adoptToken:jest.fn()})}}));
-jest.mock("@/lib/api",()=>({...jest.requireActual("@/lib/api"),listNotifications:jest.fn(),getOrder:jest.fn()}));
+jest.mock("@/lib/api",()=>({...jest.requireActual("@/lib/api"),listNotifications:jest.fn(),getOrder:jest.fn(),markNotificationRead:jest.fn(async()=>undefined),getShopStatus:jest.fn(),updateShopStatus:jest.fn()}));
 const user={id:"owner",role:"supplier" as const,name:"Owner",email:"owner@test",verificationStatus:"pending" as const};
 const response={notification:{request:{identifier:"push_one",content:{data:{notificationId:"n",orderId:"o"}}}}};
 beforeEach(()=>{
@@ -218,5 +224,282 @@ describe("play_optin", () => {
     await renderHook(() => usePushNotifications());
     await act(async () => { jest.advanceTimersByTime(100); });
     expect(mockPush).toHaveBeenCalledWith("/alerts");
+  });
+});
+
+describe("printer_demand v3 (Clients waiting) vs older pushes", () => {
+  const approvedOwner = { ...user, verificationStatus: "approved" as const, shopRole: "owner" as const };
+  const approvedStaff = { ...approvedOwner, id: "staff", shopRole: "staff" as const };
+  const closedStatus = normalizeShopStatus({
+    version: 3,
+    isOpenNow: false,
+    expressEnabled: true,
+    nightJobs: "off",
+    printerDemandPings: true,
+    openOptions: { minutes: [60, 180], midnight: true },
+  })!;
+
+  beforeEach(() => {
+    mockReady = true;
+    useSession.setState({ user: approvedOwner, loading: false, sessionWait: null });
+    useShopStatus.setState({ status: closedStatus, phase: "ready", error: null, saving: false });
+    (api.getShopStatus as jest.Mock).mockReset().mockResolvedValue({
+      version: 3,
+      isOpenNow: false,
+      expressEnabled: true,
+      nightJobs: "off",
+      printerDemandPings: true,
+      openOptions: { minutes: [60, 180], midnight: true },
+    });
+    (api.updateShopStatus as jest.Mock).mockReset().mockResolvedValue({
+      version: 4,
+      isOpenNow: true,
+      expressEnabled: true,
+      nightJobs: "off",
+      printerDemandPings: true,
+      openOptions: { minutes: [60, 180], midnight: true },
+    });
+  });
+
+  it("routes a real v3 inbox row with no demandVersion to Clients waiting", async () => {
+    mockLast.mockResolvedValue({
+      notification: {
+        request: {
+          identifier: "push_cw_no_version",
+          content: {
+            title: "3 clients near you want to print now",
+            body: "You're closed. 12 pages B&W, 2 A1 plans and 1 page colour. Nearest is 400 m away.",
+            data: { notificationId: "ntf_cw_no_version", type: "printer_demand" },
+          },
+        },
+      },
+    });
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      {
+        id: "ntf_cw_no_version",
+        userId: "owner",
+        type: "printer_demand",
+        title: "3 clients near you want to print now",
+        body: "You're closed. 12 pages B&W, 2 A1 plans and 1 page colour. Nearest is 400 m away.",
+      },
+    ]);
+
+    await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(mockPush).toHaveBeenCalledWith("/clients-waiting");
+  });
+
+  it("routes a printer_demand v3 push to Clients waiting for Owner and Staff", async () => {
+    const v3Tap = {
+      notification: {
+        request: {
+          identifier: "push_cw_owner",
+          content: {
+            title: "3 clients near you want to print now",
+            body: "You're closed. 12 pages B&W, 2 A1 plans and 1 page colour. Nearest is 400 m away.",
+            data: { notificationId: "ntf_cw", type: "printer_demand" },
+          },
+        },
+      },
+    };
+    mockLast.mockResolvedValue(v3Tap);
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      {
+        id: "ntf_cw",
+        userId: "owner",
+        type: "printer_demand",
+        demandVersion: 3,
+        title: "3 clients near you want to print now",
+        body: "You're closed. 12 pages B&W, 2 A1 plans and 1 page colour. Nearest is 400 m away.",
+      },
+    ]);
+
+    const ownerView = await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(mockPush).toHaveBeenCalledWith("/clients-waiting");
+    await ownerView.unmount();
+
+    mockPush.mockClear();
+    useSession.setState({ user: approvedStaff, loading: false, sessionWait: null });
+    mockLast.mockResolvedValue({
+      notification: {
+        request: {
+          identifier: "push_cw_staff",
+          content: {
+            title: "A client needs plans now",
+            body: "2 sheets A1 Whiteprint, 600 m from your shop. Open now and the job can be yours.",
+            data: { notificationId: "ntf_cw_staff", type: "printer_demand" },
+          },
+        },
+      },
+    });
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      {
+        id: "ntf_cw_staff",
+        userId: "staff",
+        type: "printer_demand",
+        title: "A client needs plans now",
+        body: "2 sheets A1 Whiteprint, 600 m from your shop. Open now and the job can be yours.",
+      },
+    ]);
+
+    await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(mockPush).toHaveBeenCalledWith("/clients-waiting");
+  });
+
+  it("keeps older printer_demand pushes on Open for a while? for Owner and Alerts for Staff", async () => {
+    const legacyTap = {
+      notification: {
+        request: {
+          identifier: "push_legacy",
+          content: {
+            title: "Jobs waiting while you are closed",
+            body: "A client nearby is looking for printing. Open Jobs to choose your availability.",
+            data: { notificationId: "ntf_legacy", type: "printer_demand" },
+          },
+        },
+      },
+    };
+    mockLast.mockResolvedValue(legacyTap);
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      {
+        id: "ntf_legacy",
+        userId: "owner",
+        type: "printer_demand",
+        demandVersion: 2,
+        title: "Jobs waiting while you are closed",
+        body: "A client nearby is looking for printing. Open Jobs to choose your availability.",
+      },
+    ]);
+
+    const ownerView = await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(mockPush).toHaveBeenCalledWith("/open-for-a-while");
+    await ownerView.unmount();
+
+    mockPush.mockClear();
+    useSession.setState({ user: approvedStaff, loading: false, sessionWait: null });
+    mockLast.mockResolvedValue({
+      notification: {
+        request: {
+          identifier: "push_legacy_staff",
+          content: { data: { notificationId: "ntf_legacy_staff", type: "printer_demand" } },
+        },
+      },
+    });
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      {
+        id: "ntf_legacy_staff",
+        userId: "staff",
+        type: "printer_demand",
+        demandVersion: 2,
+        title: "Jobs waiting while you are closed",
+        body: "A client nearby is looking for printing. Open Jobs to choose your availability.",
+      },
+    ]);
+
+    await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(mockPush).toHaveBeenCalledWith("/alerts");
+  });
+
+  it("handles the Open for 1 hour push button for Owner and sends Staff to Clients waiting", async () => {
+    mockLast.mockResolvedValue({
+      actionIdentifier: CLIENTS_WAITING_OPEN_ACTION,
+      notification: {
+        request: {
+          identifier: "push_open_1h",
+          content: { data: { notificationId: "ntf_cw_1h", type: "printer_demand" } },
+        },
+      },
+    });
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      { id: "ntf_cw_1h", userId: "owner", type: "printer_demand", demandVersion: 3, title: "3 clients near you want to print now", body: "You're closed. Nearest is 400 m away." },
+    ]);
+
+    const ownerView = await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(api.updateShopStatus).toHaveBeenCalledWith(3, { openFor: 60 });
+    expect(mockPush).toHaveBeenCalledWith("/(tabs)/home");
+    await ownerView.unmount();
+
+    mockPush.mockClear();
+    (api.updateShopStatus as jest.Mock).mockClear();
+    useSession.setState({ user: approvedStaff, loading: false, sessionWait: null });
+    mockLast.mockResolvedValue({
+      actionIdentifier: CLIENTS_WAITING_OPEN_ACTION,
+      notification: {
+        request: {
+          identifier: "push_open_1h_staff",
+          content: { data: { notificationId: "ntf_cw_1h_staff", type: "printer_demand" } },
+        },
+      },
+    });
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      { id: "ntf_cw_1h_staff", userId: "staff", type: "printer_demand", demandVersion: 3, title: "3 clients near you want to print now", body: "You're closed. Nearest is 400 m away." },
+    ]);
+
+    await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(api.updateShopStatus).not.toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith("/clients-waiting");
+  });
+
+  it("skips saving openFor: 60 when the shop is already open so an older push never shortens hours", async () => {
+    (api.getShopStatus as jest.Mock).mockResolvedValueOnce({
+      version: 7,
+      isOpenNow: true,
+      expressEnabled: true,
+      nightJobs: "off",
+      printerDemandPings: true,
+      openOptions: { minutes: [60, 180], midnight: true },
+    });
+    mockLast.mockResolvedValue({
+      actionIdentifier: CLIENTS_WAITING_OPEN_ACTION,
+      notification: {
+        request: {
+          identifier: "push_already_open",
+          content: { data: { notificationId: "ntf_cw_open", type: "printer_demand" } },
+        },
+      },
+    });
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      {
+        id: "ntf_cw_open",
+        userId: "owner",
+        type: "printer_demand",
+        title: "3 clients near you want to print now",
+        body: "You're closed. 12 pages B&W, 2 A1 plans and 1 page colour. Nearest is 400 m away.",
+      },
+    ]);
+
+    await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(api.getShopStatus).toHaveBeenCalledTimes(1);
+    expect(api.updateShopStatus).not.toHaveBeenCalled();
+    expect(mockPush).toHaveBeenCalledWith("/(tabs)/home");
+  });
+
+  it("handles the Not today push button without navigating or opening the shop", async () => {
+    mockLast.mockResolvedValue({
+      actionIdentifier: CLIENTS_WAITING_NOT_TODAY_ACTION,
+      notification: {
+        request: {
+          identifier: "push_not_today",
+          content: { data: { notificationId: "ntf_cw_no", type: "printer_demand" } },
+        },
+      },
+    });
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      { id: "ntf_cw_no", userId: "owner", type: "printer_demand", demandVersion: 3, title: "3 clients near you want to print now", body: "You're closed. Nearest is 400 m away." },
+    ]);
+
+    await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(api.updateShopStatus).not.toHaveBeenCalled();
+    expect(mockPush).not.toHaveBeenCalled();
+    expect(api.markNotificationRead).toHaveBeenCalledWith("ntf_cw_no");
+    expect(jest.requireMock("expo-notifications").clearLastNotificationResponseAsync).toHaveBeenCalledTimes(1);
   });
 });

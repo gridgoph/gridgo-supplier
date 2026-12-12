@@ -59,6 +59,7 @@ import { isPriceDiscussionNotice } from "@/lib/priceDiscussion";
 import { ASK_PRICE_MISSED_TYPE } from "@/lib/askPrice";
 import { SHOP_HOURS_NOTICE, SHOP_HOURS_ROUTE } from "@/lib/shopHours";
 import { PLAY_OPTIN_PUSH_TYPE, PLAY_OPTIN_ROUTE } from "@/lib/playOptIn";
+import { CLIENTS_WAITING_ROUTE } from "@/lib/clientsWaiting";
 
 /**
  * The Android channel the server names in every message.
@@ -279,14 +280,20 @@ export function isShopMoneyNotice(type: string | null | undefined): boolean {
   return typeof type === "string" && type.startsWith("shop_money_");
 }
 
-export function pushTargetRoute(data: PushData, threadId: string | null = null): string {
+export function pushTargetRoute(
+  data: PushData,
+  threadId: string | null = null,
+  clientsWaiting: boolean = false,
+): string {
   // GRIDGO's ask to become a Play tester opens the steps themselves.
   if (data.type === PLAY_OPTIN_PUSH_TYPE) return `${PLAY_OPTIN_ROUTE}?from=push`;
   if (data.type === SUPPORT_MESSAGE_PUSH_TYPE) return supportThreadRoute(threadId);
   if (data.type === SHOP_HOURS_NOTICE) return SHOP_HOURS_ROUTE;
-  // A job alert — students near the shop need prints — asks whether to open
-  // for a while (report 8CBA54AF, screen A1).
-  if (data.type === PRINTER_DEMAND_PUSH_TYPE) return OPEN_FOR_A_WHILE_ROUTE;
+  // A job alert — students near the shop need prints — opens Clients waiting
+  // for version 3 alerts (api#583) and keeps older pushes on Open for a while?.
+  if (data.type === PRINTER_DEMAND_PUSH_TYPE) {
+    return clientsWaiting ? CLIENTS_WAITING_ROUTE : OPEN_FOR_A_WHILE_ROUTE;
+  }
   // A missed job, or the pause after too many: Jobs says which and asks.
   if (data.type === MISSED_JOB_PUSH_TYPE) return "/(tabs)/home";
   // The weekly settlement and its receipt live on Money.

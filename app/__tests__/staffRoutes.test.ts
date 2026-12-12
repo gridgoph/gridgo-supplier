@@ -107,6 +107,7 @@ describe("Staff reach only the work", () => {
         "(tabs)",
         "account",
         "alerts",
+        "clients-waiting",
         "confirm",
         "express-extra",
         "express-offer",
