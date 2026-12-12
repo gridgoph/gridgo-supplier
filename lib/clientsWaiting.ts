@@ -11,6 +11,8 @@
  */
 
 export const CLIENTS_WAITING_ROUTE = "/clients-waiting";
+/** 7 AM morning recap of clients missed while closed (api#583 S6). Has no buttons. */
+export const CLIENTS_WAITING_RECAP_TYPE = "clients_waiting_recap";
 
 /**
  * Push notification category registered on both Android and iOS

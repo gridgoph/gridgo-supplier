@@ -502,4 +502,61 @@ describe("printer_demand v3 (Clients waiting) vs older pushes", () => {
     expect(api.markNotificationRead).toHaveBeenCalledWith("ntf_cw_no");
     expect(jest.requireMock("expo-notifications").clearLastNotificationResponseAsync).toHaveBeenCalledTimes(1);
   });
+
+  it("routes a clients_waiting_recap push tap to /clients-waiting for Owner and Staff", async () => {
+    mockLast.mockResolvedValue({
+      notification: {
+        request: {
+          identifier: "push_recap_owner",
+          content: {
+            title: "You missed 5 clients yesterday",
+            body: "They looked for prints near you while you were closed. Turn on Open for a while next time.",
+            data: { notificationId: "ntf_recap_1", type: "clients_waiting_recap" },
+          },
+        },
+      },
+    });
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      {
+        id: "ntf_recap_1",
+        userId: "owner",
+        type: "clients_waiting_recap",
+        title: "You missed 5 clients yesterday",
+        body: "They looked for prints near you while you were closed. Turn on Open for a while next time.",
+      },
+    ]);
+
+    const ownerView = await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(mockPush).toHaveBeenCalledWith("/clients-waiting");
+    await ownerView.unmount();
+
+    mockPush.mockClear();
+    useSession.setState({ user: approvedStaff, loading: false, sessionWait: null });
+    mockLast.mockResolvedValue({
+      notification: {
+        request: {
+          identifier: "push_recap_staff",
+          content: {
+            title: "You missed 5 clients yesterday",
+            body: "They looked for prints near you while you were closed. Turn on Open for a while next time.",
+            data: { notificationId: "ntf_recap_2", type: "clients_waiting_recap" },
+          },
+        },
+      },
+    });
+    (api.listNotifications as jest.Mock).mockResolvedValue([
+      {
+        id: "ntf_recap_2",
+        userId: "staff",
+        type: "clients_waiting_recap",
+        title: "You missed 5 clients yesterday",
+        body: "They looked for prints near you while you were closed. Turn on Open for a while next time.",
+      },
+    ]);
+
+    await renderHook(() => usePushNotifications());
+    await act(async () => { jest.advanceTimersByTime(100); });
+    expect(mockPush).toHaveBeenCalledWith("/clients-waiting");
+  });
 });

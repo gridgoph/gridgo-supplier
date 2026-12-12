@@ -1,12 +1,17 @@
+import { dayKeyDateLabel } from "@/lib/day";
 import {
   changeSentence,
+  demandAlertsNote,
   missedJobsPaused,
+  nextOpeningRowLabel,
   nightChipLabel,
   normalizeShopStatus,
   openChoiceLabel,
   pauseLine,
+  readDemandAlertLimits,
   signOf,
   statusPillLabel,
+  statusSummaryRow,
   todayRange,
   type ShopStatusRecord,
 } from "@/lib/shopStatus";
@@ -137,6 +142,10 @@ describe("job alerts and pause notices (report 8CBA54AF)", () => {
     expect(tap("printer_demand")).toBe("/open-for-a-while");
   });
 
+  it("opens Clients waiting from a morning recap notice", () => {
+    expect(tap("clients_waiting_recap")).toBe("/clients-waiting");
+  });
+
   it("opens Jobs from a missed job, and Money from a settlement notice", () => {
     expect(tap("shop_missed_job")).toBe("/(tabs)/home");
     expect(tap("shop_money_settlement")).toBe("/(tabs)/money");
@@ -186,5 +195,66 @@ describe("missed jobs, the money pause and opening for a while", () => {
     expect(changeSentence({ openFor: "midnight" })).toBe("Your shop is open until 12 AM.");
     expect(openChoiceLabel(30)).toBe("30 min");
     expect(openChoiceLabel(120)).toBe("2 hours");
+  });
+});
+
+describe("Screen 7 notifications and status row (api#583 A3)", () => {
+  it("reads clientsWaitingNight and nightKnocks only when returned by the server", () => {
+    const older = normalizeShopStatus(raw())!;
+    expect(older.hasPrinterDemandPings).toBe(true);
+    expect(older.clientsWaitingNight).toBeNull();
+    expect(older.nightKnocks).toBeNull();
+
+    const both = normalizeShopStatus(raw({ printerDemandPings: true, clientsWaitingNight: true, nightKnocks: false }))!;
+    expect(both.printerDemandPings).toBe(true);
+    expect(both.clientsWaitingNight).toBe(true);
+    expect(both.nightKnocks).toBe(false);
+  });
+
+  it("formats the Closed now and Opens row from the server's nextOpeningAt", () => {
+    // Sun 6 Dec 2026 11:02 Manila -> opens Mon 7 Dec 2026 08:00 Manila
+    const sunday = new Date("2026-12-06T03:02:00.000Z");
+    const closed = status({ isOpenNow: false, nextOpeningAt: "2026-12-07T00:00:00.000Z" });
+    expect(statusSummaryRow(closed, sunday)).toEqual({
+      open: false,
+      label: "Closed now",
+      detail: "Opens Mon 8:00 AM",
+    });
+
+    // Same day in Manila
+    expect(nextOpeningRowLabel("2026-12-06T00:00:00.000Z", new Date("2026-12-05T22:30:00.000Z"))).toBe("Opens today 8:00 AM");
+    // More than 6 days away
+    expect(nextOpeningRowLabel("2026-12-16T00:30:00.000Z", sunday)).toBe(
+      `Opens ${dayKeyDateLabel("2026-12-16")} 8:30 AM`,
+    );
+    // Missing opening time never invents one
+    expect(statusSummaryRow(status({ isOpenNow: false, nextOpeningAt: null }), sunday)).toEqual({
+      open: false,
+      label: "Closed now",
+      detail: null,
+    });
+  });
+
+  it("builds the settings-driven demand alerts note without hard-coding numbers", () => {
+    expect(demandAlertsNote(readDemandAlertLimits({ shopMoney: { demandAlertsPerDay: 3, demandRadiusMeters: 5000 } }))).toBe(
+      "At most 3 pings a day, only for clients within 5 km. Turning this off means you won't know when clients are waiting.",
+    );
+    expect(demandAlertsNote(readDemandAlertLimits({ shopMoney: { demandAlertsPerDay: 1, demandRadiusMeters: 800 } }))).toBe(
+      "At most 1 ping a day, only for clients within 800 m. Turning this off means you won't know when clients are waiting.",
+    );
+    expect(demandAlertsNote(readDemandAlertLimits({ shopMoney: { demandAlertsPerDay: 5, demandRadiusMeters: 2500 } }))).toBe(
+      "At most 5 pings a day, only for clients within 2.5 km. Turning this off means you won't know when clients are waiting.",
+    );
+    expect(demandAlertsNote(readDemandAlertLimits({}))).toBe(
+      "Turning this off means you won't know when clients are waiting.",
+    );
+  });
+
+  it("describes notification changes cleanly", () => {
+    expect(changeSentence({ printerDemandPings: true })).toMatch(/waiting to print/);
+    expect(changeSentence({ printerDemandPings: false })).toMatch(/alerts are off/i);
+    expect(changeSentence({ clientsWaitingNight: false })).toMatch(/Night pings are off/);
+    expect(changeSentence({ nightKnocks: false })).toMatch(/Night knocks are off/);
+    expect(changeSentence({ nightKnocks: true })).toMatch(/Clients can knock after 9 PM/);
   });
 });
