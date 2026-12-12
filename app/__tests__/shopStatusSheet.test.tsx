@@ -384,6 +384,12 @@ describe("the shop status sheet", () => {
         ),
       ).toBeTruthy();
       expect(screen.queryByText(/At night, at most 3 a night/i)).toBeNull();
+
+      // F2: the Clients waiting note sits before Night knocks, never under Night knocks.
+      const tree = JSON.stringify(view.toJSON());
+      expect(tree.indexOf("Turning this off means you won't know when clients are waiting.")).toBeLessThan(
+        tree.indexOf("Night knocks"),
+      );
     } finally {
       jest.useRealTimers();
     }
@@ -403,27 +409,32 @@ describe("the shop status sheet", () => {
     ).toBeTruthy();
   });
 
-  it("turns each notification switch off with only its own changed field and latest version", async () => {
+  it("turns each notification switch off with only its own changed field and latest version, and shows Night pings read-only when main switch is off", async () => {
     (getShopStatus as jest.Mock).mockResolvedValue(
       body(4, { printerDemandPings: true, clientsWaitingNight: true, nightKnocks: true }),
     );
     (updateShopStatus as jest.Mock)
-      .mockResolvedValueOnce(body(5, { printerDemandPings: false, clientsWaitingNight: true, nightKnocks: true }))
-      .mockResolvedValueOnce(body(6, { printerDemandPings: false, clientsWaitingNight: false, nightKnocks: true }))
+      .mockResolvedValueOnce(body(5, { printerDemandPings: true, clientsWaitingNight: false, nightKnocks: true }))
+      .mockResolvedValueOnce(body(6, { printerDemandPings: true, clientsWaitingNight: false, nightKnocks: false }))
       .mockResolvedValueOnce(body(7, { printerDemandPings: false, clientsWaitingNight: false, nightKnocks: false }));
     view = await render(<ShopStatusSheet />);
 
-    await fireEvent.press(await screen.findByRole("switch", { name: "Tell me when clients are waiting" }));
-    expect(updateShopStatus).toHaveBeenNthCalledWith(1, 4, { printerDemandPings: false });
-    expect(screen.getByRole("switch", { name: "Tell me when clients are waiting" }).props.accessibilityState.checked).toBe(false);
-
-    await fireEvent.press(screen.getByRole("switch", { name: "Night pings" }));
-    expect(updateShopStatus).toHaveBeenNthCalledWith(2, 5, { clientsWaitingNight: false });
+    await fireEvent.press(await screen.findByRole("switch", { name: "Night pings" }));
+    expect(updateShopStatus).toHaveBeenNthCalledWith(1, 4, { clientsWaitingNight: false });
     expect(screen.getByRole("switch", { name: "Night pings" }).props.accessibilityState.checked).toBe(false);
 
     await fireEvent.press(screen.getByRole("switch", { name: "Night knocks" }));
-    expect(updateShopStatus).toHaveBeenNthCalledWith(3, 6, { nightKnocks: false });
+    expect(updateShopStatus).toHaveBeenNthCalledWith(2, 5, { nightKnocks: false });
     expect(screen.getByRole("switch", { name: "Night knocks" }).props.accessibilityState.checked).toBe(false);
+
+    await fireEvent.press(screen.getByRole("switch", { name: "Tell me when clients are waiting" }));
+    expect(updateShopStatus).toHaveBeenNthCalledWith(3, 6, { printerDemandPings: false });
+    expect(screen.getByRole("switch", { name: "Tell me when clients are waiting" }).props.accessibilityState.checked).toBe(false);
+    // F4: Night pings becomes plain read-only text while the main switch is off; Night knocks stays independent.
+    expect(screen.queryByRole("switch", { name: "Night pings" })).toBeNull();
+    expect(screen.getByTestId("notification-readonly-night-pings").props.accessibilityLabel).toBe("Night pings: Off");
+    expect(screen.getByText("Off while Clients waiting alerts are off.")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Night knocks" })).toBeTruthy();
   });
 
   it("hides Night pings and Night knocks when the server omits them (older server or switches off)", async () => {
@@ -440,7 +451,7 @@ describe("the shop status sheet", () => {
     (getShopStatus as jest.Mock)
       .mockResolvedValueOnce(body(4, { printerDemandPings: true, clientsWaitingNight: true, nightKnocks: true }))
       .mockResolvedValueOnce(body(9, { printerDemandPings: true, clientsWaitingNight: false, nightKnocks: true }));
-    (updateShopStatus as jest.Mock).mockRejectedValueOnce(new ApiError(409, { error: "supplier_profile_stale" }));
+    (updateShopStatus as jest.Mock).mockRejectedValueOnce(new ApiError(409, { error: "shop_profile_stale" }));
     view = await render(<ShopStatusSheet />);
 
     await fireEvent.press(await screen.findByRole("switch", { name: "Night pings" }));

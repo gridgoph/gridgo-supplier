@@ -1,4 +1,4 @@
-import { Moon, Pause, TriangleAlert, Zap } from "lucide-react-native";
+import { Bell, Moon, Pause, TriangleAlert, Zap } from "lucide-react-native";
 import { useEffect, useState, type ReactNode } from "react";
 import { ScrollView, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -130,11 +130,12 @@ export default function ShopStatusSheet() {
   const hasNotifications = Boolean(
     status && (status.hasPrinterDemandPings || status.clientsWaitingNight !== null || status.nightKnocks !== null),
   );
+  const clientsWaitingOn = pendingPatch?.printerDemandPings ?? status?.printerDemandPings ?? false;
   const chromeHeight =
-    270 + (failedSave ? 120 : feedback ? 44 : 0) + (staff ? 28 : 0);
+    256 + (failedSave ? 120 : feedback ? 44 : 0) + (staff ? 28 : 0);
   const scrollMaxHeight = Math.max(
     200,
-    Math.min(Math.round(height * 0.68), height - insets.top - insets.bottom - chromeHeight),
+    Math.min(Math.round(height * 0.78), height - insets.top - insets.bottom - chromeHeight),
   );
 
   return (
@@ -188,7 +189,6 @@ export default function ShopStatusSheet() {
       ) : (
         <ScrollView
           style={{ maxHeight: scrollMaxHeight }}
-          showsVerticalScrollIndicator={false}
           nestedScrollEnabled
         >
           <View className="gap-1">
@@ -229,12 +229,12 @@ export default function ShopStatusSheet() {
               <>
                 <View className="gg-divider" />
 
-                <View className="gap-2 py-2" testID="shop-status-notifications">
-                  <SectionHeader title="NOTIFICATIONS" />
+                <SettingRow icon={<Bell size={20} color={colors.textPrimary} aria-hidden />}>
+                  <View className="gap-1 py-2" testID="shop-status-notifications">
+                    <SectionHeader title="NOTIFICATIONS" />
 
-                  {status.hasPrinterDemandPings ? (
-                    <View className="rounded-card border border-outline bg-surface-variant px-3 py-1">
-                      {staff ? (
+                    {status.hasPrinterDemandPings ? (
+                      staff ? (
                         <ReadOnlyNotificationRow
                           label="Tell me when clients are waiting"
                           hint="On by default. We ping you when clients near you want to print, even when you're closed."
@@ -249,17 +249,19 @@ export default function ShopStatusSheet() {
                           disabled={locked}
                           onChange={(next) => void change({ printerDemandPings: next })}
                         />
-                      )}
-                    </View>
-                  ) : null}
+                      )
+                    ) : null}
 
-                  {status.clientsWaitingNight !== null ? (
-                    <View className="rounded-card border border-outline bg-surface-variant px-3 py-1">
-                      {staff ? (
+                    {status.clientsWaitingNight !== null ? (
+                      staff || !clientsWaitingOn ? (
                         <ReadOnlyNotificationRow
                           label="Night pings"
-                          hint="Clients waiting after 9 PM."
-                          value={status.clientsWaitingNight}
+                          hint={
+                            clientsWaitingOn
+                              ? "Clients waiting after 9 PM."
+                              : "Off while Clients waiting alerts are off."
+                          }
+                          value={clientsWaitingOn ? status.clientsWaitingNight : false}
                           testID="notification-readonly-night-pings"
                         />
                       ) : (
@@ -270,13 +272,17 @@ export default function ShopStatusSheet() {
                           disabled={locked}
                           onChange={(next) => void change({ clientsWaitingNight: next })}
                         />
-                      )}
-                    </View>
-                  ) : null}
+                      )
+                    ) : null}
 
-                  {status.nightKnocks !== null ? (
-                    <View className="rounded-card border border-outline bg-surface-variant px-3 py-1">
-                      {staff ? (
+                    {status.hasPrinterDemandPings ? (
+                      <Text className="pb-1 text-caption text-text-muted" testID="demand-alerts-note">
+                        {demandAlertsNote(alertLimits)}
+                      </Text>
+                    ) : null}
+
+                    {status.nightKnocks !== null ? (
+                      staff ? (
                         <ReadOnlyNotificationRow
                           label="Night knocks"
                           hint="Clients can knock after 9 PM."
@@ -291,23 +297,14 @@ export default function ShopStatusSheet() {
                           disabled={locked}
                           onChange={(next) => void change({ nightKnocks: next })}
                         />
-                      )}
-                    </View>
-                  ) : null}
+                      )
+                    ) : null}
 
-                  {status.hasPrinterDemandPings ? (
-                    <View
-                      className="rounded-card border border-outline-subtle bg-surface-variant px-3 py-2.5"
-                      testID="demand-alerts-note"
-                    >
-                      <Text className="text-caption text-text-muted">{demandAlertsNote(alertLimits)}</Text>
-                    </View>
-                  ) : null}
-
-                  {(status.printerDemandPings || status.nightKnocks === true) && pingsOffReason ? (
-                    <PingsOffNote reason={pingsOffReason} />
-                  ) : null}
-                </View>
+                    {(status.printerDemandPings || status.nightKnocks === true) && pingsOffReason ? (
+                      <PingsOffNote reason={pingsOffReason} />
+                    ) : null}
+                  </View>
+                </SettingRow>
               </>
             ) : null}
 
