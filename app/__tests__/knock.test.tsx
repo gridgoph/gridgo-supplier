@@ -158,10 +158,13 @@ it("keeps the knock open and says why when GRIDGO refuses to open the job", asyn
 it("says the phone is offline when Yes cannot reach GRIDGO, and keeps both answers", async () => {
   (api.getKnock as jest.Mock).mockResolvedValue(knock());
   (api.acceptKnock as jest.Mock).mockRejectedValue(new TypeError("Network request failed"));
+  (api.getKnock as jest.Mock).mockResolvedValueOnce(knock()).mockRejectedValue(new TypeError("Network request failed"));
   await render(<KnockScreen />);
   await fireEvent.press(await screen.findByTestId("knock-yes"));
   expect(await screen.findByTestId("knock-error")).toHaveTextContent(/^Cannot reach GRIDGO to open this job/);
   expect(screen.getByTestId("knock-not-today")).toBeTruthy();
+  // The read after it fails too; the screen still says it once.
+  expect(screen.getAllByText(/^Cannot reach GRIDGO/)).toHaveLength(1);
 });
 
 it("offers to try again when the knock cannot be read offline", async () => {

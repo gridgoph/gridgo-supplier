@@ -145,7 +145,8 @@ export default function KnockScreen() {
             {actionError}
           </Text>
         ) : null}
-        {knock && error && waiting ? <ErrorNotice message={error} onRetry={() => void reload()} /> : null}
+        {/* One message at a time: a failed answer already says what went wrong. */}
+        {knock && error && waiting && !actionError ? <ErrorNotice message={error} onRetry={() => void reload()} /> : null}
       </ScrollView>
 
       <View className="gap-3 px-4 pt-3">
