@@ -552,6 +552,16 @@ function RootStack({ introDone }: { introDone: boolean }) {
         {/* "+ Add extra" over the new-job alert: a bottom panel, so the clock stays in view. */}
         <Stack.Screen name="express-extra" options={sheetScreenOptions(scheme)} />
         {/*
+          Knock (api#583): a client asked this closed shop to take one Express
+          job. Owner and staff alike may answer and see the price (CEO Q1 B).
+          A grouped notice opens the list of waiting knocks.
+        */}
+        <Stack.Screen
+          name="knock/[id]"
+          options={{ title: "Knock", headerBackButtonDisplayMode: "minimal", headerRight: renderHeaderActions }}
+        />
+        <Stack.Screen name="knocks" options={{ title: "Knocks", headerBackButtonDisplayMode: "minimal" }} />
+        {/*
           Pushed screens sit above the tab shell and must share the same guard —
           a tabs-only guard would leave job/payout/design-system reachable after
           sign-out. On iOS the native stack labels the back control with the

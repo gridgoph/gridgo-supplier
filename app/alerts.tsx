@@ -1,3 +1,4 @@
+import { KNOCK_TYPE, knockTarget } from "@/lib/knock";
 import { useReadVersion } from "@/hooks/useReadVersion";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -299,6 +300,8 @@ export default function NotificationsScreen() {
               ? () => router.push(SHOP_HOURS_ROUTE)
               : alert.type === "shop_invite_claimed"
               ? () => router.push("/team" as Href)
+              : alert.type === KNOCK_TYPE
+              ? () => router.push(knockTarget(alert) as Href)
               : alert.type === PRINTER_DEMAND_PUSH_TYPE && !staff
               ? () => router.push(OPEN_FOR_A_WHILE_ROUTE as Href)
               : alert.type === MISSED_JOB_PUSH_TYPE

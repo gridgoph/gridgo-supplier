@@ -53,6 +53,7 @@ import { Platform } from "react-native";
 
 import { CHAT_LIST_ROUTE, isChatThreadId } from "@/lib/chatThreads";
 import { EXPRESS_OFFER_TYPE, expressAlertPath } from "@/lib/expressAlert";
+import { KNOCK_TYPE, KNOCKS_ROUTE } from "@/lib/knock";
 import { PERFORMANCE_ALERT, PERFORMANCE_ROUTE } from "@/lib/performance";
 import { isPriceDiscussionNotice } from "@/lib/priceDiscussion";
 import { ASK_PRICE_MISSED_TYPE } from "@/lib/askPrice";
@@ -296,6 +297,10 @@ export function pushTargetRoute(data: PushData, threadId: string | null = null):
   if (data.type === "shop_invite_claimed") return "/team";
   // A missed Ask price job (gridgo-api#530) is another shop's now: Jobs, where the banner asks for prices.
   if (data.type === ASK_PRICE_MISSED_TYPE) return "/(tabs)/home";
+  // A knock on the closed shop (api#583). The push names no knock: the tap
+  // reads it from the owner's inbox row (`usePushNotifications`); without
+  // one, the waiting knocks.
+  if (data.type === KNOCK_TYPE) return KNOCKS_ROUTE;
   if (!data.orderId) return "/alerts";
   // A message from the rider collecting the job opens the conversation itself;
   // its back control leads to the job (`app/job/[id]/messages.tsx`).

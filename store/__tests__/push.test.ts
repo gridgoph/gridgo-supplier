@@ -647,3 +647,37 @@ describe("registration deadlines", () => {
     expect(usePush.getState().busy).toBe(false);
   });
 });
+
+describe("notification buttons", () => {
+  /** expo-notifications' category registration, which the shared mock leaves out. */
+  const setCategory = jest.fn(async (..._args: unknown[]) => undefined);
+  beforeEach(() => {
+    (mocked as unknown as { setNotificationCategoryAsync: typeof setCategory }).setNotificationCategoryAsync = setCategory;
+  });
+  afterAll(() => {
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+  });
+
+  it.each(["android", "ios"])("registers the knock's See the job and Not today beside the Express offer's on %s", async (os) => {
+    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+    await usePush.getState().syncPermission();
+    const categories = Object.fromEntries(setCategory.mock.calls.map(([id, actions]) => [id, actions]));
+    expect(categories.gridgo_express_offer).toEqual([
+      expect.objectContaining({ identifier: "express_accept", buttonTitle: "Accept" }),
+      expect.objectContaining({ identifier: "express_see", buttonTitle: "See job" }),
+    ]);
+    // GRIDGO names this category on a single knock (gridgo-api docs/EXPRESS_API.md#knock-a-closed-shop).
+    expect(categories.gridgo_express_knock).toEqual([
+      { identifier: "knock_see", buttonTitle: "See the job", options: { opensAppToForeground: true } },
+      { identifier: "knock_not_today", buttonTitle: "Not today", options: { opensAppToForeground: true } },
+    ]);
+  });
+
+  it("still makes the channels when a phone refuses the knock's buttons", async () => {
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
+    setCategory.mockRejectedValue(new Error("categories unsupported"));
+    await usePush.getState().syncPermission();
+    expect(mocked.setNotificationChannelAsync).toHaveBeenCalledWith(PUSH_CHANNEL_ID, expect.anything());
+    setCategory.mockReset();
+  });
+});

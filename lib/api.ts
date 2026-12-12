@@ -799,6 +799,9 @@ export type Notification = {
   catalogItemId?: string;
   /** The support thread a `support_message` is about. Never in push data. */
   threadId?: string | null;
+  /** An `express_knock` about one knock names it; a grouped one carries `knockCount` instead. Never in push data. */
+  knockId?: string;
+  knockCount?: number;
   title: string;
   body: string;
   /** Current job title, when the alert is about a job the caller can see. */
@@ -2045,6 +2048,62 @@ export async function acceptExpress(orderId: string, specialInstructionsRead: bo
   await request(`/orders/${orderId}/express/accept`, {
     method: "POST",
     body: JSON.stringify(specialInstructionsRead ? { specialInstructionsRead: true } : {}),
+  });
+}
+
+/**
+ * Knock (gridgo-api `docs/EXPRESS_API.md#knock-a-closed-shop`, pieces S3/S4):
+ * a client asked this closed shop to take one Express job. GRIDGO sends only
+ * the job's facts, the shop's own list price and a rounded distance — never
+ * the client's name, phone, place or file. Behind the `knock` release switch:
+ * off (or an older GRIDGO), every route answers `404`. `lib/knock.ts` reads it.
+ */
+export type ShopKnockItem = {
+  paper?: string;
+  colour?: string;
+  planType?: string;
+  quantity?: number;
+};
+
+export type ShopKnock = {
+  id: string;
+  status: string;
+  job?: { productType?: string; fulfillmentMode?: string; items?: ShopKnockItem[] } | null;
+  needed?: string;
+  listPriceMinor?: number | null;
+  distanceMeters?: number | null;
+  createdAt?: string;
+  expiresAt?: string;
+  answeredAt?: string | null;
+  orderId?: string;
+  statusMessage?: string;
+};
+
+export async function listKnocks(): Promise<{ count: number; knocks: ShopKnock[] }> {
+  const result = await request<{ count?: number; knocks?: ShopKnock[] }>("/me/knocks");
+  const knocks = Array.isArray(result.knocks) ? result.knocks : [];
+  return { count: typeof result.count === "number" ? result.count : knocks.length, knocks };
+}
+
+export async function getKnock(id: string): Promise<ShopKnock> {
+  const result = await request<{ knock: ShopKnock }>(`/me/knocks/${encodeURIComponent(id)}`);
+  return result.knock;
+}
+
+/** "Not today": ends the knock. Charges nothing and is never a missed job. */
+export async function declineKnock(id: string): Promise<ShopKnock> {
+  const result = await request<{ knock: ShopKnock }>(`/me/knocks/${encodeURIComponent(id)}/decline`, {
+    method: "POST",
+    body: "{}",
+  });
+  return result.knock;
+}
+
+/** "Yes, I'll take it": GRIDGO opens the normal Express minute for this shop only. */
+export async function acceptKnock(id: string): Promise<{ knock: ShopKnock; orderId: string }> {
+  return request<{ knock: ShopKnock; orderId: string }>(`/me/knocks/${encodeURIComponent(id)}/accept`, {
+    method: "POST",
+    body: "{}",
   });
 }
 
