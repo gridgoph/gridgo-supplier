@@ -810,6 +810,8 @@ export type Notification = {
   /** A release notice's install channel and store (`lib/releasePush.ts`). */
   releaseChannel?: string | null;
   storeTarget?: string | null;
+  /** Demand alert format version (`3` = Clients waiting, api#583 S5). */
+  demandVersion?: number;
   read: boolean;
   at: string;
 };
@@ -3226,6 +3228,16 @@ export async function updateShopStatus(
     method: "PATCH",
     body: JSON.stringify({ ...patch, expectedVersion: version }),
   });
+}
+
+/**
+ * Clients near the shop waiting to print while it is closed (gridgo-api
+ * `docs/EXPRESS_API.md#clients-waiting`, api#583 S5). Answers 404 when
+ * `clientsWaiting` is off or on an older server. Read through
+ * `normalizeClientsWaiting` in `lib/clientsWaiting.ts`.
+ */
+export async function getClientsWaiting(): Promise<unknown> {
+  return request<unknown>("/me/clients-waiting");
 }
 
 /* --------------------------------------------------------------------------

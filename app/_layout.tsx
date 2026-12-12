@@ -562,6 +562,18 @@ function RootStack({ introDone }: { introDone: boolean }) {
         */}
         {/* The job stack draws its own headers for the workspace and its flows. */}
         <Stack.Screen name="job/[id]" options={{ headerShown: false }} />
+        {/*
+          Clients waiting near a closed shop (api#583, piece A2). Open to both
+          Owner and Staff; only the Owner can open the shop.
+        */}
+        <Stack.Screen
+          name="clients-waiting"
+          options={{
+            title: "Clients waiting",
+            headerBackButtonDisplayMode: "minimal",
+            headerRight: renderHeaderActions,
+          }}
+        />
       </Stack.Protected>
 
       {/*
