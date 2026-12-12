@@ -2,23 +2,8 @@
 /**
  * Prove a production export ships nothing only a development build may show.
  *
- * Two classes of disclosure, one argument. The sign-in prefill in
- * `lib/devLogin.ts` and the connection line in `app/(auth)/login.tsx` both live
- * behind `__DEV__ ? … : null`, which Metro substitutes at bundle time so a
- * production build folds to `null` and drops the literals. That is an argument
- * about what the compiler *should* do. This asserts against what it actually
- * emitted.
- *
- * The connection line matters for the same reason the credentials do: this
- * screen is on a public address, so anything it can render, it renders to
- * whoever opens the app — and `GRIDGO on <host>` names infrastructure a print
- * shop cannot act on. A guard written as a branch *inside* the screen would
- * leave every one of those literals in the bundle while never rendering them,
- * which is the regression this file exists to catch.
- *
- * (The API base itself is inlined by design — `EXPO_PUBLIC_API_URL`, which
- * `scripts/verify-release-apk.sh` asserts is *present*. What must not ship is
- * the screen that shows it to a shop.)
+ * Check the emitted files for retired demo credentials, development-only
+ * connection details and forbidden Clerk keys.
  *
  * Usage:
  *
@@ -30,7 +15,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 
-/** Retired fixture domains plus the official Clerk supplier used in __DEV__. */
+/** Retired fixture domains and sign-in address. */
 const ACCOUNT_ADDRESS =
   /(?:[A-Za-z0-9._%+-]+@gridgo\.(?:ph|local)\b|markdavidprado@gmail\.com)/g;
 /** gridgo-api DEMO_PASSWORD — the local fixture only. */
@@ -153,7 +138,7 @@ if (addressHits.length > 0 || passwordHits.length > 0) {
     "A released build must not ship the pilot address or password.",
     ...addressHits.map(({ file, found }) => `${file}: ${found.join(", ")}`),
     ...passwordHits.map((file) => `${file}: ${DEMO_PASSWORD}`),
-    "Keep credentials behind the __DEV__ guard in lib/devLogin.ts.",
+    "Remove demo credentials from app source.",
   );
 }
 

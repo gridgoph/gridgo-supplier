@@ -1635,12 +1635,6 @@ export async function registerDeviceUnclaimed(
   })(), API_REQUEST_MS, () => controller.abort());
 }
 
-/** The caller's own registrations, always — there is no route to anyone else's. */
-export async function listDevices(): Promise<Device[]> {
-  const result = await request<{ devices: Device[] }>("/devices");
-  return result.devices;
-}
-
 /**
  * Drop one registration.
  *
@@ -2009,13 +2003,6 @@ export async function listJobs(): Promise<Order[]> {
 export async function getOrder(orderId: string): Promise<Order> {
   const result = await request<{ order: Order }>(`/orders/${orderId}`);
   return result.order;
-}
-
-/** Issues clients have raised on this shop's own jobs. A live one holds payout. */
-export async function listIssues(orderId?: string): Promise<Issue[]> {
-  const query = orderId ? `?orderId=${encodeURIComponent(orderId)}` : "";
-  const result = await request<{ issues: Issue[] }>(`/issues${query}`);
-  return result.issues;
 }
 
 /**
@@ -3087,18 +3074,6 @@ export async function createPrepStep(
     method: "POST",
     ...versioned(version, body),
   });
-}
-
-export async function updatePrepStep(
-  itemId: string,
-  stepId: string,
-  version: number | null,
-  body: Record<string, unknown>,
-): Promise<unknown> {
-  return request<unknown>(
-    `/me/catalog-items/${encodeURIComponent(itemId)}/prep-steps/${encodeURIComponent(stepId)}`,
-    { method: "PATCH", ...versioned(version, body) },
-  );
 }
 
 export async function deletePrepStep(
