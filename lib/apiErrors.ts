@@ -1060,3 +1060,42 @@ export function addProductsRefusal(error: unknown): AddProductsRefusal | null {
     message,
   };
 }
+
+/**
+ * Why a knock answer did not go through (gridgo-api `docs/EXPRESS_API.md#knock-a-closed-shop`).
+ * `state` is set when GRIDGO's refusal says what became of the knock, so the
+ * screen shows that instead of an error; `message` is a refusal to read.
+ */
+export function knockAnswerError(
+  error: unknown,
+  action: "accept" | "decline",
+): { state: "accepted" | "declined" | "expired" | "withdrawn" | "closed" | null; message: string | null } {
+  const code = apiErrorCode(error);
+  const body = error instanceof ApiError && typeof error.body === "object" && error.body ? (error.body as { status?: unknown }) : {};
+  switch (code) {
+    case "knock_expired":
+      return { state: "expired", message: null };
+    case "knock_withdrawn":
+      return { state: "withdrawn", message: null };
+    case "knock_already_answered":
+      return { state: body.status === "declined" ? "declined" : "accepted", message: null };
+    case "knock_not_found":
+    case "not_found":
+      return { state: "closed", message: null };
+    case "knock_unavailable":
+      return { state: null, message: "This job can't be opened any more. The client was told." };
+    case "knock_price_changed":
+      return { state: null, message: "Your price changed after the client knocked, so this job can't be opened." };
+    case "shop_new_jobs_paused":
+      return { state: null, message: "Your shop can't take new jobs right now. Open Jobs to see why." };
+    case "express_shop_unavailable":
+      return { state: null, message: "Your shop can't take this Express job. Check that Express is on in Shop status." };
+    case "supplier_not_approved":
+      return { state: null, message: "Your shop needs GRIDGO's approval before it can take jobs." };
+    default:
+      return {
+        state: null,
+        message: humanizeApiError(error, offlineMessage(action === "accept" ? "open this job" : "answer this knock")),
+      };
+  }
+}

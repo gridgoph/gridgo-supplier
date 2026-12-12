@@ -4,7 +4,7 @@ import { StyleSheet, Text, View } from "react-native";
 import { Pressable } from "@/components/Pressable";
 import Animated, { FadeInUp, FadeOut, useReducedMotion } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 
 import { motion, spacing } from "@/constants/theme";
 import { useToasts, useViewing, type Toast } from "@/store/toasts";
@@ -71,6 +71,8 @@ function ToastCard({ toast }: { toast: Toast }) {
     if (toast.orderId && useViewing.getState().orderId === toast.orderId) return;
     if (toast.orderId) {
       router.push({ pathname: "/job/[id]", params: { id: toast.orderId } });
+    } else if (toast.href) {
+      router.push(toast.href as Href);
     } else {
       router.push("/alerts");
     }

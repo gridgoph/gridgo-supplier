@@ -10,6 +10,7 @@ import * as api from "@/lib/api";
 import { CHAT_LIST_ROUTE } from "@/lib/chatThreads";
 import { getNotificationsNative as notifications } from "@/lib/expoNotifications";
 import { EXPRESS_OFFER_TYPE, expressAlertHref } from "@/lib/expressAlert";
+import { KNOCK_NOT_TODAY_ACTION, KNOCK_TYPE, knockPath, knockTarget } from "@/lib/knock";
 import { apiErrorCode } from "@/lib/apiErrors";
 import { playProductionNudgeSting } from "@/lib/nudgeSound";
 import { useExpressAlert } from "@/store/expressAlert";
@@ -139,6 +140,20 @@ export async function acceptFromPush(orderId: string): Promise<Href> {
   }
 }
 
+/** Not today from a knock's notification; where the shop lands either way. */
+export async function knockFromPush(knockId: string | null, action: string | null): Promise<string> {
+  if (!knockId) return knockTarget({ knockId });
+  if (action !== KNOCK_NOT_TODAY_ACTION) return knockPath(knockId);
+  try {
+    await api.declineKnock(knockId);
+    invalidate("notifications");
+    return knockPath(knockId, "not_today");
+  } catch {
+    // Answered, expired or gone already, or offline: the screen reads it and says which.
+    return knockPath(knockId);
+  }
+}
+
 /** Open for 1 hour from a Clients waiting notification; where the shop lands either way. */
 export async function openShopForAnHourFromPush(): Promise<Href> {
   await useShopStatus.getState().load();
@@ -192,6 +207,7 @@ export function usePushNotifications(): void {
     const support = data.type === SUPPORT_MESSAGE_PUSH_TYPE;
     let threadId: string | null = null;
     let ownedNotice: api.Notification | undefined;
+    let knockId: string | null = null;
     try {
       // A device may carry an old owner's push. Never trust its orderId as access.
       if (data.notificationId && support) {
@@ -207,6 +223,8 @@ export function usePushNotifications(): void {
         ownedNotice = items.find((item) => item.id === data.notificationId);
         // Older notifications may be outside the inbox page. The authorized inbox is a safe fallback.
         data.orderId = ownedNotice?.orderId ?? null;
+        // A knock push names no knock; the owner's own inbox row does.
+        knockId = ownedNotice?.knockId ?? null;
         if (!ownedNotice) data.type = null;
       } else if (data.orderId) {
         await api.getOrder(data.orderId);
@@ -244,6 +262,14 @@ export function usePushNotifications(): void {
       // accept screen, which says why.
       if (target.action === EXPRESS_ACCEPT_ACTION && data.orderId && isMatchable(useSession.getState().user)) {
         router.push(await acceptFromPush(data.orderId));
+        const module = notifications();
+        withoutNativeModule(() => module?.clearLastNotificationResponseAsync().catch(noop));
+        return;
+      }
+      // A knock: Not today answers it from the notification, then its screen
+      // says what happened; See the job (or the notice) opens it.
+      if (data.type === KNOCK_TYPE && isMatchable(useSession.getState().user)) {
+        router.push((await knockFromPush(knockId, target.action ?? null)) as Href);
         const module = notifications();
         withoutNativeModule(() => module?.clearLastNotificationResponseAsync().catch(noop));
         return;
