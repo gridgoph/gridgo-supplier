@@ -1,5 +1,6 @@
 import { Platform } from "react-native";
 import * as api from "../api";
+import { DEVICE_CAPABILITIES } from "../push";
 
 /**
  * `POST /devices` reports how this build was installed, signed in or not
@@ -45,13 +46,21 @@ it.each([
     platform: os,
     appRole: "supplier",
     tokenProvider: os === "ios" ? "apns" : "fcm",
+    capabilities: [...DEVICE_CAPABILITIES],
     installChannel: expected,
   });
 
   fetchMock.mockClear();
   api.setToken("bearer");
   await api.registerDevice("token-1", os);
-  expect(sentBody()).toMatchObject({ installChannel: expected, appRole: "supplier" });
+  expect(sentBody()).toEqual({
+    token: "token-1",
+    platform: os,
+    appRole: "supplier",
+    tokenProvider: os === "ios" ? "apns" : "fcm",
+    capabilities: [...DEVICE_CAPABILITIES],
+    installChannel: expected,
+  });
 });
 
 it("reports no channel from web, which no release reaches", async () => {
