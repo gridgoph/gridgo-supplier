@@ -142,7 +142,9 @@ export function handoffLine(order: Partial<Pick<Order, "fulfillmentMode">>): str
  * them the alert does not promise a next shop.
  */
 export function goesToNextShop(order: Partial<Pick<Order, "expressOrder">>): boolean {
-  const express = order.expressOrder as { product?: { requiresManualSelection?: unknown } } | null | undefined;
+  const express = order.expressOrder as { product?: { requiresManualSelection?: unknown }; fromKnock?: unknown } | null | undefined;
+  // A knock's job is this shop's only: GRIDGO never passes it on (api#583, CEO Q2 A).
+  if (express?.fromKnock === true) return false;
   return express?.product?.requiresManualSelection !== true;
 }
 

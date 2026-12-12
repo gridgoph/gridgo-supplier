@@ -33,3 +33,12 @@ it("only dismisses a toast about the job already on screen", async () => {
   expect(router.push).not.toHaveBeenCalled();
   expect(useToasts.getState().toasts).toHaveLength(0);
 });
+
+it("opens a knock from its toast, not the inbox (api#583)", async () => {
+  await render(<ToastHost />);
+  await act(async () => {
+    useToasts.getState().show({ id: "k", title: "A client is knocking: can you take this job?", body: "", href: "/knock/knk_1" });
+  });
+  await fireEvent.press(screen.getByLabelText("A client is knocking: can you take this job?"));
+  expect(router.push).toHaveBeenCalledWith("/knock/knk_1");
+});

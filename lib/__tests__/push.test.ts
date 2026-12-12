@@ -119,6 +119,12 @@ describe("pushTargetRoute", () => {
     expect(pushTargetRoute(parsePushData({ type: "play_optin", notificationId: "n1" }))).toBe("/play-optin?from=push");
   });
 
+  it("opens Clients waiting for printer_demand v3 and keeps older demand pushes on Open for a while?", () => {
+    const demand = parsePushData({ type: "printer_demand", notificationId: "n1" });
+    expect(pushTargetRoute(demand, null, true)).toBe("/clients-waiting");
+    expect(pushTargetRoute(demand)).toBe("/open-for-a-while");
+  });
+
   it("opens the workspace of the job an alert is about", () => {
     // Every one of the four interrupting events is acted on there: Accept and
     // Decline, the yellow proof step, the pickup handoff, and the issue that

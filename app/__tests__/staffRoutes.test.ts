@@ -107,10 +107,14 @@ describe("Staff reach only the work", () => {
         "(tabs)",
         "account",
         "alerts",
+        "clients-waiting",
         "confirm",
         "express-extra",
         "express-offer",
         "job/[id]",
+        // Knock (api#583): staff with job alerts on answer it too (CEO Q1 B).
+        "knock/[id]",
+        "knocks",
         // "pick" is public: the onboarding line asks opening times before the shop exists.
         "pick-date",
         "push-prompt",

@@ -8,9 +8,15 @@ import {
   pushSupported,
 } from "@/lib/expoNotifications";
 import * as api from "@/lib/api";
+import { KNOCK_CATEGORY, KNOCK_NOT_TODAY_ACTION, KNOCK_SEE_ACTION } from "@/lib/knock";
 import { getFirebaseMessaging } from "@/lib/firebaseMessaging";
 import { humanizeApiError } from "@/lib/apiErrors";
 import { personalPushPaused } from "@/lib/sharedDevice";
+import {
+  CLIENTS_WAITING_CATEGORY,
+  CLIENTS_WAITING_NOT_TODAY_ACTION,
+  CLIENTS_WAITING_OPEN_ACTION,
+} from "@/lib/clientsWaiting";
 import {
   channelAudibility,
   devicePlatform,
@@ -153,10 +159,51 @@ async function ensureExpressCategory(Notifications: NonNullable<ReturnType<typeo
   }
 }
 
+/**
+ * See the job and Not today on a knock (`KNOCK_CATEGORY`, api#583), both
+ * platforms. Both open the app: Not today needs the shop's session to answer,
+ * and the screen then says what happened. A grouped knock notice names no
+ * category, so it has no buttons.
+ */
+async function ensureKnockCategory(Notifications: NonNullable<ReturnType<typeof notifications>>): Promise<void> {
+  try {
+    await withDeadline(
+      Notifications.setNotificationCategoryAsync(KNOCK_CATEGORY, [
+        { identifier: KNOCK_SEE_ACTION, buttonTitle: "See the job", options: { opensAppToForeground: true } },
+        { identifier: KNOCK_NOT_TODAY_ACTION, buttonTitle: "Not today", options: { opensAppToForeground: true } },
+      ]),
+      api.API_REQUEST_MS,
+    );
+  } catch {
+    // Buttons are a shortcut; the notification itself still opens the knock.
+  }
+}
+
+/**
+ * Open for 1 hour and Not today on a Clients waiting notification
+ * (`CLIENTS_WAITING_CATEGORY`, api#583). Registered on both Android and iOS.
+ */
+async function ensureClientsWaitingCategory(Notifications: NonNullable<ReturnType<typeof notifications>>): Promise<void> {
+  try {
+    await withDeadline(
+      Notifications.setNotificationCategoryAsync(CLIENTS_WAITING_CATEGORY, [
+        { identifier: CLIENTS_WAITING_OPEN_ACTION, buttonTitle: "Open for 1 hour", options: { opensAppToForeground: true } },
+        // Opens to foreground so the session can reliably mark the alert read even from a killed app, matching Knock's Not today.
+        { identifier: CLIENTS_WAITING_NOT_TODAY_ACTION, buttonTitle: "Not today", options: { opensAppToForeground: true } },
+      ]),
+      api.API_REQUEST_MS,
+    );
+  } catch {
+    // Buttons are a shortcut; tapping the notification still opens Clients waiting.
+  }
+}
+
 async function ensureChannel(): Promise<ChannelAudibility> {
   const Notifications = notifications();
   if (!Notifications) return "unknown";
   await ensureExpressCategory(Notifications);
+  await ensureClientsWaitingCategory(Notifications);
+  await ensureKnockCategory(Notifications);
   if (Platform.OS !== "android") return "unknown";
   await withDeadline(Notifications.setNotificationChannelAsync(PUSH_CHANNEL_ID, {
     name: PUSH_CHANNEL.name,

@@ -15,6 +15,7 @@ jest.mock("react-native-safe-area-context", () => ({
 
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
+  getSettings: jest.fn(),
   getShopStatus: jest.fn(),
   updateShopStatus: jest.fn(),
   getShopHours: jest.fn(),
@@ -25,7 +26,7 @@ import { router } from "expo-router";
 
 import ShopStatusSheet from "@/app/shop-status";
 import { openNotificationSettings, usePush } from "@/store/push";
-import { getShopHours, getShopStatus, listCatalogItems, updateShopStatus } from "@/lib/api";
+import { getSettings, getShopHours, getShopStatus, listCatalogItems, updateShopStatus } from "@/lib/api";
 import { useExpressReach } from "@/store/expressReach";
 import { useSession } from "@/store/session";
 import { useShopStatus } from "@/store/shopStatus";
@@ -63,6 +64,9 @@ describe("the shop status sheet", () => {
     useShopStatus.getState().reset();
     useExpressReach.getState().reset();
     (listCatalogItems as jest.Mock).mockResolvedValue({ items: [], total: 0 });
+    (getSettings as jest.Mock).mockResolvedValue({
+      shopMoney: { demandAlertsPerDay: 3, demandRadiusMeters: 5000 },
+    });
     (getShopStatus as jest.Mock).mockResolvedValue(body(2));
     (getShopHours as jest.Mock).mockResolvedValue({ hours: body(2).hours });
     useSession.setState({ user: owner });
@@ -287,11 +291,11 @@ describe("the shop status sheet", () => {
     expect(await screen.findByText(/until 11 PM, after your closing time/)).toBeTruthy();
   });
 
-  it("opts in to printer pings", async () => {
+  it("opts in to Clients waiting alerts", async () => {
     (updateShopStatus as jest.Mock).mockResolvedValue(body(3, { printerDemandPings: true }));
     view = await render(<ShopStatusSheet />);
 
-    await fireEvent.press(await screen.findByRole("switch", { name: "Ping me when clients need a printer" }));
+    await fireEvent.press(await screen.findByRole("switch", { name: "Tell me when clients are waiting" }));
 
     expect(updateShopStatus).toHaveBeenCalledWith(2, { printerDemandPings: true });
   });
@@ -326,8 +330,11 @@ describe("the shop status sheet", () => {
     );
   });
 
-  it("shows Staff the status with every control held still", async () => {
+  it("shows Staff the status with notification settings as plain read-only lines, never faded switches", async () => {
     useSession.setState({ user: { ...owner, shopRole: "staff" } as typeof owner });
+    (getShopStatus as jest.Mock).mockResolvedValue(
+      body(2, { printerDemandPings: true, clientsWaitingNight: true, nightKnocks: false }),
+    );
     view = await render(<ShopStatusSheet />);
 
     expect(await screen.findByText("Only the shop owner can change these.")).toBeTruthy();
@@ -335,5 +342,146 @@ describe("the shop status sheet", () => {
     expect(express.props.accessibilityState.disabled).toBe(true);
     await fireEvent.press(express);
     expect(updateShopStatus).not.toHaveBeenCalled();
+
+    // Notification switches render as plain lines, never switch controls.
+    expect(screen.queryByRole("switch", { name: "Tell me when clients are waiting" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Night pings" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Night knocks" })).toBeNull();
+    expect(screen.getByTestId("notification-readonly-clients-waiting").props.accessibilityLabel).toBe(
+      "Tell me when clients are waiting: On",
+    );
+    expect(screen.getByTestId("notification-readonly-night-pings").props.accessibilityLabel).toBe("Night pings: On");
+    expect(screen.getByTestId("notification-readonly-night-knocks").props.accessibilityLabel).toBe("Night knocks: Off");
+  });
+
+  it("shows Screen 7's Closed now row, all notification switches on by default, and the settings-driven note", async () => {
+    jest.useFakeTimers().setSystemTime(new Date("2026-12-06T03:02:00.000Z"));
+    try {
+      (getShopStatus as jest.Mock).mockResolvedValue(
+        body(4, {
+          isOpenNow: false,
+          nextOpeningAt: "2026-12-07T00:00:00.000Z",
+          printerDemandPings: true,
+          clientsWaitingNight: true,
+          nightKnocks: true,
+        }),
+      );
+      view = await render(<ShopStatusSheet />);
+
+      expect(await screen.findByText("Closed now")).toBeTruthy();
+      expect(screen.getByText("Opens Mon 8:00 AM")).toBeTruthy();
+      expect(screen.getByText("NOTIFICATIONS")).toBeTruthy();
+
+      expect(screen.getByRole("switch", { name: "Tell me when clients are waiting" }).props.accessibilityState.checked).toBe(true);
+      expect(screen.getByRole("switch", { name: "Night pings" }).props.accessibilityState.checked).toBe(true);
+      expect(screen.getByText("Clients waiting after 9 PM.")).toBeTruthy();
+      expect(screen.getByRole("switch", { name: "Night knocks" }).props.accessibilityState.checked).toBe(true);
+      expect(screen.getByText("Clients can knock after 9 PM.")).toBeTruthy();
+
+      expect(
+        await screen.findByText(
+          "At most 3 pings a day, only for clients within 5 km. Turning this off means you won't know when clients are waiting.",
+        ),
+      ).toBeTruthy();
+      expect(screen.queryByText(/At night, at most 3 a night/i)).toBeNull();
+
+      // F2: the Clients waiting note sits before Night knocks, never under Night knocks.
+      const tree = JSON.stringify(view.toJSON());
+      expect(tree.indexOf("Turning this off means you won't know when clients are waiting.")).toBeLessThan(
+        tree.indexOf("Night knocks"),
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("reads the daily alert limit and radius from server settings, never hard-coded", async () => {
+    (getSettings as jest.Mock).mockResolvedValue({
+      shopMoney: { demandAlertsPerDay: 5, demandRadiusMeters: 2500 },
+    });
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));
+    view = await render(<ShopStatusSheet />);
+
+    expect(
+      await screen.findByText(
+        "At most 5 pings a day, only for clients within 2.5 km. Turning this off means you won't know when clients are waiting.",
+      ),
+    ).toBeTruthy();
+  });
+
+  it("turns each notification switch off with only its own changed field and latest version, and shows Night pings read-only when main switch is off", async () => {
+    (getShopStatus as jest.Mock).mockResolvedValue(
+      body(4, { printerDemandPings: true, clientsWaitingNight: true, nightKnocks: true }),
+    );
+    (updateShopStatus as jest.Mock)
+      .mockResolvedValueOnce(body(5, { printerDemandPings: true, clientsWaitingNight: false, nightKnocks: true }))
+      .mockResolvedValueOnce(body(6, { printerDemandPings: true, clientsWaitingNight: false, nightKnocks: false }))
+      .mockResolvedValueOnce(body(7, { printerDemandPings: false, clientsWaitingNight: false, nightKnocks: false }));
+    view = await render(<ShopStatusSheet />);
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Night pings" }));
+    expect(updateShopStatus).toHaveBeenNthCalledWith(1, 4, { clientsWaitingNight: false });
+    expect(screen.getByRole("switch", { name: "Night pings" }).props.accessibilityState.checked).toBe(false);
+
+    await fireEvent.press(screen.getByRole("switch", { name: "Night knocks" }));
+    expect(updateShopStatus).toHaveBeenNthCalledWith(2, 5, { nightKnocks: false });
+    expect(screen.getByRole("switch", { name: "Night knocks" }).props.accessibilityState.checked).toBe(false);
+
+    await fireEvent.press(screen.getByRole("switch", { name: "Tell me when clients are waiting" }));
+    expect(updateShopStatus).toHaveBeenNthCalledWith(3, 6, { printerDemandPings: false });
+    expect(screen.getByRole("switch", { name: "Tell me when clients are waiting" }).props.accessibilityState.checked).toBe(false);
+    // F4: Night pings becomes plain read-only text while the main switch is off; Night knocks stays independent.
+    expect(screen.queryByRole("switch", { name: "Night pings" })).toBeNull();
+    expect(screen.getByTestId("notification-readonly-night-pings").props.accessibilityLabel).toBe("Night pings: Off");
+    expect(screen.getByText("Off while Clients waiting alerts are off.")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Night knocks" })).toBeTruthy();
+  });
+
+  it("hides Night pings and Night knocks when the server omits them (older server or switches off)", async () => {
+    (getShopStatus as jest.Mock).mockResolvedValue(body(2, { printerDemandPings: true }));
+    view = await render(<ShopStatusSheet />);
+
+    expect(await screen.findByRole("switch", { name: "Tell me when clients are waiting" })).toBeTruthy();
+    expect(screen.queryByRole("switch", { name: "Night pings" })).toBeNull();
+    expect(screen.queryByRole("switch", { name: "Night knocks" })).toBeNull();
+  });
+
+  it("reloads and shows the fresh value with a plain line on a notification version conflict", async () => {
+    const { ApiError } = jest.requireActual("@/lib/api");
+    (getShopStatus as jest.Mock)
+      .mockResolvedValueOnce(body(4, { printerDemandPings: true, clientsWaitingNight: true, nightKnocks: true }))
+      .mockResolvedValueOnce(body(9, { printerDemandPings: true, clientsWaitingNight: false, nightKnocks: true }));
+    (updateShopStatus as jest.Mock).mockRejectedValueOnce(new ApiError(409, { error: "shop_profile_stale" }));
+    view = await render(<ShopStatusSheet />);
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Night pings" }));
+
+    expect(await screen.findByTestId("shop-status-feedback")).toBeTruthy();
+    expect(screen.getByText(/changed on another screen or phone/)).toBeTruthy();
+    expect(screen.queryByTestId("shop-status-save-error")).toBeNull();
+    expect(screen.getByRole("switch", { name: "Night pings" }).props.accessibilityState.checked).toBe(false);
+  });
+
+  it("puts the switch back and offers Retry when a notification save fails", async () => {
+    (getShopStatus as jest.Mock).mockResolvedValue(
+      body(4, { printerDemandPings: true, clientsWaitingNight: true, nightKnocks: true }),
+    );
+    (updateShopStatus as jest.Mock)
+      .mockRejectedValueOnce(new Error("Network request failed"))
+      .mockResolvedValueOnce(body(5, { printerDemandPings: true, clientsWaitingNight: true, nightKnocks: false }));
+    view = await render(<ShopStatusSheet />);
+
+    await fireEvent.press(await screen.findByRole("switch", { name: "Night knocks" }));
+
+    expect(await screen.findByTestId("shop-status-save-error")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Night knocks" }).props.accessibilityState.checked).toBe(true);
+
+    await fireEvent.press(screen.getByRole("button", { name: "Try again" }));
+
+    expect(updateShopStatus).toHaveBeenCalledTimes(2);
+    expect(updateShopStatus).toHaveBeenLastCalledWith(4, { nightKnocks: false });
+    expect(await screen.findByText(/Night knocks are off/)).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "Night knocks" }).props.accessibilityState.checked).toBe(false);
+    expect(screen.queryByTestId("shop-status-save-error")).toBeNull();
   });
 });

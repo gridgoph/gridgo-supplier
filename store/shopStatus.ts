@@ -106,7 +106,7 @@ export const useShopStatus = create<ShopStatusState>((set, get) => ({
       return { ok: true, message: changeSentence(patch) };
     } catch (error) {
       if (isShopStatusStale(error)) {
-        void get().load();
+        await get().load();
         return { ok: false, message: STALE_STATUS_MESSAGE };
       }
       return { ok: false, message: humanizeApiError(error, offlineMessage("save your shop status")) };

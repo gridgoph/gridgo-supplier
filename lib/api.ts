@@ -22,7 +22,12 @@ import { parsePriceDiscussion, type PriceDiscussion, type PriceReason } from "@/
 import { parseAskPriceForm, parseAskPriceSaved, type AskPriceForm, type AskPriceSaved } from "@/lib/askPrice";
 import { parseShopInbox, type ShopInbox, type ShopInboxFilter } from "@/lib/shopInbox";
 import { parseRiderApproach, type RiderApproach } from "@/lib/riderApproach";
-import { pushTokenProvider, type DevicePlatform, type PushTokenProvider } from "@/lib/push";
+import {
+  DEVICE_CAPABILITIES,
+  pushTokenProvider,
+  type DevicePlatform,
+  type PushTokenProvider,
+} from "@/lib/push";
 import { installChannel } from "@/lib/buildDistribution";
 import { readShopVerification, type ShopVerification, type ShopVerificationRead } from "@/lib/shopVerification";
 import {
@@ -799,6 +804,9 @@ export type Notification = {
   catalogItemId?: string;
   /** The support thread a `support_message` is about. Never in push data. */
   threadId?: string | null;
+  /** An `express_knock` about one knock names it; a grouped one carries `knockCount` instead. Never in push data. */
+  knockId?: string;
+  knockCount?: number;
   title: string;
   body: string;
   /** Current job title, when the alert is about a job the caller can see. */
@@ -810,6 +818,8 @@ export type Notification = {
   /** A release notice's install channel and store (`lib/releasePush.ts`). */
   releaseChannel?: string | null;
   storeTarget?: string | null;
+  /** Demand alert format version (`3` = Clients waiting, api#583 S5). */
+  demandVersion?: number;
   read: boolean;
   at: string;
 };
@@ -1553,12 +1563,21 @@ export async function logout(deviceToken?: string | null): Promise<void> {
 /**
  * The `POST /devices` body, signed in or not. `installChannel` says how this
  * build was installed, so a release notice reaches it only once its own store
- * has the version; registration runs on every launch, so an install that
- * predates the field reports it on its next one.
+ * has the version; `capabilities` names the build-gated push flows this build
+ * can handle (`DEVICE_CAPABILITIES`), so GRIDGO only offers them to updated
+ * installs. Registration runs on every launch, so an upgrade is picked up on
+ * the next one without signing out.
  */
 function deviceBody(token: string, platform: DevicePlatform, tokenProvider: PushTokenProvider) {
   const channel = installChannel(platform);
-  return { token, platform, appRole: "supplier", tokenProvider, ...(channel ? { installChannel: channel } : {}) };
+  return {
+    token,
+    platform,
+    appRole: "supplier",
+    tokenProvider,
+    capabilities: [...DEVICE_CAPABILITIES],
+    ...(channel ? { installChannel: channel } : {}),
+  };
 }
 
 /**
@@ -2045,6 +2064,62 @@ export async function acceptExpress(orderId: string, specialInstructionsRead: bo
   await request(`/orders/${orderId}/express/accept`, {
     method: "POST",
     body: JSON.stringify(specialInstructionsRead ? { specialInstructionsRead: true } : {}),
+  });
+}
+
+/**
+ * Knock (gridgo-api `docs/EXPRESS_API.md#knock-a-closed-shop`, pieces S3/S4):
+ * a client asked this closed shop to take one Express job. GRIDGO sends only
+ * the job's facts, the shop's own list price and a rounded distance — never
+ * the client's name, phone, place or file. Behind the `knock` release switch:
+ * off (or an older GRIDGO), every route answers `404`. `lib/knock.ts` reads it.
+ */
+export type ShopKnockItem = {
+  paper?: string;
+  colour?: string;
+  planType?: string;
+  quantity?: number;
+};
+
+export type ShopKnock = {
+  id: string;
+  status: string;
+  job?: { productType?: string; fulfillmentMode?: string; items?: ShopKnockItem[] } | null;
+  needed?: string;
+  listPriceMinor?: number | null;
+  distanceMeters?: number | null;
+  createdAt?: string;
+  expiresAt?: string;
+  answeredAt?: string | null;
+  orderId?: string;
+  statusMessage?: string;
+};
+
+export async function listKnocks(): Promise<{ count: number; knocks: ShopKnock[] }> {
+  const result = await request<{ count?: number; knocks?: ShopKnock[] }>("/me/knocks");
+  const knocks = Array.isArray(result.knocks) ? result.knocks : [];
+  return { count: typeof result.count === "number" ? result.count : knocks.length, knocks };
+}
+
+export async function getKnock(id: string): Promise<ShopKnock> {
+  const result = await request<{ knock: ShopKnock }>(`/me/knocks/${encodeURIComponent(id)}`);
+  return result.knock;
+}
+
+/** "Not today": ends the knock. Charges nothing and is never a missed job. */
+export async function declineKnock(id: string): Promise<ShopKnock> {
+  const result = await request<{ knock: ShopKnock }>(`/me/knocks/${encodeURIComponent(id)}/decline`, {
+    method: "POST",
+    body: "{}",
+  });
+  return result.knock;
+}
+
+/** "Yes, I'll take it": GRIDGO opens the normal Express minute for this shop only. */
+export async function acceptKnock(id: string): Promise<{ knock: ShopKnock; orderId: string }> {
+  return request<{ knock: ShopKnock; orderId: string }>(`/me/knocks/${encodeURIComponent(id)}/accept`, {
+    method: "POST",
+    body: "{}",
   });
 }
 
@@ -3226,6 +3301,16 @@ export async function updateShopStatus(
     method: "PATCH",
     body: JSON.stringify({ ...patch, expectedVersion: version }),
   });
+}
+
+/**
+ * Clients near the shop waiting to print while it is closed (gridgo-api
+ * `docs/EXPRESS_API.md#clients-waiting`, api#583 S5). Answers 404 when
+ * `clientsWaiting` is off or on an older server. Read through
+ * `normalizeClientsWaiting` in `lib/clientsWaiting.ts`.
+ */
+export async function getClientsWaiting(): Promise<unknown> {
+  return request<unknown>("/me/clients-waiting");
 }
 
 /* --------------------------------------------------------------------------

@@ -53,11 +53,13 @@ import { Platform } from "react-native";
 
 import { CHAT_LIST_ROUTE, isChatThreadId } from "@/lib/chatThreads";
 import { EXPRESS_OFFER_TYPE, expressAlertPath } from "@/lib/expressAlert";
+import { KNOCK_TYPE, KNOCKS_ROUTE } from "@/lib/knock";
 import { PERFORMANCE_ALERT, PERFORMANCE_ROUTE } from "@/lib/performance";
 import { isPriceDiscussionNotice } from "@/lib/priceDiscussion";
 import { ASK_PRICE_MISSED_TYPE } from "@/lib/askPrice";
 import { SHOP_HOURS_NOTICE, SHOP_HOURS_ROUTE } from "@/lib/shopHours";
 import { PLAY_OPTIN_PUSH_TYPE, PLAY_OPTIN_ROUTE } from "@/lib/playOptIn";
+import { CLIENTS_WAITING_RECAP_TYPE, CLIENTS_WAITING_ROUTE } from "@/lib/clientsWaiting";
 
 /**
  * The Android channel the server names in every message.
@@ -161,6 +163,18 @@ export function devicePlatform(os: string = Platform.OS): DevicePlatform | null 
 
 /** Who issued a push token: Firebase Cloud Messaging, or Apple's APNs directly. */
 export type PushTokenProvider = "fcm" | "apns";
+
+/**
+ * Push features this build can open and answer.
+ *
+ * Sent on every `POST /devices` registration and refresh so GRIDGO offers
+ * build-gated features (starting with Knock, `express_knock`) only to shops
+ * running a build that can handle them, and picks up an upgrade on the next
+ * launch without signing out. Add later capabilities here.
+ */
+export const DEVICE_CAPABILITIES = ["express_knock"] as const;
+
+export type DeviceCapability = (typeof DEVICE_CAPABILITIES)[number];
 
 /**
  * The `tokenProvider` a token from expo-notifications carries.
@@ -278,14 +292,22 @@ export function isShopMoneyNotice(type: string | null | undefined): boolean {
   return typeof type === "string" && type.startsWith("shop_money_");
 }
 
-export function pushTargetRoute(data: PushData, threadId: string | null = null): string {
+export function pushTargetRoute(
+  data: PushData,
+  threadId: string | null = null,
+  clientsWaiting: boolean = false,
+): string {
   // GRIDGO's ask to become a Play tester opens the steps themselves.
   if (data.type === PLAY_OPTIN_PUSH_TYPE) return `${PLAY_OPTIN_ROUTE}?from=push`;
   if (data.type === SUPPORT_MESSAGE_PUSH_TYPE) return supportThreadRoute(threadId);
   if (data.type === SHOP_HOURS_NOTICE) return SHOP_HOURS_ROUTE;
-  // A job alert — students near the shop need prints — asks whether to open
-  // for a while (report 8CBA54AF, screen A1).
-  if (data.type === PRINTER_DEMAND_PUSH_TYPE) return OPEN_FOR_A_WHILE_ROUTE;
+  // A job alert — students near the shop need prints — opens Clients waiting
+  // for version 3 alerts (api#583) and keeps older pushes on Open for a while?.
+  if (data.type === PRINTER_DEMAND_PUSH_TYPE) {
+    return clientsWaiting ? CLIENTS_WAITING_ROUTE : OPEN_FOR_A_WHILE_ROUTE;
+  }
+  // Morning recap of clients missed yesterday while closed (api#583 S6): no buttons, opens Clients waiting.
+  if (data.type === CLIENTS_WAITING_RECAP_TYPE) return CLIENTS_WAITING_ROUTE;
   // A missed job, or the pause after too many: Jobs says which and asks.
   if (data.type === MISSED_JOB_PUSH_TYPE) return "/(tabs)/home";
   // The weekly settlement and its receipt live on Money.
@@ -296,6 +318,10 @@ export function pushTargetRoute(data: PushData, threadId: string | null = null):
   if (data.type === "shop_invite_claimed") return "/team";
   // A missed Ask price job (gridgo-api#530) is another shop's now: Jobs, where the banner asks for prices.
   if (data.type === ASK_PRICE_MISSED_TYPE) return "/(tabs)/home";
+  // A knock on the closed shop (api#583). The push names no knock: the tap
+  // reads it from the owner's inbox row (`usePushNotifications`); without
+  // one, the waiting knocks.
+  if (data.type === KNOCK_TYPE) return KNOCKS_ROUTE;
   if (!data.orderId) return "/alerts";
   // A message from the rider collecting the job opens the conversation itself;
   // its back control leads to the job (`app/job/[id]/messages.tsx`).
