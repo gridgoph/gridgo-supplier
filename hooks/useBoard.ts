@@ -5,7 +5,8 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { useFocusEffect } from "expo-router";
 
 import * as api from "@/lib/api";
-import { loadBoard, loadBoardKinds, loadListing, loadPrepSteps } from "@/lib/listingsApi";
+import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
+import { loadBoard, loadBoardKinds, loadListing, loadPrepSteps, type BoardOutcome } from "@/lib/listingsApi";
 import {
   normalizeServiceLines,
   type Listing,
@@ -27,13 +28,23 @@ import { buildCatalog, type ServiceCatalog } from "@/lib/taxonomy";
  * `notOpenYet` is a first-class outcome, not an error — see `lib/listingsApi`.
  */
 
-/** The shop's own lines, from the projection that carries accepted formats. */
-export async function loadServiceLines(): Promise<ServiceLine[]> {
+/**
+ * The shop's own lines, from the projection that carries accepted formats.
+ * A failed read says so: a screen that tells a shop what it does not offer
+ * must not read a dropped connection as "no services".
+ */
+export async function readServiceLines(): Promise<BoardOutcome<ServiceLine[]>> {
   try {
-    return normalizeServiceLines(await api.listMyCatalogServices());
-  } catch {
-    return [];
+    return { status: "ok", value: normalizeServiceLines(await api.listMyCatalogServices()) };
+  } catch (error) {
+    return { status: "failed", message: humanizeApiError(error, offlineMessage("load your services")) };
   }
+}
+
+/** The same lines, or none when the read failed, for screens where they only decorate. */
+export async function loadServiceLines(): Promise<ServiceLine[]> {
+  const lines = await readServiceLines();
+  return lines.status === "ok" ? lines.value : [];
 }
 
 /**

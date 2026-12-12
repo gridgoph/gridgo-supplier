@@ -23,10 +23,13 @@ jest.mock("@/lib/api", () => ({
   getTaxonomy: jest.fn(async () => null),
 }));
 
+const shopLines = {
+  status: "ok",
+  value: [{ id: "svc_marketing", categoryCode: "marketing_print", state: "verified", turnaround: null, formatCodes: [] }],
+};
+
 jest.mock("@/hooks/useBoard", () => ({
-  loadServiceLines: jest.fn(async () => [
-    { id: "svc_marketing", categoryCode: "marketing_print", state: "verified", turnaround: null, formatCodes: [] },
-  ]),
+  readServiceLines: jest.fn(async () => shopLines),
 }));
 
 jest.mock("@/lib/productTemplatesApi", () => ({
@@ -40,6 +43,7 @@ jest.mock("@/store/sheets", () => ({ askConfirm: jest.fn(async () => false) }));
 import AddProductScreen from "@/app/shop/add";
 import { normalizeCatalogue } from "@/lib/productTemplates";
 import { addTemplateProduct, loadTemplateCatalogue, previewTemplateProduct } from "@/lib/productTemplatesApi";
+import { readServiceLines } from "@/hooks/useBoard";
 import { askConfirm } from "@/store/sheets";
 import { router, useLocalSearchParams } from "expo-router";
 
@@ -122,6 +126,23 @@ describe("adding a GRIDGO product in three screens", () => {
     await fireEvent.press(screen.getByTestId("template-tile-tpl_drinkware"));
     expect(askConfirm).toHaveBeenCalled();
     expect(screen.getByText("What do you make?")).toBeTruthy();
+    await view.unmount();
+  });
+
+  it("a failed read of the shop's services says so, and never calls a product outside them", async () => {
+    const offline = "Cannot reach GRIDGO to load your services. Check this device's connection, then try again.";
+    (readServiceLines as jest.Mock).mockResolvedValueOnce({ status: "failed", message: offline });
+    const view = await render(<AddProductScreen />);
+    expect(await screen.findByText(offline)).toBeTruthy();
+    expect(screen.queryByText("Add this service first")).toBeNull();
+    await fireEvent.press(screen.getByTestId("template-tile-tpl_drinkware"));
+    expect(askConfirm).not.toHaveBeenCalled();
+
+    // Try again reads them, and only then is drinkware outside the shop's services.
+    await fireEvent.press(screen.getByText("Try again"));
+    expect(await screen.findByText("Add this service first")).toBeTruthy();
+    expect(screen.queryByText(offline)).toBeNull();
+    expect(readServiceLines).toHaveBeenCalledTimes(2);
     await view.unmount();
   });
 
