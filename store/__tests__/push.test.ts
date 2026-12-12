@@ -2,6 +2,11 @@ import * as Notifications from "expo-notifications";
 import { Linking, Platform } from "react-native";
 
 import * as api from "@/lib/api";
+import {
+  CLIENTS_WAITING_CATEGORY,
+  CLIENTS_WAITING_NOT_TODAY_ACTION,
+  CLIENTS_WAITING_OPEN_ACTION,
+} from "@/lib/clientsWaiting";
 import { PRODUCTION_NUDGE_SOUND, PUSH_CHANNEL_ID, PUSH_PRODUCTION_NUDGE_CHANNEL_ID } from "@/lib/push";
 import type { FirebaseMessaging } from "@/lib/firebaseMessaging";
 import {
@@ -243,6 +248,21 @@ describe("registerIfGranted", () => {
       PUSH_CHANNEL_ID,
       expect.not.objectContaining({ sound: PRODUCTION_NUDGE_SOUND }),
     );
+  });
+
+  it("registers the Clients waiting notification category on both Android and iOS", async () => {
+    for (const os of ["android", "ios"] as const) {
+      Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+      mocked.setNotificationCategoryAsync.mockClear();
+
+      await usePush.getState().syncPermission();
+
+      expect(mocked.setNotificationCategoryAsync).toHaveBeenCalledWith(CLIENTS_WAITING_CATEGORY, [
+        { identifier: CLIENTS_WAITING_OPEN_ACTION, buttonTitle: "Open for 1 hour", options: { opensAppToForeground: true } },
+        { identifier: CLIENTS_WAITING_NOT_TODAY_ACTION, buttonTitle: "Not today", options: { opensAppToForeground: false } },
+      ]);
+    }
+    Object.defineProperty(Platform, "OS", { value: "android", configurable: true });
   });
 
   it("creates gridgo_default audible: high importance, vibration, the phone's default sound", async () => {

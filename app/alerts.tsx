@@ -25,6 +25,7 @@ import { CLIENT_CHAT_NOTICE, clientChatHref } from "@/lib/clientChat";
 import { jobScreenHref } from "@/lib/productionNudge";
 import { isLapseAlert } from "@/lib/productionLapse";
 import { isPerformanceAlert, performanceHref } from "@/lib/performance";
+import { CLIENTS_WAITING_ROUTE, isClientsWaitingNotice } from "@/lib/clientsWaiting";
 import { PLAY_OPTIN_PUSH_TYPE, PLAY_OPTIN_ROUTE } from "@/lib/playOptIn";
 import {
   isShopMoneyNotice,
@@ -299,6 +300,8 @@ export default function NotificationsScreen() {
               ? () => router.push(SHOP_HOURS_ROUTE)
               : alert.type === "shop_invite_claimed"
               ? () => router.push("/team" as Href)
+              : isClientsWaitingNotice(alert)
+              ? () => router.push(CLIENTS_WAITING_ROUTE as Href)
               : alert.type === PRINTER_DEMAND_PUSH_TYPE && !staff
               ? () => router.push(OPEN_FOR_A_WHILE_ROUTE as Href)
               : alert.type === MISSED_JOB_PUSH_TYPE

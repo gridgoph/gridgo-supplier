@@ -12,6 +12,11 @@ import { getFirebaseMessaging } from "@/lib/firebaseMessaging";
 import { humanizeApiError } from "@/lib/apiErrors";
 import { personalPushPaused } from "@/lib/sharedDevice";
 import {
+  CLIENTS_WAITING_CATEGORY,
+  CLIENTS_WAITING_NOT_TODAY_ACTION,
+  CLIENTS_WAITING_OPEN_ACTION,
+} from "@/lib/clientsWaiting";
+import {
   channelAudibility,
   devicePlatform,
   PRODUCTION_NUDGE_SOUND,
@@ -153,10 +158,29 @@ async function ensureExpressCategory(Notifications: NonNullable<ReturnType<typeo
   }
 }
 
+/**
+ * Open for 1 hour and Not today on a Clients waiting notification
+ * (`CLIENTS_WAITING_CATEGORY`, api#583). Registered on both Android and iOS.
+ */
+async function ensureClientsWaitingCategory(Notifications: NonNullable<ReturnType<typeof notifications>>): Promise<void> {
+  try {
+    await withDeadline(
+      Notifications.setNotificationCategoryAsync(CLIENTS_WAITING_CATEGORY, [
+        { identifier: CLIENTS_WAITING_OPEN_ACTION, buttonTitle: "Open for 1 hour", options: { opensAppToForeground: true } },
+        { identifier: CLIENTS_WAITING_NOT_TODAY_ACTION, buttonTitle: "Not today", options: { opensAppToForeground: false } },
+      ]),
+      api.API_REQUEST_MS,
+    );
+  } catch {
+    // Buttons are a shortcut; tapping the notification still opens Clients waiting.
+  }
+}
+
 async function ensureChannel(): Promise<ChannelAudibility> {
   const Notifications = notifications();
   if (!Notifications) return "unknown";
   await ensureExpressCategory(Notifications);
+  await ensureClientsWaitingCategory(Notifications);
   if (Platform.OS !== "android") return "unknown";
   await withDeadline(Notifications.setNotificationChannelAsync(PUSH_CHANNEL_ID, {
     name: PUSH_CHANNEL.name,

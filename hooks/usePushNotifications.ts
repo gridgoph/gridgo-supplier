@@ -16,8 +16,16 @@ import { useExpressAlert } from "@/store/expressAlert";
 import { PLAY_OPTIN_PUSH_TYPE } from "@/lib/playOptIn";
 import { clearRetiredTesterProgram, RETIRED_TESTER_REMINDER_TYPE } from "@/lib/retiredTesterProgram";
 import {
+  CLIENTS_WAITING_NOT_TODAY_ACTION,
+  CLIENTS_WAITING_OPEN_ACTION,
+  CLIENTS_WAITING_ROUTE,
+  isClientsWaitingNotice,
+  rawDemandVersion,
+} from "@/lib/clientsWaiting";
+import {
   EXPRESS_ACCEPT_ACTION,
   parsePushData,
+  PRINTER_DEMAND_PUSH_TYPE,
   PUSH_FOREGROUND_BEHAVIOR,
   pushTapKey,
   pushTargetRoute,
@@ -26,8 +34,9 @@ import {
 import { useAlertsStore } from "@/store/alerts";
 import { useCall } from "@/store/call";
 import { CALL_INCOMING_NOTICE } from "@/lib/orderCall";
-import { shouldToast, useViewing } from "@/store/toasts";
+import { shouldToast, useToasts, useViewing } from "@/store/toasts";
 import { subscribePushTokenRotation, usePush } from "@/store/push";
+import { useShopStatus } from "@/store/shopStatus";
 import { isMatchable, isShopStaff, isSignedIn, useSession } from "@/store/session";
 
 /**
@@ -130,6 +139,22 @@ export async function acceptFromPush(orderId: string): Promise<Href> {
   }
 }
 
+/** Open for 1 hour from a Clients waiting notification; where the shop lands either way. */
+export async function openShopForAnHourFromPush(): Promise<Href> {
+  if (!useShopStatus.getState().status) await useShopStatus.getState().load();
+  const outcome = await useShopStatus.getState().save({ openFor: 60 });
+  if (outcome.ok) {
+    invalidate("*");
+    useToasts.getState().show({
+      id: "clients-waiting-opened",
+      title: "Your shop is open",
+      body: outcome.message,
+    });
+    return "/(tabs)/home" as Href;
+  }
+  return CLIENTS_WAITING_ROUTE as Href;
+}
+
 export function usePushNotifications(): void {
   const router = useRouter();
   const navigationReady = Boolean(useRootNavigationState()?.key);
@@ -141,7 +166,14 @@ export function usePushNotifications(): void {
   const loading = useSession((s) => s.loading);
   const sessionWait = useSession((s) => s.sessionWait);
   /** A tap waits for identity, then resolves its owned notification. */
-  const pending = useRef<{identifier:string; data:unknown; owner:string|null; action?:string|null} | null>(null);
+  const pending = useRef<{
+    identifier: string;
+    data: unknown;
+    owner: string | null;
+    action?: string | null;
+    title?: string | null;
+    body?: string | null;
+  } | null>(null);
   /** Taps already routed (`pushTapKey`), so a tap opens its screen once. */
   const routed = useRef(new Set<string>());
 
@@ -154,6 +186,7 @@ export function usePushNotifications(): void {
     const data = parsePushData(target.data);
     const support = data.type === SUPPORT_MESSAGE_PUSH_TYPE;
     let threadId: string | null = null;
+    let ownedNotice: api.Notification | undefined;
     try {
       // A device may carry an old owner's push. Never trust its orderId as access.
       if (data.notificationId && support) {
@@ -166,10 +199,10 @@ export function usePushNotifications(): void {
         void refreshUnread();
       } else if (data.notificationId) {
         const items = await api.listNotifications();
-        const owned = items.find((item) => item.id === data.notificationId);
+        ownedNotice = items.find((item) => item.id === data.notificationId);
         // Older notifications may be outside the inbox page. The authorized inbox is a safe fallback.
-        data.orderId = owned?.orderId ?? null;
-        if (!owned) data.type = null;
+        data.orderId = ownedNotice?.orderId ?? null;
+        if (!ownedNotice) data.type = null;
       } else if (data.orderId) {
         await api.getOrder(data.orderId);
       }
@@ -179,6 +212,28 @@ export function usePushNotifications(): void {
       // Operations chat and Play opt-in are available while a shop waits for approval.
       const notGated = data.type === SUPPORT_MESSAGE_PUSH_TYPE || data.type === PLAY_OPTIN_PUSH_TYPE;
       const staff = isShopStaff(useSession.getState().user);
+      const clientsWaiting =
+        data.type === PRINTER_DEMAND_PUSH_TYPE &&
+        isClientsWaitingNotice({
+          type: ownedNotice?.type ?? data.type,
+          demandVersion: ownedNotice?.demandVersion ?? rawDemandVersion(target.data),
+          title: ownedNotice?.title ?? target.title,
+          body: ownedNotice?.body ?? target.body,
+        });
+      // Not today on a Clients waiting notification: dismiss without opening the shop.
+      if (target.action === CLIENTS_WAITING_NOT_TODAY_ACTION) {
+        if (data.notificationId) void api.markNotificationRead(data.notificationId).then(() => refreshUnread(), noop);
+        const module = notifications();
+        withoutNativeModule(() => module?.clearLastNotificationResponseAsync().catch(noop));
+        return;
+      }
+      // Open for 1 hour on a Clients waiting notification: Owner opens at once, Staff sees Clients waiting.
+      if (target.action === CLIENTS_WAITING_OPEN_ACTION && isMatchable(useSession.getState().user)) {
+        router.push(staff ? (CLIENTS_WAITING_ROUTE as Href) : await openShopForAnHourFromPush());
+        const module = notifications();
+        withoutNativeModule(() => module?.clearLastNotificationResponseAsync().catch(noop));
+        return;
+      }
       // Accept on an Express offer's notification: tap one, from the lock
       // screen. GRIDGO decides; a refusal (notes to read, time up) opens the
       // accept screen, which says why.
@@ -188,11 +243,11 @@ export function usePushNotifications(): void {
         withoutNativeModule(() => module?.clearLastNotificationResponseAsync().catch(noop));
         return;
       }
-      const destination = data.type === PLAY_OPTIN_PUSH_TYPE && staff
+      const destination = (data.type === PLAY_OPTIN_PUSH_TYPE || (data.type === PRINTER_DEMAND_PUSH_TYPE && !clientsWaiting)) && staff
         ? "/alerts"
         : notGated
-        ? pushTargetRoute(data, threadId)
-        : isMatchable(useSession.getState().user) ? pushTargetRoute(data) : "/alerts";
+        ? pushTargetRoute(data, threadId, clientsWaiting)
+        : isMatchable(useSession.getState().user) ? pushTargetRoute(data, null, clientsWaiting) : "/alerts";
       router.push(destination as Href);
       const module = notifications();
       withoutNativeModule(() => module?.clearLastNotificationResponseAsync().catch(noop));
@@ -250,7 +305,13 @@ export function usePushNotifications(): void {
   }, []);
 
   useEffect(() => {
-    const route = (identifier: string, data: unknown, title?: string | null, action?: string | null) => {
+    const route = (
+      identifier: string,
+      data: unknown,
+      title?: string | null,
+      action?: string | null,
+      body?: string | null,
+    ) => {
       // The same notification can arrive as a background tap and again as the
       // launch response, under two native identifiers; it opens once.
       const parsed = parsePushData(data);
@@ -272,7 +333,7 @@ export function usePushNotifications(): void {
         return;
       }
       const owner = useSession.getState().user?.id ?? null;
-      pending.current = {identifier, data, owner, action: action ?? null};
+      pending.current = { identifier, data, owner, action: action ?? null, title: title ?? null, body: body ?? null };
       // Defer capture; spending separately requires navigator and session readiness.
       setTimeout(() => { void spend.current(); }, 0);
     };
@@ -287,6 +348,7 @@ export function usePushNotifications(): void {
           response.notification.request.content.data,
           response.notification.request.content.title,
           response.actionIdentifier,
+          response.notification.request.content.body,
         );
       }),
     );
@@ -300,6 +362,7 @@ export function usePushNotifications(): void {
           response.notification.request.content.data,
           response.notification.request.content.title,
           response.actionIdentifier,
+          response.notification.request.content.body,
         );
       }, noop),
     );

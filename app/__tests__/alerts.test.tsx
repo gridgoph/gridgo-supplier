@@ -402,3 +402,40 @@ it("opens TestFlight from an inbox release notice on an iPhone, and does not lis
   expect(open).toHaveBeenCalledTimes(1);
   open.mockRestore();
 });
+
+it("routes printer_demand v3 alerts to Clients waiting and keeps older demand alerts on Open for a while?", async () => {
+  useAlertsStore.setState({ dismissed: [], deleted: [], unreadCount: 0, localOnly: false });
+  const { router } = jest.requireMock("expo-router") as { router: { push: jest.Mock } };
+  router.push.mockClear();
+  api.listNotifications.mockResolvedValue([
+    {
+      id: "ntf_cw_v3",
+      userId: "user_supplier",
+      type: "printer_demand",
+      demandVersion: 3,
+      title: "3 clients near you want to print now",
+      body: "You're closed. 12 pages B&W, 2 A1 plans and 1 page colour. Nearest is 400 m away.",
+      read: false,
+      at: "2026-12-12T04:00:00.000Z",
+    },
+    {
+      id: "ntf_cw_v2",
+      userId: "user_supplier",
+      type: "printer_demand",
+      demandVersion: 2,
+      title: "Jobs waiting while you are closed",
+      body: "A client nearby is looking for printing. Open Jobs to choose your availability.",
+      read: true,
+      at: "2026-12-11T04:00:00.000Z",
+    },
+  ]);
+  api.listJobs.mockResolvedValue([]);
+
+  await render(<AlertsScreen />);
+
+  fireEvent.press(await screen.findByText("3 clients near you want to print now"));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/clients-waiting"));
+
+  fireEvent.press(screen.getByText("Jobs waiting while you are closed"));
+  await waitFor(() => expect(router.push).toHaveBeenLastCalledWith("/open-for-a-while"));
+});
