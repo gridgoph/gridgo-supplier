@@ -5,6 +5,7 @@ import {
   normalizeShopHours,
   openingLabel,
   timeLabel,
+  WEEKDAYS,
   type DayHours,
   type ShopHours,
 } from "@/lib/shopHours";
@@ -40,6 +41,12 @@ export type ShopStatusRecord = {
   /** The night window running right now, or null. */
   nightWindow: NightWindow | null;
   printerDemandPings: boolean;
+  /** Whether the server included `printerDemandPings` in the status response. */
+  hasPrinterDemandPings: boolean;
+  /** Live Clients waiting alerts after 9 PM. Null when `clientsWaiting` is off or on an older server. */
+  clientsWaitingNight: boolean | null;
+  /** Clients can knock after 9 PM. Null when `knock` is off or on an older server. */
+  nightKnocks: boolean | null;
   /** Null when there is no pause, or it has run out. */
   pausedUntil: string | null;
   /** New orders paused for an overdue weekly settlement (report 8CBA54AF). */
@@ -76,6 +83,8 @@ export type ShopStatusPatch = {
   expressEnabled?: boolean;
   nightJobs?: NightJobs;
   printerDemandPings?: boolean;
+  clientsWaitingNight?: boolean;
+  nightKnocks?: boolean;
   /** Null resumes a paused shop. */
   pause?: PauseChoice | null;
   /** The owner's answer to a missed-job pause. */
@@ -126,6 +135,9 @@ export function normalizeShopStatus(raw: unknown): ShopStatusRecord | null {
         ? { night: night.night, startsAt, endsAt }
         : null,
     printerDemandPings: raw.printerDemandPings === true,
+    hasPrinterDemandPings: typeof raw.printerDemandPings === "boolean",
+    clientsWaitingNight: typeof raw.clientsWaitingNight === "boolean" ? raw.clientsWaitingNight : null,
+    nightKnocks: typeof raw.nightKnocks === "boolean" ? raw.nightKnocks : null,
     pausedUntil: isoOf(raw.pausedUntil),
     moneyPaused: raw.moneyPaused === true,
     performance: normalizePerformance(raw.performance),
@@ -310,8 +322,12 @@ export function changeSentence(patch: ShopStatusPatch): string {
       ? "Night jobs are on all night, after your closing time."
       : `Night jobs are on until ${label}, after your closing time.`;
   }
-  if (patch.printerDemandPings === true) return "You will get a ping when clients near you need a printer.";
-  if (patch.printerDemandPings === false) return "No more pings about clients who need a printer.";
+  if (patch.printerDemandPings === true) return "You will get alerts when clients near you are waiting to print.";
+  if (patch.printerDemandPings === false) return "Clients waiting alerts are off.";
+  if (patch.clientsWaitingNight === true) return "Night pings are on for clients waiting after 9 PM.";
+  if (patch.clientsWaitingNight === false) return "Night pings are off after 9 PM.";
+  if (patch.nightKnocks === true) return "Night knocks are on. Clients can knock after 9 PM.";
+  if (patch.nightKnocks === false) return "Night knocks are off after 9 PM.";
   if (patch.pause === "one_hour") return "Paused for 1 hour. Jobs you already have still finish.";
   if (patch.pause === "today") return "Paused for the rest of today. Jobs you already have still finish.";
   if (patch.pause === null) return "Your shop is taking jobs again.";
@@ -329,4 +345,96 @@ export function openChoiceLabel(minutes: number): string {
   const rest = minutes % 60;
   if (!rest) return hours === 1 ? "1 hour" : `${hours} hours`;
   return `${hours} hr ${rest} min`;
+}
+
+/* ----------------------------------------------------- status row & alerts */
+
+export type ShopStatusSummary = {
+  open: boolean;
+  /** "Open now" or "Closed now". */
+  label: string;
+  /** Right-aligned opening or closing detail, e.g. "Opens Mon 8:00 AM". Null when unknown. */
+  detail: string | null;
+};
+
+function positiveInt(value: unknown): number | null {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= 1 ? value : null;
+}
+
+/**
+ * "Opens Mon 8:00 AM", "Opens today 8:00 AM", or "Opens Mon 21 Dec 8:00 AM"
+ * for a closure more than a week away. Null for an unreadable timestamp.
+ */
+export function nextOpeningRowLabel(iso: string | null, now: Date): string | null {
+  if (!iso) return null;
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return null;
+  const when = manilaClock(at);
+  const today = manilaClock(now).dayKey;
+  const clock = timeLabel(Math.floor(when.minute));
+  if (when.dayKey === today) return `Opens today ${clock}`;
+  const daysAway = Math.round(
+    (Date.parse(`${when.dayKey}T00:00:00Z`) - Date.parse(`${today}T00:00:00Z`)) / 86_400_000,
+  );
+  if (daysAway >= 1 && daysAway <= 6) {
+    const day = WEEKDAYS.find((entry) => entry.weekday === when.weekday)?.short;
+    if (day) return `Opens ${day} ${clock}`;
+  }
+  const date = dayKeyDateLabel(when.dayKey);
+  return date ? `Opens ${date} ${clock}` : `Opens ${clock}`;
+}
+
+/** The status row at the top of the Shop status sheet (report 4216B944 screen 7). */
+export function statusSummaryRow(status: ShopStatusRecord, now: Date): ShopStatusSummary {
+  if (isPaused(status, now) && status.pausedUntil) {
+    return { open: false, label: "Closed now", detail: pauseLine(status.pausedUntil, now) };
+  }
+  if (status.temporarilyClosed) {
+    return { open: false, label: "Closed now", detail: "Closed until you open it" };
+  }
+  if (status.isOpenNow) {
+    const detail =
+      status.openUntil && Date.parse(status.openUntil) > now.getTime()
+        ? `Until ${timeLabel(Math.floor(manilaClock(new Date(status.openUntil)).minute))}`
+        : status.nightWindow
+          ? `Night until ${manilaTime(status.nightWindow.endsAt)}`
+          : todayRange(status.todayHours);
+    return { open: true, label: "Open now", detail };
+  }
+  return { open: false, label: "Closed now", detail: nextOpeningRowLabel(status.nextOpeningAt, now) };
+}
+
+export type DemandAlertLimits = {
+  alertsPerDay: number | null;
+  radiusMeters: number | null;
+};
+
+/** Read `GET /settings` `shopMoney` limits for the Clients waiting note; never hard-coded. */
+export function readDemandAlertLimits(settings: unknown): DemandAlertLimits {
+  const shopMoney = isRecord(settings) && isRecord(settings.shopMoney) ? settings.shopMoney : null;
+  return {
+    alertsPerDay: positiveInt(shopMoney?.demandAlertsPerDay),
+    radiusMeters: positiveInt(shopMoney?.demandRadiusMeters),
+  };
+}
+
+function demandRadiusLabel(meters: number): string {
+  const safe = Math.max(1, Math.round(meters));
+  if (safe < 1000) return `${safe} m`;
+  return `${String(Math.round(safe / 100) / 10).replace(/\.0$/, "")} km`;
+}
+
+/**
+ * The settings-driven note under the NOTIFICATIONS switches (report 4216B944 screen 7).
+ * Uses only the numbers returned by the server and degrades cleanly when absent.
+ */
+export function demandAlertsNote(limits: DemandAlertLimits | null): string {
+  const tail = "Turning this off means you won't know when clients are waiting.";
+  const perDay = limits?.alertsPerDay ?? null;
+  const radius = limits?.radiusMeters != null ? demandRadiusLabel(limits.radiusMeters) : null;
+  const countPart = perDay != null ? `At most ${perDay} ${perDay === 1 ? "ping" : "pings"} a day` : null;
+  if (countPart && radius) return `${countPart}, only for clients within ${radius}. ${tail}`;
+  if (countPart) return `${countPart}. ${tail}`;
+  if (radius) return `Only for clients within ${radius}. ${tail}`;
+  return tail;
 }

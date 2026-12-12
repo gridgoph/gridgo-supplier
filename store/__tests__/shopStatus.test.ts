@@ -100,4 +100,25 @@ describe("the shop status store", () => {
     await useShopStatus.getState().load();
     expect(useShopStatus.getState().status).toMatchObject({ version: 4, expressEnabled: true });
   });
+
+  it("sends only the changed night alert field and advances the version for the next save", async () => {
+    (getShopStatus as jest.Mock).mockResolvedValue(
+      body(3, { printerDemandPings: true, clientsWaitingNight: true, nightKnocks: true }),
+    );
+    (updateShopStatus as jest.Mock)
+      .mockResolvedValueOnce(body(4, { printerDemandPings: true, clientsWaitingNight: false, nightKnocks: true }))
+      .mockResolvedValueOnce(body(5, { printerDemandPings: true, clientsWaitingNight: false, nightKnocks: false }));
+    await useShopStatus.getState().load();
+
+    await useShopStatus.getState().save({ clientsWaitingNight: false });
+    expect(updateShopStatus).toHaveBeenNthCalledWith(1, 3, { clientsWaitingNight: false });
+
+    await useShopStatus.getState().save({ nightKnocks: false });
+    expect(updateShopStatus).toHaveBeenNthCalledWith(2, 4, { nightKnocks: false });
+    expect(useShopStatus.getState().status).toMatchObject({
+      version: 5,
+      clientsWaitingNight: false,
+      nightKnocks: false,
+    });
+  });
 });

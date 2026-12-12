@@ -439,3 +439,26 @@ it("routes printer_demand v3 alerts to Clients waiting and keeps older demand al
   fireEvent.press(screen.getByText("Jobs waiting while you are closed"));
   await waitFor(() => expect(router.push).toHaveBeenLastCalledWith("/open-for-a-while"));
 });
+
+it("routes a clients_waiting_recap alert row to Clients waiting", async () => {
+  useAlertsStore.setState({ dismissed: [], deleted: [], unreadCount: 0, localOnly: false });
+  const { router } = jest.requireMock("expo-router") as { router: { push: jest.Mock } };
+  router.push.mockClear();
+  api.listNotifications.mockResolvedValue([
+    {
+      id: "ntf_recap",
+      userId: "user_supplier",
+      type: "clients_waiting_recap",
+      title: "You missed 5 clients yesterday",
+      body: "They looked for prints near you while you were closed. Turn on Open for a while next time.",
+      read: false,
+      at: "2026-12-12T23:00:00.000Z",
+    },
+  ]);
+  api.listJobs.mockResolvedValue([]);
+
+  await render(<AlertsScreen />);
+
+  fireEvent.press(await screen.findByText("You missed 5 clients yesterday"));
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/clients-waiting"));
+});
