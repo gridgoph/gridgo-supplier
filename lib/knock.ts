@@ -75,11 +75,11 @@ export function knockOutcome(state: KnockState, knock: Pick<ShopKnock, "statusMe
     case "waiting":
       return null;
     case "accepted":
-      return { title: "Already answered", line: "Someone on your team said yes." };
+      return { title: "Already answered", line: "Your shop said yes." };
     case "declined":
       return saidNotToday
         ? { title: "You said not today", line: "The client was told. Nothing was charged." }
-        : { title: "Already answered", line: "Someone on your team said not today." };
+        : { title: "Already answered", line: "Your shop said not today." };
     case "expired":
       return { title: "Time's up", line: "The client was told you're unavailable." };
     case "withdrawn":

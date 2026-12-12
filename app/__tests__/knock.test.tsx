@@ -4,6 +4,7 @@ import { router } from "expo-router";
 import KnockScreen from "@/app/knock/[id]";
 import KnocksScreen from "@/app/knocks";
 import * as api from "@/lib/api";
+import * as live from "@/lib/live";
 import { useSession } from "@/store/session";
 
 const mockParams: { id?: string; said?: string } = { id: "knk_1" };
@@ -95,9 +96,12 @@ it("Yes opens the usual Express minute for the new order", async () => {
   (api.getKnock as jest.Mock).mockResolvedValue(knock());
   (api.acceptKnock as jest.Mock).mockResolvedValue({ knock: knock({ status: "accepted", orderId: "ord_9" }), orderId: "ord_9" });
   await render(<KnockScreen />);
+  const invalidateSpy = jest.spyOn(live, "invalidate");
   await fireEvent.press(await screen.findByTestId("knock-yes"));
   expect(api.acceptKnock).toHaveBeenCalledWith("knk_1");
   expect(router.replace).toHaveBeenCalledWith({ pathname: "/express-offer", params: { orderId: "ord_9" } });
+  // Only what Yes changed reloads, not every live resource at once.
+  expect(invalidateSpy.mock.calls.map(([resource]) => resource).sort()).toEqual(["notifications", "orders"]);
 });
 
 it("Not today answers at once and says the client was told", async () => {
@@ -110,18 +114,18 @@ it("Not today answers at once and says the client was told", async () => {
   expect(screen.queryByTestId("knock-yes")).toBeNull();
 });
 
-it("says a teammate already said yes, and opens that job", async () => {
+it("says the shop already said yes, and opens that job", async () => {
   (api.getKnock as jest.Mock).mockResolvedValue(knock({ status: "accepted", orderId: "ord_9" }));
   await render(<KnockScreen />);
-  expect(await screen.findByTestId("knock-outcome")).toHaveTextContent("Already answeredSomeone on your team said yes.");
+  expect(await screen.findByTestId("knock-outcome")).toHaveTextContent("Already answeredYour shop said yes.");
   await fireEvent.press(screen.getByTestId("knock-see-order"));
   expect(router.replace).toHaveBeenCalledWith({ pathname: "/express-offer", params: { orderId: "ord_9" } });
 });
 
-it("says a teammate said not today", async () => {
+it("says the shop already said not today", async () => {
   (api.getKnock as jest.Mock).mockResolvedValue(knock({ status: "declined" }));
   await render(<KnockScreen />);
-  expect(await screen.findByTestId("knock-outcome")).toHaveTextContent("Already answeredSomeone on your team said not today.");
+  expect(await screen.findByTestId("knock-outcome")).toHaveTextContent("Already answeredYour shop said not today.");
 });
 
 it("says the client found another shop (CEO answer Q8)", async () => {

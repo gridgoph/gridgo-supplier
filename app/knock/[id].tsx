@@ -56,7 +56,9 @@ export default function KnockScreen() {
     setActionError(null);
     try {
       const { orderId } = await api.acceptKnock(knock.id);
-      invalidate("*");
+      // Only what Yes changed: the knock's notices and the new order.
+      invalidate("notifications");
+      invalidate("orders");
       // The usual Express minute, for this shop only.
       router.replace(expressAlertHref(orderId) as Href);
     } catch (e) {
