@@ -21,6 +21,12 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.723 (New feature)
+
+- Closed shops can see nearby clients waiting to print and open for 1 hour, 3 hours, or the rest of the day.
+- A client can knock while you are closed: see the job, then take it or say not today.
+- Shop status now lets owners turn Clients waiting pings, night pings, and night knocks on or off independently.
+
 ## 1.0.702 (Fix)
 
 - Product pages now show saved prices, chosen units, minimum orders, and "Price check today" while pending.
