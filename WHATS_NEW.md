@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.730 (Fix)
+
+- Add a product now says when your services did not load, instead of asking you to add a service you already offer.
+
 ## 1.0.723 (New feature)
 
 - Closed shops can see nearby clients waiting to print and open for 1 hour, 3 hours, or the rest of the day.
