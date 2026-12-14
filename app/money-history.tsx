@@ -16,8 +16,8 @@ import { useHomePrinter } from "@/store/homePrinter";
 import { PayoutView } from "./payout";
 
 /**
- * Past weeks and payouts: the shop's balances, activity and the statement of
- * every job paid in parts. Pushed from Money while weekly settlement is on,
+ * Past weeks and payouts: the shop's balances, activity and earnings by job.
+ * Pushed from Money while weekly settlement is on,
  * because that Money is one screen with no room to scroll a history.
  */
 export default function MoneyHistoryScreen() {
@@ -72,7 +72,7 @@ export function MoneyStatement({ masthead }: { masthead?: ReactNode }) {
             </View>
           ) : null}
           {money.read ? (
-            <Text className="mb-3 text-h3 text-text-primary">Jobs paid in parts</Text>
+            <Text className="mb-3 text-h3 text-text-primary">Job earnings</Text>
           ) : null}
         </>
       }
