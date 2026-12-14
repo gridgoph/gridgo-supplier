@@ -24,6 +24,8 @@ export function ThemeToggle() {
       accessibilityLabel="Dark screen"
       accessibilityState={{ checked: dark }}
       hitSlop={4}
+      // Keep the unfilled dot mounted so it retains its radius when the highlight moves.
+      collapsableChildren={false}
       className="gg-touch flex-row items-center gap-0.5 self-center rounded-pill border border-outline bg-surface-variant p-1"
       style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
       testID="theme-toggle"
