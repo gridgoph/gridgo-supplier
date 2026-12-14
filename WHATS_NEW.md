@@ -21,6 +21,11 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.738 (Improvement)
+
+- Earnings and Money now explain how GRIDGO pays what is ready from your jobs to your payout QR.
+- The sun and moon switch stays rounded when you change between light and dark screens.
+
 ## 1.0.730 (Fix)
 
 - Add a product now says when your services did not load, instead of asking you to add a service you already offer.
