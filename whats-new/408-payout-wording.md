@@ -1,2 +1,2 @@
 Kind: improvement
-- The Earnings screen now explains how GRIDGO combines what’s ready to pay into one transfer each business day.
+- Earnings and Money now explain how GRIDGO pays what is ready from your jobs to your payout QR.

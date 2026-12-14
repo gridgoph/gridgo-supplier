@@ -139,10 +139,10 @@ export function PayoutView({ header }: { header?: ReactNode }) {
             {api.formatPhp(outstanding)}
           </Text>
           <Text className="text-body text-text-secondary">
-            Each business day, GRIDGO checks what’s ready at the cutoff and sends it in one
-            transfer to your payout account. Express jobs settle daily. Regular jobs become
-            payable in stages as evidence comes in or the client’s reporting window closes.
-            Money shows what GRIDGO owes you and when your next payout is.
+            What you earn adds up as your jobs move. For Regular jobs, each part can be paid
+            once its evidence is in or the client’s window to report a problem has closed.
+            GRIDGO sends what is ready from Express and Regular jobs to your payout QR in one
+            transfer. Money shows when your next payout is.
           </Text>
         </View>
 
