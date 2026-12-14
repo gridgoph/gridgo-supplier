@@ -15,7 +15,7 @@ describe("accepting a job", () => {
 
   it("says where a first payout comes from on the empty Payout screen", () => {
     expect(source("app/payout.tsx")).toContain(
-      "When a client orders from your board and you accept the job, the parts you are paid in appear here as you work through it.",
+      "When a client orders from your board and you accept the job, your earnings appear here as the job moves along.",
     );
   });
 });

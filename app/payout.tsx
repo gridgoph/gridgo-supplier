@@ -139,9 +139,10 @@ export function PayoutView({ header }: { header?: ReactNode }) {
             {api.formatPhp(outstanding)}
           </Text>
           <Text className="text-body text-text-secondary">
-            Every job pays out in parts as it moves, and GRIDGO releases each one once its evidence
-            is in or the client&apos;s window to report a problem has closed. Delivery fees and
-            GRIDGO&apos;s own charge sit outside what you earn.
+            Each business day, GRIDGO checks what’s ready at the cutoff and sends it in one
+            transfer to your payout account. Express jobs settle daily. Regular jobs become
+            payable in stages as evidence comes in or the client’s reporting window closes.
+            Money shows what GRIDGO owes you and when your next payout is.
           </Text>
         </View>
 
@@ -150,13 +151,13 @@ export function PayoutView({ header }: { header?: ReactNode }) {
             <SplitRow
               label="Waiting on your evidence"
               amountMinor={total.needsProofMinor}
-              hint="Photograph the work and file it against the part it pays for."
+              hint="Add a photo of the work to the stage that needs it."
             />
             <View className="gg-divider" />
             <SplitRow
               label="With GRIDGO"
               amountMinor={total.awaitingReleaseMinor}
-              hint="Filed and under review. Operations releases these."
+              hint="GRIDGO checks what can go into your next payout."
             />
             {total.heldMinor > 0 ? (
               <>
@@ -341,7 +342,7 @@ export function PayoutView({ header }: { header?: ReactNode }) {
               body={
                 allRows.length
                   ? "Switch to All to see every job you have been paid for."
-                  : "When a client orders from your board and you accept the job, the parts you are paid in appear here as you work through it."
+                  : "When a client orders from your board and you accept the job, your earnings appear here as the job moves along."
               }
               actionLabel={allRows.length ? "Show all" : "Open jobs"}
               onAction={() =>
