@@ -1,78 +1,45 @@
-import { useCallback, useState } from "react";
+import { useCallback, useMemo } from "react";
 import { useFocusEffect } from "expo-router";
+import { useStore } from "zustand";
 
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
-import { useReadVersion } from "@/hooks/useReadVersion";
-import * as api from "@/lib/api";
-import type { MoneyPeriod, ShopMoneyRead, ShopMoneySchedule } from "@/lib/shopMoney";
-import type { ShopMoneyRules } from "@/lib/weeklySettlement";
-import { isShopOwner, useSession } from "@/store/session";
+import type { MoneyPeriod } from "@/lib/shopMoney";
+import { createMoneyStore, statementMoney } from "@/store/money";
+import { moneyOwnerKey, useSession } from "@/store/session";
 
-/**
- * The Owner's balances with GRIDGO and the payout schedule, for Money
- * (`lib/shopMoney.ts`). Only the Owner reads it — Staff, Managers and a PIN
- * worker are never asked, and GRIDGO refuses them anyway.
- *
- * `read` stays null until GRIDGO answers with the route, so a GRIDGO without
- * it leaves Money as it was. A failed refresh keeps the last answer: Money's
- * older statement below says when it is behind.
- */
-export function useShopMoney(period: MoneyPeriod): {
-  read: ShopMoneyRead | null;
-  schedule: ShopMoneySchedule | null;
-  /** Weekly settlement rules; null on an API without them. */
-  rules: ShopMoneyRules | null;
-  gatewayName: string | null;
-  /** True once GRIDGO has answered at least once (or refused). */
-  settled: boolean;
-  reload: () => Promise<void>;
-} {
-  const user = useSession((s) => s.user);
-  const enabled = isShopOwner(user) && !user?.worker;
-  const [read, setRead] = useState<ShopMoneyRead | null>(null);
-  const [schedule, setSchedule] = useState<ShopMoneySchedule | null>(null);
-  const [rules, setRules] = useState<ShopMoneyRules | null>(null);
-  const [gatewayName, setGatewayName] = useState<string | null>(null);
-  const [settled, setSettled] = useState(false);
-  const beginRead = useReadVersion();
+/** Only the read-only statement can reuse figures. Never pay from a cached request. */
+export function useShopMoney(period: MoneyPeriod, mode: "fresh" | "statement" = "fresh") {
+  const owner = useSession(moneyOwnerKey);
+  const store = useMemo(
+    () => owner && mode === "statement" ? statementMoney : createMoneyStore(period),
+    [mode, owner, period],
+  );
+  const { read, terms, settled, readFailed, settingsFailed, period: shownPeriod, load } = useStore(store);
 
   const reload = useCallback(async () => {
-    if (!enabled) {
-      setRead(null);
-      return;
-    }
-    const current = beginRead();
-    try {
-      const [money, terms] = await Promise.all([
-        api.getShopMoney(period),
-        api.getShopMoneySettings(),
-      ]);
-      if (!current()) return;
-      setRead(money);
-      setSchedule(terms.schedule);
-      setRules(terms.rules);
-      setGatewayName(terms.gatewayName);
-    } catch {
-      // Quiet: keep the last answer.
-    } finally {
-      if (current()) setSettled(true);
-    }
-  }, [enabled, period, beginRead]);
+    if (!owner) return;
+    const money = store.getState();
+    // Publish each answer as it arrives. Only refresh completion waits for both.
+    await Promise.all([money.load(money.period), money.loadSettings()]);
+  }, [owner, store]);
 
-  // `reload` changes with the period, so the switch reads again at once.
   useFocusEffect(
     useCallback(() => {
       void reload();
     }, [reload]),
   );
-  useLiveRefresh(["payouts", "jobs", "orders", "identity", "availability"], reload);
+  useLiveRefresh(["payouts", "jobs", "orders", "identity", "availability", "settings"], reload);
 
   return {
-    read: enabled ? read : null,
-    schedule: enabled ? schedule : null,
-    rules: enabled ? rules : null,
-    gatewayName,
+    owner,
+    read: owner ? read : null,
+    schedule: owner ? terms?.schedule ?? null : null,
+    rules: owner ? terms?.rules ?? null : null,
+    gatewayName: owner ? terms?.gatewayName ?? null : null,
     settled,
+    failed: readFailed || settingsFailed,
+    period: shownPeriod,
+    onPeriod: load,
     reload,
   };
 }

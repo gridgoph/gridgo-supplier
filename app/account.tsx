@@ -12,7 +12,7 @@ import { CheckProductsCard } from "@/components/myshop/CheckProductsCard";
 import { ProductRail } from "@/components/myshop/ProductRail";
 import { ShopSignCard } from "@/components/myshop/ShopSignCard";
 import { StatusChip } from "@/components/StatusChip";
-import { spacing } from "@/constants/theme";
+import { pagePadding, spacing } from "@/constants/theme";
 import { useBoard } from "@/hooks/useBoard";
 import { useCheckProducts } from "@/hooks/useCheckProducts";
 import { useReadiness } from "@/hooks/useReadiness";
@@ -80,11 +80,11 @@ function StaffAccount() {
   }
 
   return (
-    <View className="gg-screen">
+    <View className="gg-screen" style={{ paddingTop: pagePadding }}>
       <ScrollView
+        testID="my-shop-scroll"
         className="flex-1"
-        contentContainerClassName="gg-page pt-4"
-        contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xxl }}
+        contentContainerStyle={{ paddingHorizontal: pagePadding, paddingBottom: insets.bottom + spacing.xxl }}
         showsVerticalScrollIndicator={false}
       >
         <ShopSignCard
@@ -340,11 +340,11 @@ function OwnerAccount() {
   }
 
   return (
-    <View className="gg-screen">
+    <View className="gg-screen" style={{ paddingTop: pagePadding }}>
       <ScrollView
+        testID="my-shop-scroll"
         className="flex-1"
-        contentContainerClassName="gg-page pt-4"
-        contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xxl }}
+        contentContainerStyle={{ paddingHorizontal: pagePadding, paddingBottom: insets.bottom + spacing.xxl }}
         showsVerticalScrollIndicator={false}
       >
         {/*

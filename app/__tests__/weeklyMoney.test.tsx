@@ -123,7 +123,24 @@ beforeEach(() => {
   });
 });
 
+afterEach(() => {
+  useSession.setState({ user: null });
+});
+
 describe("Money with weekly settlement on (M1, M2)", () => {
+  it("keeps the weekly statement with a warning if settings cannot refresh", async () => {
+    (getShopMoney as jest.Mock).mockResolvedValue(moneyBody());
+    const first = await render(<MoneyScreen />);
+    await first.unmount();
+    (getShopMoneySettings as jest.Mock).mockResolvedValueOnce({
+      schedule: null, rules: null, gatewayName: null, failed: true,
+    });
+    await render(<MoneyScreen />);
+    expect(screen.getByTestId("weekly-settlement-amount").props.children).toBe("₱130");
+    expect(screen.getByText(/Figures may be out of date/)).toBeTruthy();
+    expect(screen.queryByText("Daily statement")).toBeNull();
+  });
+
   it("shows the open week: the card, the breakdown, the rule and one yellow Pay button", async () => {
     (getShopMoney as jest.Mock).mockResolvedValue(moneyBody());
     await render(<MoneyScreen />);
