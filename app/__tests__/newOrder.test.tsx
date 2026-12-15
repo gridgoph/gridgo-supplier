@@ -84,12 +84,16 @@ it("shows the selected size, override, finishes, notes and server pay and renews
 
 it("shows the server's separate listing charge and duration", async () => {
   const data = order();
+  data.request.job.service.controls.unshift({ key: "box", label: "Product", options: [{ id: "sku", label: "Banner 10 oz" }] });
+  data.request.job.specs.box = "sku";
   data.deal.usualProductionDays = 3;
   data.deal.rushShopPayMinor = 7250;
   read.mockResolvedValue(data);
   await render(<NewOrderScreen />);
   expect(screen.getByText("Wed, Dec 16")).toBeTruthy();
   expect(screen.getByText("Your usual time for this is 3 days")).toBeTruthy();
+  expect(screen.getByText("Banner 10 oz")).toBeTruthy();
+  expect(screen.getAllByText("Product")).toHaveLength(1);
   expect(screen.getByText("Rush price (your listing)")).toBeTruthy();
   expect(screen.getByText("+ ₱72.50")).toBeTruthy();
   expect(screen.getByText("₱408")).toBeTruthy();
@@ -98,19 +102,34 @@ it("shows the server's separate listing charge and duration", async () => {
 it("shows the agreed deadline in Manila with its weekday", async () => {
   const data = order();
   data.deal.status = "agreed";
+  data.deal.estimatedReadyAt = "2026-12-16T06:00:00Z";
   data.deal.neededBy = data.deal.readyAt = "2026-12-16T09:00:00.000Z";
   read.mockResolvedValue(data);
   await render(<NewOrderScreen />);
   expect(screen.getByText("Wed, Dec 16 · 5:00 PM")).toBeTruthy();
+  expect(screen.queryByText(/estimated/i)).toBeNull();
 });
 
-it("shows fractional production hours in minutes and ignores estimates for deadlines", async () => {
+it("shows fractional production hours in minutes and marks the time as estimated", async () => {
   const data = order();
-  Object.assign(data.deal, { usualProductionHours: 0.25, neededBy: null, estimatedReadyAt: "2026-12-16T09:00:00.000Z" });
+  data.deal.usualProductionHours = 0.25;
+  data.deal.neededBy = null;
+  data.deal.estimatedReadyAt = "2026-12-16T09:00:00.000Z";
   read.mockResolvedValue(data);
   await render(<NewOrderScreen />);
   expect(screen.getByText("Your usual time for this is 15 minutes")).toBeTruthy();
+  expect(screen.getByText("Wed, Dec 16 · 5:00 PM")).toBeTruthy();
+  expect(screen.getByText("(estimated)")).toBeTruthy();
+  expect(screen.getByLabelText("Wed, Dec 16, estimated ready time 5:00 PM")).toBeTruthy();
+});
+
+it("separates an estimate on another Manila day from the requested date", async () => {
+  const data = order();
+  data.deal.estimatedReadyAt = "2026-12-16T16:30:00.000Z";
+  read.mockResolvedValue(data);
+  await render(<NewOrderScreen />);
   expect(screen.getByText("Wed, Dec 16")).toBeTruthy();
+  expect(screen.getByText(/Estimated ready Thu, Dec 17, 12:30 AM/)).toBeTruthy();
 });
 
 it("keeps zero charges and singular durations, with no invented cutoff", async () => {
