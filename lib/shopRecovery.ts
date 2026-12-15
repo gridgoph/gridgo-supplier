@@ -28,7 +28,9 @@ import type { StatusIconName, StatusTone } from "@/components/StatusChip";
 export const HELD_REFUND = "GRIDGO refunds the client in full.";
 
 /** Snapshot this before submitting. A refresh can replace the hold with a pending refund. */
-export function shopFailureRefund(order: Order | null): string | null {
+export function shopFailureRefund(
+  order: Partial<Pick<Order, "heldPayment" | "payments" | "paymentMethod">> | null,
+): string | null {
   return order && heldPaymentView(order)?.status === "held" ? HELD_REFUND : null;
 }
 

@@ -792,3 +792,16 @@ describe("the newer handover (rider packs, docs/SHOP_HANDOVER_API.md)", () => {
     expect(journeyLabel("pickup", "rider_packs")).toBe("Pickup & packing");
   });
 });
+
+it.each([
+  [true, "GRIDGO refunds the client in full."],
+  [false, "It goes to the next nearest shop."],
+] as const)("describes the Express decline outcome (held %s)", (held, expected) => {
+  const order = job({
+    id: "express",
+    state: "supplier_assigned",
+    orderType: "express",
+    heldPayment: held ? { status: "held" } : undefined,
+  });
+  expect(actionsForJob(order).find((action) => action.kind === "decline")?.consequence).toBe(expected);
+});
