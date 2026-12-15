@@ -23,7 +23,11 @@ type Timing = {
 };
 
 export type NewOrderSummary = RequestSummary & Timing;
-export type NewDeal = Deal & Timing & { regularShopPayMinor?: number };
+export type NewDeal = Deal & Timing & {
+  regularShopPayMinor?: number;
+  rushSurchargeMinor?: number | null;
+  anotherShopOffered?: boolean;
+};
 
 export type NewJob = PrintJob & {
   service: {
@@ -37,7 +41,13 @@ export type NewJob = PrintJob & {
 
 export type NewOrder = {
   deal: NewDeal;
-  request: { date: string; usualReadyAt: string | null; job: NewJob };
+  request: {
+    date: string;
+    neededBy?: string | null;
+    usualDuration?: { unit: "days" | "hours" | "minutes"; value: number } | null;
+    usualReadyAt: string | null;
+    job: NewJob;
+  };
 };
 
 export type NewReply =
@@ -46,6 +56,37 @@ export type NewReply =
   | { action: "message"; text: string }
   | { action: "offer"; fileChecked: true; unitMinor: number; readyAt: string; note?: string }
   | { action: "accept_counter"; counterId: string };
+
+export function neededByLabel({ date, neededBy }: NewOrder["request"]) {
+  const hasTime = !!neededBy && Number.isFinite(Date.parse(neededBy));
+  const at = new Date(hasTime ? neededBy : `${date}T00:00:00+08:00`);
+  const day = at.toLocaleDateString("en-US", {
+    timeZone: "Asia/Manila", weekday: "short", month: "short", day: "numeric",
+  });
+  if (!hasTime) return day;
+  const time = at.toLocaleTimeString("en-US", {
+    timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit", hour12: true,
+  });
+  return `${day} · ${time}`;
+}
+
+export function usualTimeLabel({ usualDuration, usualReadyAt }: NewOrder["request"]) {
+  if (usualDuration && Number.isFinite(usualDuration.value) && usualDuration.value > 0) {
+    const { value, unit } = usualDuration;
+    return `Your usual time for this is ${value} ${value === 1 ? unit.slice(0, -1) : unit}`;
+  }
+  return usualReadyAt ? `Usually ready ${formatDueFull(usualReadyAt)}` : null;
+}
+
+// Expiry alone does not mean GRIDGO found a replacement. Only an actual
+// order enters performance tracking, even if the client had agreed to a price.
+export function closedRequestBody(deal: NewDeal) {
+  if (deal.orderId || deal.status === "ordered") return "Wait for the job to appear in Jobs before printing.";
+  if (deal.status === "cancelled") return "The client cancelled before placing the order. There’s nothing to print. This does not count against you.";
+  if (deal.anotherShopOffered === true) return "The client was offered another shop. This does not count against you.";
+  if (deal.status === "declined") return "The client can choose another shop or a later date. This does not count against you.";
+  return "Time ran out before the order was placed. There’s nothing to print. This does not count against you.";
+}
 
 export function answerTime(item: Timing, now: Date) {
   if (item.status === "agreed") return "Waiting for the client to place the order";

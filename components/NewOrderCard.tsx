@@ -3,8 +3,8 @@ import { RushTag } from "@/components/NewOrders";
 import { RequestFiles } from "@/components/PrintRequestDetails";
 import { formatDueFull } from "@/lib/dates";
 import { formatPhpShort } from "@/lib/money";
-import { answerTime, jobDetails, type NewOrder } from "@/lib/newOrders";
-import { hasShopPay, requestDay } from "@/lib/printRequests";
+import { answerTime, jobDetails, neededByLabel, usualTimeLabel, type NewOrder } from "@/lib/newOrders";
+import { hasShopPay } from "@/lib/printRequests";
 
 function Row({ label, value }: { label: string; value: string }) {
   return (
@@ -18,7 +18,8 @@ function Row({ label, value }: { label: string; value: string }) {
 export function NewOrderCard({ data, now, refresh }: {
   data: NewOrder; now: Date; refresh: () => Promise<unknown>;
 }) {
-  const { deal, request: { job, date, usualReadyAt } } = data;
+  const { deal, request: { job } } = data;
+  const usual = usualTimeLabel(data.request);
   const { rows, complete } = jobDetails(job);
   const agreed = deal.status === "agreed";
   const listed = deal.status === "waiting";
@@ -34,11 +35,11 @@ export function NewOrderCard({ data, now, refresh }: {
       </View>
       <Text className="text-caption text-text-secondary">{agreed ? "Ready by" : "Needed by"}</Text>
       <Text className="text-body-lg font-bold text-text-primary">
-        {agreed ? formatDueFull(deal.readyAt) : deal.mode === "now" ? "Print now" : requestDay(date)}
+        {agreed ? formatDueFull(deal.readyAt) : deal.mode === "now" ? "Print now" : neededByLabel(data.request)}
       </Text>
-      {usualReadyAt && deal.mode === "dated" && !agreed ? (
+      {usual && deal.mode === "dated" && !agreed ? (
         <Text className={deal.rush ? "text-caption text-rush-text" : "text-caption text-text-secondary"}>
-          Your usual time for this is {formatDueFull(usualReadyAt)}
+          {usual}
         </Text>
       ) : null}
       <View className="my-2.5 rounded-field bg-order-canvas p-3">
@@ -59,6 +60,9 @@ export function NewOrderCard({ data, now, refresh }: {
       </View>
       {listed && deal.rush && hasShopPay(deal.regularShopPayMinor) ? (
         <Row label="Regular price" value={formatPhpShort(deal.regularShopPayMinor)} />
+      ) : null}
+      {listed && deal.rush && hasShopPay(deal.rushSurchargeMinor) ? (
+        <Row label="Rush price (your listing)" value={`+ ${formatPhpShort(deal.rushSurchargeMinor)}`} />
       ) : null}
       <View className="mt-1 flex-row flex-wrap justify-between gap-x-2 border-t border-outline pt-1">
         <Text className="text-body-lg font-bold text-text-primary">
