@@ -7,6 +7,7 @@ import { History } from "lucide-react-native";
 import { AlertsBell } from "@/components/AlertsBell";
 import { Pressable } from "@/components/Pressable";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { SkeletonBlock } from "@/components/Skeleton";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import {
   OrdersPill,
@@ -49,7 +50,7 @@ import { MoneyStatement } from "../money-history";
  * statement it was (`MoneyStatement`), with only the open/paused pill added.
  */
 export default function MoneyScreen() {
-  const money = useShopMoney("week");
+  const money = useShopMoney("week", "statement");
   const status = useShopStatus((s) => s.status);
   const loadStatus = useCallback(() => {
     void useShopStatus.getState().load();
@@ -64,9 +65,10 @@ export default function MoneyScreen() {
   if (money.rules?.weeklyNettingEnabled) {
     return <WeeklyMoney money={money} paused={paused} pill={pill} />;
   }
-  if (!money.settled) return <View className="gg-screen" />;
   return (
     <MoneyStatement
+      key={money.owner}
+      money={money}
       masthead={
         <ScreenHeader
           title="Money"
@@ -135,8 +137,21 @@ function WeeklyMoney({
       >
         <ScreenHeader title="Money" subtitle={subtitle} right={pill} />
         <View className="gap-3">
+          {money.failed ? (
+            <Pressable onPress={() => void money.reload()} accessibilityRole="button" className="gg-touch justify-center">
+              <Text className="text-body text-text-secondary" accessibilityLiveRegion="polite">
+                Couldn’t refresh Money. Figures may be out of date. Tap to retry.
+              </Text>
+            </Pressable>
+          ) : null}
           {banner ? <PausedBanner title={banner.title} body={banner.body} /> : null}
-          {view ? (
+          {!money.settled ? (
+            <View className="gg-card gap-3" accessible accessibilityLabel="Loading weekly settlement">
+              <SkeletonBlock className="h-4 w-1/2" />
+              <SkeletonBlock className="h-9 w-2/3" />
+              <SkeletonBlock className="h-4 w-3/4" />
+            </View>
+          ) : money.failed && !read ? null : view ? (
             <>
               <SettlementCard
                 view={view}

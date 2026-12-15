@@ -2433,6 +2433,8 @@ export async function getShopMoneySettings(): Promise<{
   schedule: ShopMoneySchedule | null;
   rules: ShopMoneyRules | null;
   gatewayName: string | null;
+  /** A failed read must not turn a cached weekly statement into a daily one. */
+  failed?: boolean;
 }> {
   try {
     const result = await request<{ settings?: Settings }>("/settings", { ignoreUnauthorized: true });
@@ -2443,7 +2445,7 @@ export async function getShopMoneySettings(): Promise<{
       gatewayName: typeof name === "string" && name.trim() ? name.trim() : null,
     };
   } catch {
-    return { schedule: null, rules: null, gatewayName: null };
+    return { schedule: null, rules: null, gatewayName: null, failed: true };
   }
 }
 
