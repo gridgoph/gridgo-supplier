@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.746 (New feature)
+
+- You can accept fixed-price Express jobs and see when GRIDGO is holding a client’s payment.
+
 ## 1.0.738 (Improvement)
 
 - Earnings and Money now explain how GRIDGO pays what is ready from your jobs to your payout QR.
