@@ -201,6 +201,46 @@ describe("the launch-week bonus", () => {
     );
   });
 
+  it("removes voided bonuses from the job rows, total, cap and count", () => {
+    const at = NOW.toISOString();
+    const read = readShopMoney(body({
+      jobs: [job("a", 40000), job("b", 16280), job("c", 10000)],
+      history: [
+        { at, orderId: "b", kind: "bonus_award", owedDeltaMinor: 16280 },
+        { at, orderId: "b", kind: "bonus_void", owedDeltaMinor: -16280 },
+        { at, orderId: "a", kind: "bonus_payout", owedDeltaMinor: -40000 },
+      ],
+    }))!;
+    expect(launchBonusSummary(read.jobs, NOW)).toMatchObject({
+      totalMinor: 50000, jobCount: 2, atCap: true,
+    });
+    expect(read.jobs.find((j) => j.orderId === "b")?.bonus).toBeNull();
+    expect(read.history).toHaveLength(3);
+  });
+
+  it("keeps the adjusted award once and reopens the cap after a cancellation", () => {
+    const at = NOW.toISOString();
+    const read = readShopMoney(body({
+      jobs: [job("a", 400), job("b", 49600)],
+      history: [
+        { at, orderId: "a", kind: "bonus_award", owedDeltaMinor: 180 },
+        { at, orderId: "a", kind: "bonus_award", adjustment: true, owedDeltaMinor: 220 },
+        { at, orderId: "b", kind: "bonus_void", owedDeltaMinor: -49600 },
+      ],
+    }))!;
+    expect(launchBonusSummary(read.jobs, NOW)).toMatchObject({
+      totalMinor: 400, jobCount: 1, active: true, atCap: false,
+    });
+  });
+
+  it("hides the card when every award was voided", () => {
+    const read = readShopMoney(body({
+      jobs: [job("a", 1440)],
+      history: [{ at: NOW.toISOString(), orderId: "a", kind: "bonus_void", owedDeltaMinor: -1440 }],
+    }))!;
+    expect(launchBonusSummary(read.jobs, NOW)).toBeNull();
+  });
+
   it("says when the cap is reached", () => {
     const summary = launchBonusSummary([job("a", 40000), job("b", 10000)], NOW)!;
     expect(summary.atCap).toBe(true);

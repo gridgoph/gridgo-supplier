@@ -16,12 +16,23 @@ export type RequestSummary = {
 };
 
 export type RequestEvent =
-  | { id: string; kind: "message"; mine: boolean; text: string; sentAt: string; counterMinor?: number; date?: string }
+  | {
+      id: string;
+      kind: "message";
+      mine: boolean;
+      text: string;
+      sentAt: string;
+      counterMinor?: number;
+      date?: string;
+      shopPayMinor?: number | null;
+      readyAt?: string | null;
+    }
   | {
       id: string;
       kind: "price" | "schedule";
       status: "open" | "superseded" | "accepted";
       totalMinor: number;
+      shopPayMinor?: number | null;
       readyAt: string;
       note?: string | null;
     };
@@ -35,6 +46,8 @@ export type Deal = {
   expiresAt: string;
   readyAt: string | null;
   agreedMinor: number | null;
+  shopPayMinor?: number | null;
+  currentCounterId?: string | null;
   events: RequestEvent[];
   orderId?: string;
 };
@@ -60,9 +73,34 @@ export type PrintRequest = {
 export type ShopReply =
   | { action: "check" | "decline" }
   | { action: "accept"; fileChecked: true }
+  | { action: "accept_counter"; counterId: string }
   | { action: "message"; text: string }
   | { action: "offer"; readyAt: string; unitMinor?: number; note?: string }
   | { action: "schedule"; readyAt: string; note?: string };
+
+// A message can follow a counter without replacing it. Only GRIDGO knows
+// which counter is current and how much of the client's ceiling pays the shop.
+export function currentCounter(deal: Deal) {
+  if (!deal.currentCounterId || deal.status !== "discussing" || deal.priceMode !== "negotiable") return null;
+  const event = deal.events.find((item) => item.id === deal.currentCounterId);
+  return event?.kind === "message" && !event.mine && event.counterMinor != null ? event : null;
+}
+
+// Without a priced counter ID, an older server or an unfillable request can
+// still show the client's proposal. It can only be answered with a new offer.
+export function unpricedCounter(deal: Deal) {
+  if (deal.currentCounterId || deal.status !== "discussing" || deal.priceMode !== "negotiable") return null;
+  for (let i = deal.events.length - 1; i >= 0; i--) {
+    const event = deal.events[i];
+    if (event.kind !== "message") break;
+    if (event.counterMinor != null) return !event.mine && event.shopPayMinor == null ? event : null;
+  }
+  return null;
+}
+
+export function hasShopPay(amount: unknown): amount is number {
+  return typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0;
+}
 
 export function requestDay(date: string) {
   return new Date(date + "T00:00:00+08:00").toLocaleDateString("en-PH", {

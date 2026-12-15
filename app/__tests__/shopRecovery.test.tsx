@@ -147,6 +147,7 @@ describe("cancelling an accepted job", () => {
     (getOrder as jest.Mock).mockResolvedValue(job());
     await render(<CancelJobScreen />);
     expect(await screen.findByText("This counts on your shop's record")).toBeTruthy();
+    expect(screen.getByText("The job goes back to GRIDGO, which offers the client another vetted shop or a full refund.")).toBeTruthy();
     expect(screen.getByText(/during production/)).toBeTruthy();
     expect(screen.getByText(/not been released will not be paid/)).toBeTruthy();
 
@@ -173,6 +174,7 @@ describe("cancelling an accepted job", () => {
     expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ question: "Cancel Barangay tarpaulin?" }));
     expect(await screen.findByText("Cancelled")).toBeTruthy();
     expect(screen.getByText("It is on your shop's record")).toBeTruthy();
+    expect(screen.getByText("GRIDGO is offering the client another vetted shop or a full refund. Leave the job as it is.")).toBeTruthy();
   });
 
   it("does not send when the shop keeps the job", async () => {
@@ -185,9 +187,10 @@ describe("cancelling an accepted job", () => {
     expect(cancelJob).not.toHaveBeenCalled();
   });
 
-  it("says Operations decides when part of the money already reached the shop", async () => {
+  it.each([false, true])("only defers to Operations for released shares without a hold (held %s)", async (held) => {
     (getOrder as jest.Mock).mockResolvedValue(
       job({
+        heldPayment: held ? { status: "held" } : undefined,
         payoutMilestones: [
           {
             code: "production_started",
@@ -201,7 +204,8 @@ describe("cancelling an accepted job", () => {
       }),
     );
     await render(<CancelJobScreen />);
-    expect(await screen.findByText(/Operations decides what happens next/)).toBeTruthy();
+    await screen.findByTestId("cancel-warning");
+    expect(Boolean(screen.queryByText(/Operations decides what happens next/))).toBe(!held);
   });
 });
 
@@ -212,6 +216,7 @@ describe("declining a new job", () => {
     );
     await render(<DeclineJobScreen />);
     await fireEvent.press(await screen.findByText("Capacity is full for this date"));
+    expect(screen.getByText("The job goes back to GRIDGO, which offers the client another vetted shop or a full refund. It will not be offered to you again.")).toBeTruthy();
     await fireEvent.press(screen.getByText("Decline job"));
     await waitFor(() =>
       expect(declineJob).toHaveBeenCalledWith(
@@ -221,5 +226,40 @@ describe("declining a new job", () => {
       ),
     );
     expect(await screen.findByText(/on your shop's record as passed on/)).toBeTruthy();
+    expect(screen.getByText("GRIDGO has the job back and is offering the client another vetted shop or a full refund.")).toBeTruthy();
+  });
+});
+
+describe("held payments", () => {
+  it.each([false, true])("explains a full refund throughout decline (tight %s)", async (tightDeadline) => {
+    (getOrder as jest.Mock).mockResolvedValue(job({
+      state: "supplier_assigned",
+      shopAcceptance: pendingWindow(5),
+      scheduling: { tightDeadline },
+      heldPayment: { status: "held" },
+    }));
+    await render(<DeclineJobScreen />);
+    await fireEvent.press(await screen.findByText("Capacity is full for this date"));
+    expect(screen.getAllByText(/GRIDGO refunds the client in full\./)).toHaveLength(2);
+    expect(screen.queryByText(/another vetted shop/)).toBeNull();
+    await fireEvent.press(screen.getByText("Decline job"));
+    expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      consequence: expect.stringContaining("GRIDGO refunds the client in full."),
+    }));
+    expect(await screen.findByText("Declined")).toBeTruthy();
+    expect(screen.getByText("GRIDGO refunds the client in full.")).toBeTruthy();
+  });
+
+  it("explains a full refund before, during and after cancellation", async () => {
+    (getOrder as jest.Mock).mockResolvedValue(job({ heldPayment: { status: "held" } }));
+    await render(<CancelJobScreen />);
+    await fireEvent.press(await screen.findByText("A machine broke down"));
+    expect(screen.getByText("GRIDGO refunds the client in full.")).toBeTruthy();
+    await fireEvent.press(screen.getByText("Cancel job"));
+    expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({
+      consequence: expect.stringContaining("GRIDGO refunds the client in full."),
+    }));
+    expect(await screen.findByText("Cancelled")).toBeTruthy();
+    expect(screen.getByText("GRIDGO refunds the client in full. Leave the job as it is.")).toBeTruthy();
   });
 });

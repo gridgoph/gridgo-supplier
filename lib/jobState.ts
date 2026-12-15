@@ -12,7 +12,7 @@ import { needsProductionPhoto } from "@/lib/productionPhoto";
 import { owesReceiptScan } from "@/lib/receiptScan";
 import { presentRefundTimelineNote, refundStanding, refundStatus } from "@/lib/refund";
 import { rescheduleNotice } from "@/lib/reschedule";
-import { shopRelease } from "@/lib/shopRecovery";
+import { shopFailureRefund, shopRelease } from "@/lib/shopRecovery";
 import {
   DO_NOT_PACK_YET,
   finishedStage,
@@ -286,7 +286,7 @@ export function actionsForJob(order: JobActionOrder, now: Date = new Date()): Su
             targetState: null,
             primary: false,
             destructive: true,
-            consequence: "It goes to the next nearest shop.",
+            consequence: shopFailureRefund(order) ?? "It goes to the next nearest shop.",
             resultLabel: "Declined",
           },
         ];
@@ -430,7 +430,7 @@ export type JobActionOrder = Pick<
   | "shopRecovery"
   | "rescheduleRequest"
 > &
-  Partial<Pick<Order, "supplierId" | "orderType" | "expressOrder" | "fulfillmentMode">>;
+  Partial<Pick<Order, "supplierId" | "orderType" | "expressOrder" | "fulfillmentMode" | "heldPayment" | "payments" | "paymentMethod">>;
 
 /** An Express order the client collects here. */
 function expressPickup(order: JobActionOrder): boolean {

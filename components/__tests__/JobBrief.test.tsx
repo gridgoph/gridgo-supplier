@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import { JobBrief } from "@/components/JobBrief";
-import type { Order } from "@/lib/api";
+import { getSettings, type Order } from "@/lib/api";
 import { formatDeadlineFull } from "@/lib/dates";
 
 jest.mock("@/components/ArtworkPanel", () => ({
@@ -13,6 +13,7 @@ jest.mock("@/components/ArtworkPanel", () => ({
 
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
+  getSettings: jest.fn(),
   getFile: jest.fn(async (fileId: string) => ({ fileId, originalFilename: fileId === "file_front" ? "front.pdf" : "logo.jpg" })),
 }));
 
@@ -268,4 +269,21 @@ describe("JobBrief", () => {
     expect(screen.getByLabelText(/^What to make,/).props.accessibilityState).toMatchObject({ expanded: true });
     expect(screen.getByLabelText(/^Artwork,/).props.accessibilityState).toMatchObject({ expanded: false });
   });
+});
+
+it.each([true, false])("reads the fallback material with newOrderFlow enabled=%s", async (enabled) => {
+  (getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled } });
+  const job = order({
+    jobDetails: { material: "matte_150gsm", zone: "Nearby", promisedDate: "Not specified", missing: ["promisedDate"] },
+    productionItems: [{
+      id: "line", itemName: "Flyers", quantity: 2, pricingUnit: "per_pack", packageQty: 100,
+      measurement: null, structuredSpec: { box: "a5.matte_150gsm" },
+      options: [{ groupName: "Option", label: "A5 / Matte 150gsm" }], artworkFileId: null, mockupFileId: null,
+    }],
+  });
+  await render(<JobBrief order={job} sections={["make"]} />);
+  expect(screen.getByText("Matte 150gsm")).toBeTruthy();
+  expect(screen.getByText("A5 / Matte 150gsm")).toBeTruthy();
+  expect(screen.queryByText("a5.matte 150gsm")).toBeNull();
+  expect(getSettings).not.toHaveBeenCalled();
 });

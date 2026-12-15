@@ -138,6 +138,18 @@ describe("lapseNotice: the warning states", () => {
     expect(notice.measured).toMatch(/^Now 1 day 6 hours past/);
   });
 
+  it.each([
+    [true, "Operations may now cancel this job and refund the client in full."],
+    [false, "Operations may now hand this job to another shop."],
+  ] as const)("describes Operations' options for an eligible late job (held %s)", (held, expected) => {
+    const notice = lapseNotice(
+      lapse({ tier: "severe", reassignmentEligible: true }),
+      { ...unfinished, heldPayment: held ? { status: "held" } : undefined },
+      at(30),
+    );
+    expect(notice.consequences.filter((line) => line.startsWith("Operations may"))).toEqual([expected]);
+  });
+
   it("a finished job is measured to the moment it was marked ready", () => {
     const notice = lapseNotice(lapse(), { readyBy: DEADLINE, readyAt: at(2).toISOString() }, at(40));
     expect(notice.title).toBe("This job was ready late");

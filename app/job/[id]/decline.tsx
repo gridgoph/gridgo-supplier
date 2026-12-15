@@ -24,6 +24,7 @@ import { useJob } from "@/hooks/useJob";
 import { useReplacementResult } from "@/hooks/useReplacementResult";
 import { ReplacementResultScreen } from "@/components/express/ReplacementResultScreen";
 import { useLastExpressJob } from "@/hooks/useLastExpressJob";
+import { shopFailureRefund } from "@/lib/shopRecovery";
 import { askConfirm } from "@/store/sheets";
 import { ExpressDeclineFlow } from "@/components/express/ExpressDeclineFlow";
 import { isExpressDocumentOrder } from "@/lib/expressOrder";
@@ -41,27 +42,32 @@ export default function DeclineJobScreen() {
   // A declined Express order leaves this shop at once; keep it for the outcome.
   const job = useLastExpressJob(live);
   const replacementResult = useReplacementResult(id, live, revoked);
+  const refund = shopFailureRefund(job);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const [reason, setReason] = useState<DeclineReasonId | null>(findDeclineReason(preset ?? null)?.id ?? null);
   const [detail, setDetail] = useState("");
   const [showErrors, setShowErrors] = useState(false);
-  const [declined, setDeclined] = useState(false);
-  // A Tight job is no longer waiting once declined, so the outcome keeps what was sent.
-  const [declinedTight, setDeclinedTight] = useState(false);
-  const tight = declined ? declinedTight : isTightBeforeAccepting(job);
+  const [declined, setDeclined] = useState<{ tight: boolean; refund: string | null } | null>(null);
+  const tight = declined?.tight ?? isTightBeforeAccepting(job);
+  const clientOutcome = refund ?? "GRIDGO offers the client another vetted shop or a full refund.";
 
   async function decline() {
     if (!job || !reason) {
       setShowErrors(true);
       return;
     }
+    const record = tight
+      ? "With a tight deadline and your reason, it does not count against your shop."
+      : "This decline goes on your shop's record.";
     const confirmed = await askConfirm({
       question: `Decline ${job.title}?`,
-      consequence: tight
-        ? "It goes back to GRIDGO now and your shop will not be offered it again. With a tight deadline and your reason, it does not count against your shop."
-        : "It goes back to GRIDGO now and on your shop's record, and your shop will not be offered it again.",
+      consequence: refund
+        ? `${refund} ${record} You will not be offered this job again.`
+        : tight
+          ? `It goes back to GRIDGO now and your shop will not be offered it again. ${record}`
+          : "It goes back to GRIDGO now and on your shop's record, and your shop will not be offered it again.",
       confirmLabel: "Decline job",
       cancelLabel: "Keep this job",
       destructive: true,
@@ -73,11 +79,7 @@ export default function DeclineJobScreen() {
     try {
       // The reason is required; GRIDGO keeps it on the shop's record.
       await api.declineJob(job.id, declineTimelineNote(reason, detail), reason);
-      setDeclinedTight(tight);
-      // The job is GRIDGO's again while the client chooses, so the workspace
-      // behind this screen has nothing left for the shop. The outcome is
-      // stated here instead, and the way on is back to the job list.
-      setDeclined(true);
+      setDeclined({ tight, refund });
     } catch (e) {
       setActionError(humanizeApiError(e, offlineMessage("decline this job")));
     } finally {
@@ -87,7 +89,7 @@ export default function DeclineJobScreen() {
 
   if (replacementResult) return <ReplacementResultScreen {...replacementResult} />;
 
-  // Express goes straight to the next shop, with no record: its own short screen.
+  // Express has its own reasons and confirmation.
   if (job && isExpressDocumentOrder(job) && !declined) {
     return <ExpressDeclineFlow job={job} reload={reload} />;
   }
@@ -100,7 +102,7 @@ export default function DeclineJobScreen() {
         onRetry={() => void reload()}
         title="Declined"
         subject={job?.title}
-        lede="GRIDGO has the job back and is offering the client another vetted shop or a full refund."
+        lede={declined.refund ?? "GRIDGO has the job back and is offering the client another vetted shop or a full refund."}
         footer={
           <>
             <PrimaryButton
@@ -132,7 +134,9 @@ export default function DeclineJobScreen() {
       onRetry={() => void reload()}
       title="Decline this job"
       subject={job?.title}
-      lede="The job goes back to GRIDGO, which offers the client another vetted shop or a full refund. It will not be offered to you again."
+      lede={refund
+        ? `${refund} You will not be offered this job again.`
+        : "The job goes back to GRIDGO, which offers the client another vetted shop or a full refund. It will not be offered to you again."}
       actionError={actionError}
       footer={
         <>
@@ -184,9 +188,10 @@ export default function DeclineJobScreen() {
           What happens after you decline
         </Text>
         <Text className="text-body text-text-secondary">
+          {clientOutcome}{" "}
           {tight
-            ? `GRIDGO offers the client another vetted shop or a full refund. ${TIGHT_DECLINE_NO_PENALTY} No money is taken for it.`
-            : "GRIDGO offers the client another vetted shop or a full refund. Your decline goes on your shop's record with your reason, beside your late jobs. No money is taken for it. Three declines within 30 days bring a warning on your Performance page."}
+            ? `${TIGHT_DECLINE_NO_PENALTY} No money is taken for it.`
+            : "Your decline goes on your shop's record with your reason, beside your late jobs. No money is taken for it. Three declines within 30 days bring a warning on your Performance page."}
         </Text>
       </View>
     </FlowScreen>

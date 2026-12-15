@@ -1,6 +1,7 @@
 import type { Notification, Order, Settings } from "@/lib/api";
 import { formatDeadlineFull } from "@/lib/dates";
 import { formatPhp } from "@/lib/money";
+import { heldPaymentView } from "@/lib/payment";
 import { NO_MONEY_TAKEN } from "@/lib/performance";
 import { rejectedReviewMs, shopFinish } from "@/lib/shopHandover";
 import type { StatusIconName, StatusTone } from "@/components/StatusChip";
@@ -246,7 +247,7 @@ export type LapseNotice = {
 };
 
 type LapseOrder = Pick<Order, "readyBy" | "readyAt" | "productionReassignmentEligible"> &
-  Partial<Pick<Order, "state" | "supplierId" | "handoverFlow" | "shopHandover">>;
+  Partial<Pick<Order, "state" | "supplierId" | "handoverFlow" | "shopHandover" | "heldPayment" | "payments" | "paymentMethod">>;
 
 /**
  * The panel a late job carries, from the record and the live job.
@@ -341,7 +342,11 @@ export function lapseNotice(
     consequences.push("Jobs ready late in the last 30 days lower your place when GRIDGO matches clients with shops.");
   }
   if (!finished && lapse.status !== "closed" && (lapse.reassignmentEligible || order.productionReassignmentEligible)) {
-    consequences.push("Operations may now hand this job to another shop.");
+    consequences.push(
+      heldPaymentView(order)?.status === "held"
+        ? "Operations may now cancel this job and refund the client in full."
+        : "Operations may now hand this job to another shop.",
+    );
   }
   if (canRise) {
     consequences.push(
