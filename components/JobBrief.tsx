@@ -42,7 +42,7 @@ import { itemMemberName } from "@/lib/expressOrder";
 import { orderArtwork } from "@/lib/orderArtwork";
 import { counterCheck } from "@/lib/pickupCheck";
 import { progressPhotoViews } from "@/lib/productionPhoto";
-import { orderProductionItems, productionSpecRows } from "@/lib/productionSpecs";
+import { orderProductionItems, productionSpecRows, specName } from "@/lib/productionSpecs";
 
 type Props = {
   order: Order;
@@ -203,7 +203,7 @@ function SectionBody({
                     muted={spec.value === NOT_SPECIFIED}
                   />
                 ))}
-                {material ? <SpecRow label="Material" value={material} muted={material === NOT_SPECIFIED} /> : null}
+                {material ? <SpecRow label="Material" value={specName(material)} muted={material === NOT_SPECIFIED} /> : null}
                 <PrintLayoutSpec item={item} />
                 <CoverSpineSpec item={item} />
                 {colour

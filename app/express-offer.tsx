@@ -190,22 +190,17 @@ export default function ExpressOfferScreen() {
   // Already answered — by this phone or by someone else on the team — gone to
   // another shop, or out of time: said, never offered again.
   const pending = job?.state === "supplier_assigned" && job.shopAcceptance?.status === "pending";
-  const settled: Outcome | null = !job
-    ? result
-      ? "priced"
-      : null
-    : discussing
-      ? null
-      : result
-        ? "priced"
-        : !loading && !live
-      ? "gone"
-      : !pending
-        ? job.shopAcceptance?.status === "accepted" ? "accepted" : "gone"
-        : window.kind === "expired" && clockKnown
-          ? "timed_out"
-          : null;
-  const outcome = answered ?? (busy || withheld ? null : settled);
+  function settledOutcome(): Outcome | null {
+    if (discussing) return null;
+    if (result) return "priced";
+    if (!job) return null;
+    if (job.shopAcceptance?.status === "timed_out") return "timed_out";
+    if (!loading && !live) return "gone";
+    if (!pending) return job.shopAcceptance?.status === "accepted" ? "accepted" : "gone";
+    return window.kind === "expired" && clockKnown ? "timed_out" : null;
+  }
+  const outcome = answered ?? (busy || withheld ? null : settledOutcome());
+  const offerEnded = outcome === "timed_out" || outcome === "gone";
 
   // Past the minute on this phone's guess while GRIDGO still says pending:
   // keep every answer open and ask GRIDGO again, a few times, a few seconds apart.
@@ -382,7 +377,7 @@ export default function ExpressOfferScreen() {
           <ArrowLeft size={24} color={colors.textPrimary} strokeWidth={2} aria-hidden />
         </Pressable>
         <Text className="min-w-0 flex-1 text-h3 font-bold text-text-primary" accessibilityRole="header" numberOfLines={1}>
-          {live && unpaidReplacementOutcome(live) ? RESEND_TITLE : "New Express order"}
+          {live && unpaidReplacementOutcome(live) ? RESEND_TITLE : offerEnded ? "Express offer" : "New Express order"}
         </Text>
       </View>
 
@@ -626,7 +621,7 @@ export default function ExpressOfferScreen() {
               result?.line ? <Text className="text-body text-text-secondary">{result.line}</Text> : null
             ) : (outcome === "timed_out" || outcome === "declined") && unpaidOutcome ? (
               <Text className="text-body text-text-secondary">{unpaidOutcome}</Text>
-            ) : (outcome === "timed_out" || outcome === "declined") && job && !goesToNextShop(job) ? null : (
+            ) : outcome === "declined" && job && !goesToNextShop(job) ? null : (
               <Text className="text-body text-text-secondary">
                 {outcome === "accepted" && !acceptFirst ? "It's on To do." : OUTCOME_LINE[outcome]}
               </Text>
@@ -654,7 +649,7 @@ export default function ExpressOfferScreen() {
             <SkeletonBlock className="h-14 w-full rounded-card" />
           </View>
         ) : outcome || !job ? (
-          <PrimaryButton label="Back to To do" onPress={leave} />
+          <PrimaryButton label={offerEnded ? "Back to Jobs" : "Back to To do"} onPress={leave} />
         ) : discussing ? (
           <View className="flex-row gap-3">
             <View className="flex-1">
@@ -797,8 +792,8 @@ const OUTCOME_LINE: Record<Outcome, string> = {
   priced: "",
   accepted: "It's on To do. The client pays, then you print.",
   declined: "It went to the next shop.",
-  timed_out: "It went to the next shop.",
-  gone: "Someone on your team answered it, or it went to another shop.",
+  timed_out: "The time to answer this offer ran out.",
+  gone: "This offer is no longer available.",
 };
 
 /** Nothing remembered yet; one shared empty map, so the store selector stays stable. */
