@@ -16,11 +16,14 @@ export function NewOrders() {
   const { data, error, refresh } = useRequestRead(listNewOrders, true, oneOrderFlowOn);
   const now = useServerNow(data?.length ? 1000 : null);
   const active = data?.filter((item) => !requestExpired(item.expiresAt, now));
-  if (!active?.length && !error) return null;
+  if (!active && !error) return null;
   return (
     <View className="mb-4 gap-2">
       <Text accessibilityRole="header" className="text-h3 text-text-primary">New orders</Text>
       {error ? <ErrorNotice message={error} onRetry={() => void refresh()} /> : null}
+      {active?.length === 0 && !error ? (
+        <Text className="text-body text-text-secondary">No new orders right now.</Text>
+      ) : null}
       {active?.map((item) => (
         <Pressable key={item.id} accessibilityRole="button"
           className="gg-card gap-1" onPress={() => router.push({ pathname: "/new-order/[id]", params: { id: item.id } })}>

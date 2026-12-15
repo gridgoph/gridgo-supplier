@@ -1,4 +1,4 @@
-import { Redirect, useLocalSearchParams } from "expo-router";
+import { Redirect, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { RefreshControl, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -7,12 +7,13 @@ import { ErrorNotice } from "@/components/ErrorNotice";
 import { FormScrollView } from "@/components/FormScrollView";
 import { NewOrderCard } from "@/components/NewOrderCard";
 import { Pressable } from "@/components/Pressable";
+import { PrimaryButton } from "@/components/PrimaryButton";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { useServerNow } from "@/hooks/useNow";
 import { useNewOrder } from "@/hooks/usePrintRequests";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { formatPhpShort } from "@/lib/money";
-import { jobDetails } from "@/lib/newOrders";
+import { closedRequestBody, jobDetails } from "@/lib/newOrders";
 import { hasShopPay, requestState } from "@/lib/printRequests";
 
 export default function NewOrderScreen() {
@@ -69,9 +70,11 @@ function Review({ id }: { id: string }) {
               {closed ?? (editable ? rush ? "Review rush order" : "Review order" : "Order accepted")}
             </Text>
           </View>
-          {closed ? <Text className="text-body text-text-secondary">
-            {state === "ordered" ? "Wait for the job to appear in Jobs before printing." : "This request has ended."}
-          </Text> : <>
+          {closed ? <>
+            <Text className="text-body text-text-secondary">{closedRequestBody(deal)}</Text>
+            <PrimaryButton label={state === "ordered" ? "Back to Jobs" : "Back to New orders"}
+              onPress={() => router.dismissTo("/(tabs)/home")} />
+          </> : <>
             <NewOrderCard data={data} now={now} refresh={refresh} />
             {failure ? <ErrorNotice message={failure.message} /> : null}
             {deal.status === "waiting" && !chat ? (

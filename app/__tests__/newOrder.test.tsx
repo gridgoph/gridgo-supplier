@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { router } from "expo-router";
 import { Linking } from "react-native";
 import NewOrderScreen from "@/app/new-order/[id]";
 import * as api from "@/lib/api";
@@ -9,6 +10,7 @@ import { askConfirm } from "@/store/sheets";
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "one" }),
   Redirect: () => null,
+  router: { dismissTo: jest.fn() },
   useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
 }));
 jest.mock("@/lib/api", () => ({
@@ -78,6 +80,43 @@ it("shows the selected size, override, finishes, notes and server pay and renews
   expect(open).toHaveBeenCalledWith("https://example.test/fresh");
 });
 
+it("shows the server's separate listing charge, duration and Manila cutoff", async () => {
+  const data = order();
+  data.request.neededBy = "2026-12-16T09:00:00.000Z";
+  data.request.usualDuration = { unit: "days", value: 3 };
+  data.deal.rushSurchargeMinor = 7250;
+  read.mockResolvedValue(data);
+  await render(<NewOrderScreen />);
+  expect(screen.getByText("Wed, Dec 16 · 5:00 PM")).toBeTruthy();
+  expect(screen.getByText("Your usual time for this is 3 days")).toBeTruthy();
+  expect(screen.getByText("Rush price (your listing)")).toBeTruthy();
+  expect(screen.getByText("+ ₱72.50")).toBeTruthy();
+  expect(screen.getByText("₱408")).toBeTruthy();
+});
+
+it("keeps zero charges and singular durations, with no invented cutoff", async () => {
+  const data = order();
+  data.request.usualDuration = { unit: "hours", value: 1 };
+  data.deal.rushSurchargeMinor = 0;
+  read.mockResolvedValue(data);
+  await render(<NewOrderScreen />);
+  expect(screen.getByText("Wed, Dec 16")).toBeTruthy();
+  expect(screen.getByText("Your usual time for this is 1 hour")).toBeTruthy();
+  expect(screen.getByText("+ ₱0")).toBeTruthy();
+});
+
+it.each(["expired", "cancelled"] as const)("explains a request that is %s and returns to New orders", async status => {
+  const data = order();
+  data.deal.status = status;
+  data.deal.anotherShopOffered = status === "expired";
+  read.mockResolvedValue(data);
+  await render(<NewOrderScreen />);
+  expect(screen.getByText(status === "expired" ? /client was offered another shop/ : /client cancelled before placing/)).toBeTruthy();
+  expect(screen.getByText(/This does not count against you/)).toBeTruthy();
+  await fireEvent.press(screen.getByText("Back to New orders"));
+  expect(router.dismissTo).toHaveBeenCalledWith("/(tabs)/home");
+});
+
 it("uses the saved opening, then expires and refetches with the card open", async () => {
   jest.useFakeTimers();
   const data = order();
@@ -90,6 +129,8 @@ it("uses the saved opening, then expires and refetches with the card open", asyn
   expect(screen.getByText("Answer in 15:00")).toBeTruthy();
   await act(async () => { jest.advanceTimersByTime(900000); });
   expect(screen.getByText("Request expired")).toBeTruthy();
+  expect(screen.getByText(/Time ran out/)).toBeTruthy();
+  expect(screen.queryByText(/offered another shop/)).toBeNull();
   expect(screen.queryByText("Accept rush order")).toBeNull();
   expect(read).toHaveBeenCalledTimes(2);
 });
