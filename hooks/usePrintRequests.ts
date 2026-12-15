@@ -9,6 +9,7 @@ import * as api from "@/lib/api";
 import { printRequestError } from "@/lib/apiErrors";
 import { liveGeneration } from "@/lib/live";
 import { orderFlowOn, requestState, type Deal, type ShopReply } from "@/lib/printRequests";
+import { oneOrderFlowOn, type NewReply } from "@/lib/newOrders";
 import { serverNow } from "@/lib/serverClock";
 import { askConfirm, type ConfirmRequest } from "@/store/sheets";
 
@@ -18,7 +19,7 @@ function unavailable(error: unknown) {
 
 // Home has already read the switch for this focus. Direct links, foreground
 // refreshes and live hints must make their own fresh check.
-export function useRequestRead<T>(read: () => Promise<T>, home = false) {
+export function useRequestRead<T>(read: () => Promise<T>, home = false, enabledFor: (settings: api.Settings) => boolean = orderFlowOn) {
   const [data, setData] = useState<T | null>(null);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +29,7 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
   const reload = useCallback(async (checked = false) => {
     const current = nextRead();
     try {
-      const enabled = checked || orderFlowOn(await api.getSettings());
+      const enabled = checked || enabledFor(await api.getSettings());
       if (!current()) return;
       const result = enabled ? await read() : null;
       if (!current()) return;
@@ -47,7 +48,7 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
       setMissing(gone);
       setError(gone ? null : printRequestError(e));
     }
-  }, [read, nextRead]);
+  }, [read, nextRead, enabledFor]);
   const refresh = useCallback(() => reload(), [reload]);
   useFocusEffect(useCallback(() => {
     void reload(home);
@@ -73,7 +74,20 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
 
 export function usePrintRequest(id: string) {
   const read = useCallback(() => api.getPrintRequest(id), [id]);
-  const { data, missing, error, refresh: reload, applyReply } = useRequestRead(read);
+  return useRequestDetail(id, read, api.replyToPrintRequest, orderFlowOn);
+}
+
+export function useNewOrder(id: string) {
+  const read = useCallback(() => api.getNewOrder(id), [id]);
+  return useRequestDetail(id, read, api.replyToNewOrder, oneOrderFlowOn);
+}
+
+function useRequestDetail<T extends { deal: Deal }, R extends ShopReply | NewReply>(
+  id: string, read: () => Promise<T>,
+  post: (id: string, version: number, reply: R, key: string) => Promise<T["deal"]>,
+  enabledFor: (settings: api.Settings) => boolean,
+) {
+  const { data, missing, error, refresh: reload, applyReply } = useRequestRead(read, false, enabledFor);
   const [failure, setFailure] = useState<{ action: ShopReply["action"]; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
@@ -85,7 +99,7 @@ export function usePrintRequest(id: string) {
     return current;
   }, [reload]);
 
-  async function send(reply: ShopReply, confirm?: ConfirmRequest): Promise<boolean> {
+  async function send(reply: R, confirm?: ConfirmRequest): Promise<boolean> {
     if (!data || sending.current) return false;
     const generation = liveGeneration();
     const { deal } = data;
@@ -102,7 +116,7 @@ export function usePrintRequest(id: string) {
       // A dropped response can be replayed only for this exact revision and input.
       const input = JSON.stringify([id, deal.version, reply]);
       if (attempt.current?.input !== input) attempt.current = { input, key: randomUUID() };
-      const result: Deal = await api.replyToPrintRequest(id, deal.version, reply, attempt.current.key);
+      const result = await post(id, deal.version, reply, attempt.current.key);
       if (generation !== liveGeneration()) return false;
       attempt.current = null;
       applyReply((prior) => result.id === id && result.version >= prior.deal.version

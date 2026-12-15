@@ -40,7 +40,7 @@ export type RequestEvent =
 export type Deal = {
   id: string;
   version: number;
-  status: "waiting" | "discussing" | "agreed" | "declined" | "expired";
+  status: "cancelled" | "ordered" | "waiting" | "discussing" | "agreed" | "declined" | "expired";
   priceMode: "fixed" | "negotiable";
   fileChecked: boolean;
   expiresAt: string;
@@ -56,7 +56,7 @@ export type PrintJob = {
   service: {
     name: string;
     quantityUnit: string;
-    controls: { key: string; label: string; options: { id: string; label: string }[] }[];
+    controls: { key: string; label: string; optional?: boolean; options: { id: string; label: string }[] }[];
     rates: { unit: string }[];
   };
   specs: Record<string, string>;

@@ -23,7 +23,7 @@ jest.mock("expo-notifications",()=>({
   addNotificationResponseReceivedListener:jest.fn(()=>({remove:jest.fn()})),addNotificationReceivedListener:jest.fn(()=>({remove:jest.fn()})),addPushTokenListener:jest.fn(()=>({remove:jest.fn()}))
 }));
 jest.mock("@/store/push",()=>({usePush:{getState:()=>({registerIfGranted:jest.fn(),adoptToken:jest.fn()})}}));
-jest.mock("@/lib/api",()=>({...jest.requireActual("@/lib/api"),listNotifications:jest.fn(),getOrder:jest.fn(),markNotificationRead:jest.fn(async()=>undefined),getShopStatus:jest.fn(),updateShopStatus:jest.fn()}));
+jest.mock("@/lib/api",()=>({...jest.requireActual("@/lib/api"),getSettings:jest.fn(),listNotifications:jest.fn(),getOrder:jest.fn(),markNotificationRead:jest.fn(async()=>undefined),getShopStatus:jest.fn(),updateShopStatus:jest.fn()}));
 const user={id:"owner",role:"supplier" as const,name:"Owner",email:"owner@test",verificationStatus:"pending" as const};
 const response={notification:{request:{identifier:"push_one",content:{data:{notificationId:"n",orderId:"o"}}}}};
 beforeEach(()=>{
@@ -570,4 +570,16 @@ it("discards an offline tap when the same login opens another shop", async () =>
   await act(async () => { useSession.setState({ user: { ...user, shopId: "other-shop" } }); });
   await act(async () => { invalidate("*"); jest.advanceTimersByTime(100); });
   expect(mockPush).not.toHaveBeenCalled();
+});
+
+it.each([true, false])("checks the owned new-order notice and switch (%s) before opening", async (enabled) => {
+  mockReady = true;
+  useSession.setState({ user: { ...user, verificationStatus: "approved" } });
+  (api.getSettings as jest.Mock).mockResolvedValue({ oneOrderFlow: { enabled } });
+  (api.listNotifications as jest.Mock).mockResolvedValue([
+    { id: "n", type: "order_flow_update", oneOrderFlow: true, orderFlowRequestId: "owned" },
+  ]);
+  await renderHook(() => usePushNotifications());
+  await act(async () => { jest.advanceTimersByTime(100); });
+  expect(mockPush).toHaveBeenCalledWith(enabled ? { pathname: "/new-order/[id]", params: { id: "owned" } } : "/alerts");
 });

@@ -1,3 +1,4 @@
+import type { NewDeal, NewOrder, NewOrderSummary, NewReply } from "@/lib/newOrders";
 import { shopHeaders } from "@/lib/shopContext";
 import type { Deal, PrintRequest, RequestSummary, ShopReply } from "@/lib/printRequests";
 import { withDeadline } from "@/lib/withDeadline";
@@ -745,6 +746,7 @@ export type Settings = {
   paymentGatewayDisplayName?: unknown;
   /** The new Add products switch. Read only through `addProductsSwitchedOn` in `lib/addProducts.ts`. */
   addProducts?: unknown;
+  oneOrderFlow?: { enabled?: boolean };
   newOrderFlow?: { enabled?: boolean };
 };
 
@@ -812,6 +814,7 @@ export type Notification = {
   /** An `express_knock` about one knock names it; a grouped one carries `knockCount` instead. Never in push data. */
   knockId?: string;
   knockCount?: number;
+  oneOrderFlow?: boolean;
   orderFlowRequestId?: string;
   title: string;
   body: string;
@@ -2395,6 +2398,26 @@ export function getPrintRequest(id: string) {
 
 export async function replyToPrintRequest(id: string, expectedVersion: number, reply: ShopReply, key: string) {
   const result = await request<{ deal: Deal }>(`${printRequestsPath}/${encodeURIComponent(id)}/reply`, {
+    method: "POST",
+    headers: { "Idempotency-Key": key },
+    body: JSON.stringify({ expectedVersion, ...reply }),
+  });
+  return result.deal;
+}
+
+const newOrdersPath = "/supplier/one-order-flow/requests";
+
+export async function listNewOrders() {
+  const result = await request<{ requests: NewOrderSummary[] }>(newOrdersPath);
+  return result.requests;
+}
+
+export function getNewOrder(id: string) {
+  return request<NewOrder>(`${newOrdersPath}/${encodeURIComponent(id)}`);
+}
+
+export async function replyToNewOrder(id: string, expectedVersion: number, reply: NewReply, key: string) {
+  const result = await request<{ deal: NewDeal }>(`${newOrdersPath}/${encodeURIComponent(id)}/reply`, {
     method: "POST",
     headers: { "Idempotency-Key": key },
     body: JSON.stringify({ expectedVersion, ...reply }),
