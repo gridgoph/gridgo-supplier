@@ -53,7 +53,7 @@ describe("how the client paid", () => {
   it.each([
     ["held", "Paid and held by GRIDGO"],
     ["disputed", "Payment disputed"],
-    ["released", "Client payment released"],
+    ["released", "Client payment hold ended"],
     ["refund_pending", "Client refund pending"],
     ["refunded", "Client refunded"],
     ["future_status", "Paid in app"],

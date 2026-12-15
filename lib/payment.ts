@@ -32,7 +32,7 @@ export function heldPaymentView(order: Partial<Pick<Order, "heldPayment" | "paym
     case "released":
       return {
         status,
-        label: prefix + "Client payment released",
+        label: prefix + "Client payment hold ended",
         detail: releasedBy === "client"
           ? "The client confirmed receipt. Your shop’s payout follows its own schedule."
           : "The payment hold ended. Your shop’s payout follows its own schedule.",
