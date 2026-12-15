@@ -1,10 +1,12 @@
 import { useState } from "react";
 import { Text, View } from "react-native";
+import { ErrorNotice } from "@/components/ErrorNotice";
 import { MoneyField } from "@/components/controls/MoneyField";
 import { NoteField } from "@/components/controls/NoteField";
 import { RequestReadyTime } from "@/components/controls/RequestReadyTime";
 import { SegmentedControl } from "@/components/controls/SegmentedControl";
 import { OrderAction } from "@/components/OrderAction";
+import { useOfferPreview } from "@/hooks/useOfferPreview";
 import type { useNewOrder } from "@/hooks/usePrintRequests";
 import { formatDueFull } from "@/lib/dates";
 import { formatPhpShort, parseMoney } from "@/lib/money";
@@ -63,6 +65,9 @@ export function PriceTalk({ data, now, draft, busy, send, open, canOffer, canCom
   const counterPay = counter?.shopPayMinor;
   const counterReady = counter?.readyAt;
   const editingPrice = open && canOffer && mode === "price";
+  const readyAt = editingPrice && canCommit && validTime ? ready.toISOString() : null;
+  const preview = useOfferPreview(deal.id, deal.version, rate, readyAt);
+  const total = hasShopPay(preview.pay) ? `You earn ${formatPhpShort(preview.pay)} for this job` : null;
   const accepting = canOffer && !editingPrice && canCommit && deal.fileChecked && counter
     && hasShopPay(counterPay) && counterReady && Date.parse(counterReady) > now.getTime();
   const events = deal.events;
@@ -75,13 +80,12 @@ export function PriceTalk({ data, now, draft, busy, send, open, canOffer, canCom
   }
 
   async function offer() {
-    if (!ready || !validTime || !rate || !canCommit) return;
-    const readyAt = ready.toISOString();
+    if (!readyAt || !rate || !total) return;
     const sent = await send({
       action: "offer", unitMinor: rate, readyAt, fileChecked: true, ...(note.trim() ? { note: note.trim() } : {}),
     }, {
       question: "Checked the artwork and ready to offer?",
-      consequence: `${formatPhpShort(rate)} ${unit}, ready ${formatDueFull(readyAt)}. This replaces any earlier offer. GRIDGO applies finishes and any flat rush charge.`,
+      consequence: `${total} at ${formatPhpShort(rate)} ${unit}. Ready ${formatDueFull(readyAt)}. This replaces any earlier offer.`,
       confirmLabel: "Send offer", cancelLabel: "Keep editing",
     });
     if (!sent) return;
@@ -120,12 +124,22 @@ export function PriceTalk({ data, now, draft, busy, send, open, canOffer, canCom
       {!amount.ok || rate === 0 ? (
         <Text className="text-body text-error">{amount.ok ? "Enter a price above zero." : amount.error}</Text>
       ) : null}
-      <Text className="text-caption text-text-secondary">GRIDGO adds finishing prices and any flat rush charge.</Text>
+      {hasShopPay(deal.shopPayMinor) ? (
+        <Text className="text-caption text-text-secondary">Current shop pay for this job {formatPhpShort(deal.shopPayMinor)}</Text>
+      ) : null}
       <RequestReadyTime minimumDate={now} disabled={busy} value={ready} onChange={draft.setReady} />
       {ready && !validTime ? <Text className="text-body text-error">Choose a future time by the requested day in Manila.</Text> : null}
       <NoteField value={note} onChange={draft.setNote} placeholder="Add a note (optional)" accessibilityLabel="Offer note" maxLength={300} />
       {!canCommit ? <Text className="text-body text-error">Refresh the order to check the job details first.</Text> : null}
-      <OrderAction kind="accept" label="Send offer" disabled={busy || !rate || !validTime || !canCommit} onPress={() => void offer()} />
+      {preview.error ? <ErrorNotice message={preview.error} onRetry={preview.retry} announce /> : (
+        <View accessibilityLiveRegion="polite" className="gg-card gap-1">
+          <Text className="text-body font-bold text-text-primary">
+            {total ?? (preview.loading ? "Checking shop pay…" : "Enter a price and ready time to see what you earn.")}
+          </Text>
+          {total ? <Text className="text-caption text-text-secondary">Includes finishing and any rush charge.</Text> : null}
+        </View>
+      )}
+      <OrderAction kind="accept" label="Send offer" disabled={busy || !total} onPress={() => void offer()} />
     </> : open ? <>
       <NoteField value={message} onChange={draft.setMessage} placeholder="Write a message" accessibilityLabel="Message to client" maxLength={300} />
       <OrderAction kind={accepting ? "discuss" : "accept"} label="Send message" disabled={busy || !message.trim()} onPress={() => void sendMessage()} />
