@@ -87,6 +87,11 @@ export function readDayMinutes(raw: Raw): number | null {
   return positive(first(raw, ["productionDayMinutes", "production_day_minutes"]));
 }
 
+/** Ordinary listing duration saved when a dated request was sent. */
+export function readUsualProductionTime(raw: Raw): ProductionTime | null {
+  return readTime(raw, ["usualProduction"]);
+}
+
 /** A listing's own window. Both are null while it follows its category line. */
 export function readListingTime(raw: Raw): { min: ProductionTime | null; max: ProductionTime | null } {
   return { max: readTime(raw, ["turnaround"]), min: readTime(raw, ["minimumTurnaround"]) };

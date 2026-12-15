@@ -19,7 +19,7 @@ export function NewOrderCard({ data, now, refresh }: {
   data: NewOrder; now: Date; refresh: () => Promise<unknown>;
 }) {
   const { deal, request: { job } } = data;
-  const usual = usualTimeLabel(data.request);
+  const usual = usualTimeLabel(data);
   const { rows, complete } = jobDetails(job);
   const agreed = deal.status === "agreed";
   const listed = deal.status === "waiting";
@@ -35,7 +35,7 @@ export function NewOrderCard({ data, now, refresh }: {
       </View>
       <Text className="text-caption text-text-secondary">{agreed ? "Ready by" : "Needed by"}</Text>
       <Text className="text-body-lg font-bold text-text-primary">
-        {agreed ? formatDueFull(deal.readyAt) : deal.mode === "now" ? "Print now" : neededByLabel(data.request)}
+        {deal.mode === "dated" ? neededByLabel(data) : agreed ? formatDueFull(deal.readyAt) : "Print now"}
       </Text>
       {usual && deal.mode === "dated" && !agreed ? (
         <Text className={deal.rush ? "text-caption text-rush-text" : "text-caption text-text-secondary"}>
@@ -61,8 +61,8 @@ export function NewOrderCard({ data, now, refresh }: {
       {listed && deal.rush && hasShopPay(deal.regularShopPayMinor) ? (
         <Row label="Regular price" value={formatPhpShort(deal.regularShopPayMinor)} />
       ) : null}
-      {listed && deal.rush && hasShopPay(deal.rushSurchargeMinor) ? (
-        <Row label="Rush price (your listing)" value={`+ ${formatPhpShort(deal.rushSurchargeMinor)}`} />
+      {listed && deal.rush && hasShopPay(deal.rushShopPayMinor) ? (
+        <Row label="Rush price (your listing)" value={`+ ${formatPhpShort(deal.rushShopPayMinor)}`} />
       ) : null}
       <View className="mt-1 flex-row flex-wrap justify-between gap-x-2 border-t border-outline pt-1">
         <Text className="text-body-lg font-bold text-text-primary">
