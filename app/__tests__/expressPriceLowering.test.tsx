@@ -89,8 +89,8 @@ beforeEach(() => {
 const priceField = () => screen.findByLabelText("New printing price (you get)");
 
 describe("in the unpaid Pay window, with the switch on", () => {
-  it("takes a price below the listed one, with no reason, and sends it as a lower price", async () => {
-    (api.getOrder as jest.Mock).mockResolvedValue(unpaid());
+  it.each([undefined, "fixed"])("sends a lower price without a reason (mode %s)", async (priceMode) => {
+    (api.getOrder as jest.Mock).mockResolvedValue(unpaid({ priceMode }));
     (api.sendPriceOffer as jest.Mock).mockResolvedValue(undefined);
     const view = await render(<SendPriceSheet />);
     await waitFor(() => expect(screen.getByText("Your price now: ₱36.00 · ₱3.00 per page · 12 pages")).toBeTruthy());
@@ -251,10 +251,11 @@ describe("with the switch off, or an older GRIDGO", () => {
     expect(screen.getByTestId("express-price-error")).toHaveTextContent("Make it higher than your listed price of ₱36.00.");
     await view.unmount();
 
-    (api.getOrder as jest.Mock).mockResolvedValue(unpaid());
+    (api.getOrder as jest.Mock).mockResolvedValue(unpaid({ priceMode: "fixed" }));
     const pay = await render(<SendPriceSheet />);
     expect(await screen.findByTestId("express-price-closed")).toBeTruthy();
     expect(screen.queryByTestId("express-price-send")).toBeNull();
+    expect(screen.getByText("Listed price")).toBeTruthy();
     await pay.unmount();
   });
 

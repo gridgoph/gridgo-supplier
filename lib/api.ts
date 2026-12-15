@@ -467,6 +467,8 @@ export type Order = {
   balanceMinor?: number;
   paymentMethod: string | null;
   paymentStatus: string;
+  /** Client payment hold, independent of the shop's payout stages. See lib/payment.ts. */
+  heldPayment?: unknown;
   payments?: Partial<Record<InstallmentCode, Installment>>;
   /**
    * How the client paid, recorded once per job (gridgo-api

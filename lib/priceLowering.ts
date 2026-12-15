@@ -24,7 +24,7 @@
 
 import type { Order } from "@/lib/api";
 import { shopExtrasOf } from "@/lib/expressExtras";
-import { isAcceptFirstExpress } from "@/lib/expressOrder";
+import { isAcceptFirstExpress, isFixedPriceExpress } from "@/lib/expressOrder";
 import { formatPhp } from "@/lib/money";
 import { priceDiscussionOf, type PriceDiscussion } from "@/lib/priceDiscussion";
 import { serverClockKnown } from "@/lib/serverClock";
@@ -134,7 +134,7 @@ export function lowerPriceWindow(
     const deadline = Date.parse(typeof at === "string" ? at : "");
     return !Number.isNaN(deadline) && (!clockKnown || deadline > now.getTime());
   };
-  if ((discussion?.status === "discussing" || discussion?.status === "price_sent") && before(discussion.deadlineAt)) {
+  if (!isFixedPriceExpress(order) && (discussion?.status === "discussing" || discussion?.status === "price_sent") && before(discussion.deadlineAt)) {
     return "discussion";
   }
   if (order.state === "awaiting_initial_payment" && order.shopAcceptance?.status === "accepted" && before(express?.payBy)) {

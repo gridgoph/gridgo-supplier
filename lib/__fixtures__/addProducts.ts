@@ -207,7 +207,7 @@ export const SAMPLE_ADD_PRODUCTS_PAYLOAD = {
       sortOrder: 40,
       status: "open",
       openCount: 1,
-      soonCount: 0,
+      soonCount: 1,
     },
     {
       code: "recognition_awards_signage",
@@ -494,6 +494,7 @@ export const SAMPLE_ADD_PRODUCTS_PAYLOAD = {
       minimumOrder: { default: 1, word: "shirts", hint: "Smallest order you take" },
       readyChips: { choices: ["next_day", "2_3_days", "4_7_days"], default: "4_7_days" },
     }),
+    soonService("ap_jackets", "custom_apparel", "corporate_event_merch", 320, "Jackets", "Hoodies, windbreakers, varsity", "jacket"),
   ],
   readyTimes: [
     { code: "same_day", label: "Same day", productionTime: { mode: "same_day", hours: 2 } },
