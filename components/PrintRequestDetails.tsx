@@ -1,15 +1,18 @@
 import { ExternalLink, FileText } from "lucide-react-native";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Linking, Text, View } from "react-native";
 
 import { DesignLinks } from "@/components/DesignLinks";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { Pressable } from "@/components/Pressable";
+import { useReadVersion } from "@/hooks/useReadVersion";
 import { useThemeColors } from "@/hooks/useTheme";
+import * as api from "@/lib/api";
 import { formatDueFull } from "@/lib/dates";
 import { toDesignLink } from "@/lib/designLink";
 import { formatPhpShort } from "@/lib/money";
-import { requestDay, type PrintRequest, type RequestEvent } from "@/lib/printRequests";
+import { orderFlowOn, requestDay, requestState, type PrintRequest, type RequestEvent } from "@/lib/printRequests";
+import { serverNow } from "@/lib/serverClock";
 
 export function RequestFiles({ data, refresh }: {
   data: PrintRequest;
@@ -17,21 +20,41 @@ export function RequestFiles({ data, refresh }: {
 }) {
   const { job } = data.request;
   const colors = useThemeColors();
+  const nextGrant = useReadVersion();
+  const opening = useRef(false);
   const [failed, setFailed] = useState(false);
   const links = job.links.map((link) => toDesignLink(link)).filter((link) => link !== null);
 
   // Request files are short-lived grants. Only the live request can issue
   // a fresh URL. Never fall back to the order artwork endpoint.
   async function open(fileId: string) {
+    if (opening.current) return;
+    opening.current = true;
     setFailed(false);
-    const current = await refresh();
-    if (!current) return;
-    const url = current.request.job.files.find(({ file }) => file.fileId === fileId)?.file.downloadUrl;
+    // A background inbox update must not cancel an explicit file tap.
+    const current = nextGrant();
     try {
+      const enabled = orderFlowOn(await api.getSettings());
+      if (!current()) return;
+      if (!enabled) {
+        void refresh();
+        return;
+      }
+      const fresh = await api.getPrintRequest(data.deal.id);
+      if (!current()) return;
+      if (fresh.deal.id !== data.deal.id || !["regular", "express", "agreed"].includes(requestState(fresh.deal, serverNow()))) {
+        void refresh();
+        return;
+      }
+      const url = fresh.request.job.files.find(({ file }) => file.fileId === fileId)?.file.downloadUrl;
       if (!url || !toDesignLink({ url })) throw new Error();
       await Linking.openURL(url);
-    } catch {
+    } catch (error) {
+      if (!current()) return;
       setFailed(true);
+      if (error instanceof api.ApiError && [401, 403, 404, 405, 409].includes(error.status)) void refresh();
+    } finally {
+      opening.current = false;
     }
   }
 

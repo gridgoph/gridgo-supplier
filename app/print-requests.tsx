@@ -26,11 +26,11 @@ export default function PrintRequestsScreen() {
   return (
     <ScrollView className="flex-1 bg-canvas" refreshControl={<RefreshControl {...pull} />}>
       <View className="gap-3 px-4 pt-4" style={{ paddingBottom: insets.bottom + 16 }}>
-        {error ? <ErrorNotice message={error} onRetry={() => void refresh()} /> : !active ? (
-          <SkeletonBlock className="h-24 w-full rounded-card" />
-        ) : !active.length ? (
+        {error ? <ErrorNotice message={error} onRetry={() => void refresh()} /> : null}
+        {!active && !error ? <SkeletonBlock className="h-24 w-full rounded-card" /> : null}
+        {active?.length === 0 ? (
           <EmptyState title="No open requests" body="New requests and changes from clients will appear here." />
-        ) : active.map((item) => (
+        ) : active?.map((item) => (
           <Pressable
             key={item.id}
             accessibilityRole="button"

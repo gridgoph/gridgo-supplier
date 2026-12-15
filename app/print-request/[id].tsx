@@ -20,7 +20,7 @@ import { usePrintRequest } from "@/hooks/usePrintRequests";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { formatDueFull } from "@/lib/dates";
 import { formatPhpShort } from "@/lib/money";
-import { expiryLabel, offerReply, priceUnit, requestDay, requestState } from "@/lib/printRequests";
+import { expiryLabel, offerPrice, offerReply, priceUnit, requestDay, requestState } from "@/lib/printRequests";
 import { serverNow } from "@/lib/serverClock";
 
 export default function PrintRequestScreen() {
@@ -73,7 +73,8 @@ function Request({ id }: { id: string }) {
   const fixed = deal.priceMode === "fixed";
   const quote = editable && deal.fileChecked && mode !== "message" ? mode : null;
   const unit = priceUnit(job);
-  const offer = offerReply(quote ?? "offer", price, ready, note, now);
+  const amount = offerPrice(quote === "offer" ? price : "");
+  const future = ready && ready.getTime() > now.getTime();
   const hasOffer = deal.events.some((event) => event.kind !== "message");
   const selections = job.service.controls.map((control) =>
     control.options.find((option) => option.id === job.specs[control.key])?.label,
@@ -102,6 +103,7 @@ function Request({ id }: { id: string }) {
   return (
     <View className="flex-1 bg-canvas" style={{ paddingBottom: insets.bottom }}>
       <FormScrollView contentClassName="gap-4 p-4" refreshControl={<RefreshControl {...pull} />}>
+        {error ? <ErrorNotice message={error} onRetry={() => void refresh()} /> : null}
         <View className="gap-1">
           <View className="flex-row flex-wrap items-center justify-between gap-2">
             <StatusChip
@@ -158,16 +160,20 @@ function Request({ id }: { id: string }) {
                   <>
                     <Text className="text-body font-medium text-text-primary">Your price {unit}</Text>
                     <MoneyField value={price} onChange={setPrice} editable={!busy} accessibilityLabel="Your unit price" placeholder="Use listed price" />
+                    {!amount.ok ? <Text className="text-body text-error" accessibilityRole="alert">{amount.error}</Text> : null}
                   </>
                 ) : (
                   <Text className="text-body text-text-secondary">{hasOffer ? "Keeps your last rate." : "Uses your listed price."}</Text>
                 )}
                 <Text className="text-body font-medium text-text-primary">Ready time</Text>
                 <RequestReadyTime value={ready} minimumDate={now} onChange={setReady} disabled={busy} />
+                {ready && !future ? <Text className="text-body text-error" accessibilityRole="alert">Choose a ready time in the future.</Text> : null}
                 <NoteField value={note} onChange={setNote} placeholder="Note for the client (optional)" accessibilityLabel="Offer note" />
-                {offer.error ? (ready ? <Text className="text-body text-error">{offer.error}</Text> : null) : (
-                  <PrimaryButton label={quote === "offer" ? "Send offer" : "Send schedule"} disabled={busy} onPress={() => void sendOffer()} />
-                )}
+                <PrimaryButton
+                  label={quote === "offer" ? "Send offer" : "Send schedule"}
+                  disabled={busy || !amount.ok || !future}
+                  onPress={() => void sendOffer()}
+                />
               </>
             ) : (
               <>

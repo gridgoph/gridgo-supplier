@@ -23,6 +23,8 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const nextRead = useReadVersion();
+  // A reply only carries the deal. It cannot restore files after access was lost.
+  const needsFullRead = useRef(true);
   const reload = useCallback(async (checked = false) => {
     const current = nextRead();
     try {
@@ -30,15 +32,20 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
       if (!current()) return;
       const result = enabled ? await read() : null;
       if (!current()) return;
+      needsFullRead.current = !result;
       setMissing(!result);
       setData(result);
       setError(null);
       return result;
     } catch (e) {
       if (!current()) return;
-      setData(null);
-      setMissing(unavailable(e));
-      setError(unavailable(e) ? null : printRequestError(e));
+      const gone = unavailable(e);
+      if (gone || (e instanceof api.ApiError && [401, 409].includes(e.status))) {
+        needsFullRead.current = true;
+        setData(null);
+      }
+      setMissing(gone);
+      setError(gone ? null : printRequestError(e));
     }
   }, [read, nextRead]);
   const refresh = useCallback(() => reload(), [reload]);
@@ -50,16 +57,33 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
     return () => sub.remove();
   }, [home, reload, refresh]));
   useLiveRefresh(["notifications", "settings"], refresh);
-  return { data, missing, error, refresh, setData, nextRead };
+
+  function applyReply(update: (prior: T) => T) {
+    if (needsFullRead.current) {
+      void refresh();
+      return;
+    }
+    nextRead();
+    setError(null);
+    setData((prior) => prior === null ? null : update(prior));
+  }
+
+  return { data, missing, error, refresh, applyReply };
 }
 
 export function usePrintRequest(id: string) {
   const read = useCallback(() => api.getPrintRequest(id), [id]);
-  const { data, missing, error, refresh, nextRead, setData } = useRequestRead(read);
+  const { data, missing, error, refresh: reload, applyReply } = useRequestRead(read);
   const [failure, setFailure] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const attempt = useRef<{ input: string; key: string } | null>(null);
+
+  const refresh = useCallback(async () => {
+    const current = await reload();
+    if (current) setFailure(null);
+    return current;
+  }, [reload]);
 
   async function send(reply: ShopReply, confirm?: ConfirmRequest): Promise<boolean> {
     if (!data || sending.current) return false;
@@ -81,14 +105,13 @@ export function usePrintRequest(id: string) {
       const result: Deal = await api.replyToPrintRequest(id, deal.version, reply, attempt.current.key);
       if (generation !== liveGeneration()) return false;
       attempt.current = null;
-      nextRead();
-      setData((prior) => prior && result.id === id && result.version >= prior.deal.version
+      applyReply((prior) => result.id === id && result.version >= prior.deal.version
         ? { ...prior, deal: result } : prior);
       return true;
     } catch (e) {
       if (generation !== liveGeneration()) return false;
       setFailure(printRequestError(e));
-      if (unavailable(e) || (e instanceof api.ApiError && e.status === 409)) await refresh();
+      if (unavailable(e) || (e instanceof api.ApiError && e.status === 409)) await reload();
       return false;
     } finally {
       sending.current = false;

@@ -100,14 +100,21 @@ export function priceUnit(job: PrintJob) {
   return units?.length === 1 ? units[0].unit : "per listed unit";
 }
 
+export function offerPrice(price: string) {
+  const amount = parseMoney(price);
+  if (amount.ok && amount.minor === 0) {
+    return { ok: false, error: "Enter a positive price or leave it blank for your listed price." } as const;
+  }
+  return amount;
+}
+
 export function offerReply(
   mode: "offer" | "schedule", price: string, ready: Date | null, note: string, now: Date,
 ): { reply: ShopReply; error?: never } | { error: string; reply?: never } {
   if (!ready || !(ready.getTime() > now.getTime())) return { error: "Choose a ready time in the future." };
   const when = { readyAt: ready.toISOString(), ...(note.trim() ? { note: note.trim() } : {}) };
   if (mode === "schedule") return { reply: { action: "schedule", ...when } };
-  const amount = parseMoney(price);
+  const amount = offerPrice(price);
   if (!amount.ok) return { error: amount.error };
-  if (amount.minor === 0) return { error: "Enter a positive price or leave it blank for your listed price." };
   return { reply: { action: "offer", ...when, ...(amount.minor === null ? {} : { unitMinor: amount.minor }) } };
 }

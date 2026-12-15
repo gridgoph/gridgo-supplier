@@ -9,12 +9,13 @@ import type { Deal, PrintRequest } from "@/lib/printRequests";
 import { resetServerClock } from "@/lib/serverClock";
 import { askConfirm, askDate } from "@/store/sheets";
 
+let mockFocus = 0;
 const mockParams = { id: "one" };
 jest.mock("expo-router", () => ({
   router: { replace: jest.fn(), push: jest.fn() },
   Redirect: () => null,
   useLocalSearchParams: () => mockParams,
-  useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
+  useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback, mockFocus]),
 }));
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
@@ -202,4 +203,112 @@ it("confirms a decline and closes without an order transition", async () => {
   expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ destructive: true }));
   expect(reply).toHaveBeenCalledWith("one", 1, { action: "decline" }, expect.any(String));
   expect(await screen.findByText("Request closed")).toBeTruthy();
+});
+
+it("keeps the inbox through a network failure and clears the notice after retry", async () => {
+  const list = jest.mocked(api.listPrintRequests);
+  list.mockResolvedValue([{ version: 1, date: day, expiresAt: later(), summary: "Flyers", id: "one" }]);
+  await render(<PrintRequestsScreen />);
+  await screen.findByText("Flyers");
+  list.mockRejectedValueOnce(new Error("Offline"));
+  await act(async () => { invalidate("notifications"); });
+  const retry = await screen.findByText("Try again");
+  expect(screen.getByText("Flyers")).toBeTruthy();
+  await fireEvent.press(retry);
+  await waitFor(() => expect(screen.queryByText("Try again")).toBeNull());
+  expect(screen.getByText("Flyers")).toBeTruthy();
+});
+
+it.each([503, 409])("shows a committed file check after a concurrent focus refresh fails with %i", async (status) => {
+  let finish!: (deal: Deal) => void;
+  reply.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  const updated = detail({ fileChecked: true, version: 2 });
+  await render(<PrintRequestScreen />);
+  await fireEvent.press(await screen.findByText("Confirm file check"));
+  await waitFor(() => expect(reply).toHaveBeenCalledTimes(1));
+  read.mockRejectedValueOnce(new api.ApiError(status, {})).mockResolvedValue(updated);
+  mockFocus++;
+  await screen.rerender(<PrintRequestScreen />);
+  await screen.findByText("Try again");
+  if (status === 503) expect(screen.getByText("Sample.pdf")).toBeTruthy();
+  else expect(screen.queryByText("Sample.pdf")).toBeNull();
+  await act(async () => { finish(updated.deal); });
+  expect(await screen.findByText("Files checked")).toBeTruthy();
+  expect(screen.queryByText("Try again")).toBeNull();
+  expect(read).toHaveBeenCalledTimes(status === 503 ? 2 : 3);
+});
+
+it("clears the previous reply failure when a manual refresh succeeds", async () => {
+  reply.mockRejectedValueOnce(new api.ApiError(422, { error: "file_review_required" }));
+  await render(<PrintRequestScreen />);
+  await fireEvent.press(await screen.findByText("Confirm file check"));
+  await screen.findByText("Check the files before you continue.");
+  read.mockRejectedValueOnce(new Error("Offline"));
+  await act(async () => { invalidate("notifications"); });
+  await fireEvent.press(await screen.findByText("Try again"));
+  await waitFor(() => expect(screen.queryByText("Check the files before you continue.")).toBeNull());
+});
+
+it("validates price immediately and keeps both send actions visible until ready", async () => {
+  read.mockResolvedValue(detail({ fileChecked: true }));
+  jest.mocked(askDate).mockResolvedValueOnce(new Date(0)).mockResolvedValueOnce(new Date(later()));
+  await render(<PrintRequestScreen />);
+  await fireEvent.press(await screen.findByText("Price"));
+  const offer = () => screen.getByRole("button", { name: "Send offer" });
+  const input = screen.getByLabelText("Your unit price");
+  await fireEvent.changeText(input, "0");
+  expect(screen.getByText(/Enter a positive price/)).toBeTruthy();
+  expect(offer()).toBeDisabled();
+  await fireEvent.changeText(input, "7.999");
+  expect(screen.getByText(/Enter an amount in pesos/)).toBeTruthy();
+  await fireEvent.press(screen.getByText("Schedule"));
+  expect(screen.getByRole("button", { name: "Send schedule" })).toBeDisabled();
+  await fireEvent.press(screen.getByLabelText("Ready time"));
+  expect(await screen.findByText("Choose a ready time in the future.")).toBeTruthy();
+  await fireEvent.press(screen.getByLabelText("Ready time"));
+  expect(screen.getByRole("button", { name: "Send schedule" })).not.toBeDisabled();
+  await fireEvent.press(screen.getByText("Price"));
+  expect(offer()).toBeDisabled();
+  await fireEvent.changeText(screen.getByLabelText("Your unit price"), "");
+  expect(offer()).not.toBeDisabled();
+  expect(reply).not.toHaveBeenCalled();
+});
+
+it("opens one fresh file grant despite a second tap and a concurrent live refresh", async () => {
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  let finish!: (request: PrintRequest) => void;
+  await render(<PrintRequestScreen />);
+  const file = await screen.findByText("Sample.pdf");
+  read.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  await fireEvent.press(file);
+  await fireEvent.press(file);
+  expect(read).toHaveBeenCalledTimes(2);
+  await act(async () => { invalidate("notifications"); });
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(3));
+  const fresh = detail();
+  fresh.request.job.files[0].file.downloadUrl = "https://example.test/latest";
+  await act(async () => { finish(fresh); });
+  expect(open).toHaveBeenCalledTimes(1);
+  expect(open).toHaveBeenCalledWith("https://example.test/latest");
+});
+
+it("does not open a file if the refreshed grant belongs to an expired request", async () => {
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  await render(<PrintRequestScreen />);
+  const file = await screen.findByText("Sample.pdf");
+  read.mockResolvedValue(detail({ status: "expired" }));
+  await fireEvent.press(file);
+  expect(await screen.findByText("Request expired")).toBeTruthy();
+  expect(open).not.toHaveBeenCalled();
+});
+
+it("withdraws file access when the switch changes before a tap", async () => {
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  await render(<PrintRequestScreen />);
+  const file = await screen.findByText("Sample.pdf");
+  settings.mockResolvedValue({});
+  await fireEvent.press(file);
+  await waitFor(() => expect(screen.queryByText("Sample.pdf")).toBeNull());
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(open).not.toHaveBeenCalled();
 });
