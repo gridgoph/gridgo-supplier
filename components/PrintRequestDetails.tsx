@@ -10,8 +10,8 @@ import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { formatDueFull } from "@/lib/dates";
 import { toDesignLink } from "@/lib/designLink";
-import { formatPhpShort } from "@/lib/money";
-import { orderFlowOn, requestDay, requestState, type PrintRequest, type RequestEvent } from "@/lib/printRequests";
+import { formatPhp, formatPhpShort } from "@/lib/money";
+import { hasShopPay, orderFlowOn, requestDay, requestState, type PrintRequest, type RequestEvent } from "@/lib/printRequests";
 import { serverNow } from "@/lib/serverClock";
 
 export function RequestFiles({ data, refresh }: {
@@ -89,6 +89,15 @@ export function RequestFiles({ data, refresh }: {
   );
 }
 
+export function ShopPay({ amount, historical = false }: { amount?: number | null; historical?: boolean }) {
+  if (!hasShopPay(amount)) return null;
+  return (
+    <Text className={historical ? "text-body font-medium text-text-primary" : "text-h2 font-bold text-text-primary"}>
+      {historical ? "Shop pay" : "You get"} {formatPhp(amount)}
+    </Text>
+  );
+}
+
 export function Discussion({ events }: { events: RequestEvent[] }) {
   return events.map((event) => {
     if (event.kind === "message") {
@@ -99,6 +108,7 @@ export function Discussion({ events }: { events: RequestEvent[] }) {
           <Text className="text-caption font-medium text-text-secondary">
             {counter ? "Client counter" : event.mine ? "You" : "Client"}
           </Text>
+          {counter ? <ShopPay amount={event.shopPayMinor} historical /> : null}
           <Text selectable className="text-body text-text-primary">
             {counter ?? event.text}
           </Text>
@@ -111,7 +121,8 @@ export function Discussion({ events }: { events: RequestEvent[] }) {
         <Text className="text-caption font-medium text-text-secondary">
           {event.kind === "schedule" ? "New schedule" : "Your offer"} · {status}
         </Text>
-        <Text className="text-body-lg font-bold text-text-primary">Client total {formatPhpShort(event.totalMinor)}</Text>
+        <ShopPay amount={event.shopPayMinor} historical />
+        <Text className="text-body text-text-secondary">Client total {formatPhpShort(event.totalMinor)}</Text>
         <Text className="text-body text-text-secondary">Ready {formatDueFull(event.readyAt)}</Text>
         {event.note ? <Text className="text-body text-text-primary">{event.note}</Text> : null}
       </View>

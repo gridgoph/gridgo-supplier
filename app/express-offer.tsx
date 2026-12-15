@@ -19,6 +19,7 @@ import { useReplacementResult, recordReplacementResult } from "@/hooks/useReplac
 import { ReplacementResultScreen } from "@/components/express/ReplacementResultScreen";
 import { useLastExpressJob } from "@/hooks/useLastExpressJob";
 import { useServerNow } from "@/hooks/useNow";
+import { useOrderFlowEnabled } from "@/hooks/useOrderFlowEnabled";
 import { serverClockKnown } from "@/lib/serverClock";
 import { usePriceDiscussion } from "@/hooks/usePriceDiscussion";
 import { useThemeColors } from "@/hooks/useTheme";
@@ -205,7 +206,10 @@ export default function ExpressOfferScreen() {
         : window.kind === "expired" && clockKnown
           ? "timed_out"
           : null;
-  const outcome = answered ?? (busy || withheld ? null : settled);
+  const ended = answered ?? (busy || withheld ? null : settled);
+  const orderFlow = useOrderFlowEnabled(ended === "gone" || ended === "timed_out");
+  const outcome = orderFlow && ended === "gone" && job?.shopAcceptance?.status === "timed_out"
+    ? "timed_out" : ended;
 
   // Past the minute on this phone's guess while GRIDGO still says pending:
   // keep every answer open and ask GRIDGO again, a few times, a few seconds apart.
@@ -626,6 +630,10 @@ export default function ExpressOfferScreen() {
               result?.line ? <Text className="text-body text-text-secondary">{result.line}</Text> : null
             ) : (outcome === "timed_out" || outcome === "declined") && unpaidOutcome ? (
               <Text className="text-body text-text-secondary">{unpaidOutcome}</Text>
+            ) : orderFlow && (outcome === "timed_out" || outcome === "gone") ? (
+              <Text className="text-body text-text-secondary">
+                {outcome === "timed_out" ? "The time to answer this offer ran out." : "This offer is no longer available."}
+              </Text>
             ) : (outcome === "timed_out" || outcome === "declined") && job && !goesToNextShop(job) ? null : (
               <Text className="text-body text-text-secondary">
                 {outcome === "accepted" && !acceptFirst ? "It's on To do." : OUTCOME_LINE[outcome]}

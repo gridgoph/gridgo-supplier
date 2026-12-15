@@ -312,3 +312,105 @@ it("withdraws file access when the switch changes before a tap", async () => {
   expect(read).toHaveBeenCalledTimes(1);
   expect(open).not.toHaveBeenCalled();
 });
+
+it.each(["fixed", "negotiable"] as const)("leads with the shop's pay before and after a %s answer", async (priceMode) => {
+  read.mockResolvedValue(detail({ priceMode, shopPayMinor: 70000 }));
+  await render(<PrintRequestScreen />);
+  expect(await screen.findByText("You get ₱700.00")).toBeTruthy();
+  const agreed = detail({ priceMode, status: "agreed", shopPayMinor: 62800, agreedMinor: 99960, readyAt: later() });
+  read.mockResolvedValue(agreed);
+  await act(async () => { invalidate("notifications"); });
+  expect(await screen.findByText("You get ₱628.00")).toBeTruthy();
+  expect(screen.getByText("Client total ₱999.60")).toBeTruthy();
+  expect(screen.queryByText("You get ₱700.00")).toBeNull();
+});
+
+function counter(change: Partial<Deal> = {}) {
+  const readyAt = later(86400000);
+  return detail({
+    version: 3, fileChecked: true, status: "discussing", currentCounterId: "proposal", shopPayMinor: 70000,
+    events: [
+      { id: "first", kind: "price", status: "superseded", shopPayMinor: 70000, totalMinor: 110400, readyAt },
+      { id: "proposal", kind: "message", mine: false, sentAt: later(), text: "Counter", date: day,
+        counterMinor: 100000, shopPayMinor: 62800, readyAt },
+      { id: "note", kind: "message", mine: false, sentAt: later(), text: "Thank you" },
+    ],
+    ...change,
+  });
+}
+
+it("accepts only the identified counter in one tap, even with a newer message", async () => {
+  read.mockResolvedValue(counter());
+  reply.mockResolvedValue(counter({
+    version: 4, currentCounterId: null, status: "agreed", shopPayMinor: 62800, agreedMinor: 99960, readyAt: later(),
+  }).deal);
+  await render(<PrintRequestScreen />);
+  expect(await screen.findByText("You get ₱628.00")).toBeTruthy();
+  expect(screen.getByText("Client offers up to ₱1,000")).toBeTruthy();
+  expect(screen.getByText("Shop pay ₱700.00")).toBeTruthy();
+  expect(screen.getByText("Thank you")).toBeTruthy();
+  await fireEvent.press(screen.getByRole("button", { name: "Accept counter" }));
+  expect(reply).toHaveBeenCalledWith("one", 3, { action: "accept_counter", counterId: "proposal" }, expect.any(String));
+  expect(await screen.findByText("Client total ₱999.60")).toBeTruthy();
+  expect(screen.queryByText("Accept counter")).toBeNull();
+});
+
+it("reuses the counter key on retry and withdraws the action on conflict", async () => {
+  read.mockResolvedValueOnce(counter()).mockResolvedValue(counter({ version: 4, currentCounterId: null }));
+  reply.mockRejectedValueOnce(new Error("Offline")).mockRejectedValueOnce(new api.ApiError(409, { error: "offer_not_current" }));
+  await render(<PrintRequestScreen />);
+  await fireEvent.press(await screen.findByText("Accept counter"));
+  await fireEvent.press(screen.getByText("Accept counter"));
+  expect(reply.mock.calls[1]).toEqual(reply.mock.calls[0]);
+  await waitFor(() => expect(screen.queryByText("Accept counter")).toBeNull());
+  expect(read).toHaveBeenCalledTimes(2);
+});
+
+it.each([null, "unknown", "note"])("never accepts an absent or invalid counter ID (%s)", async (currentCounterId) => {
+  read.mockResolvedValue(counter({ currentCounterId }));
+  await render(<PrintRequestScreen />);
+  await screen.findByText("Thank you");
+  expect(screen.queryByText("Accept counter")).toBeNull();
+});
+
+it("does not infer pay or allow acceptance when counter terms are missing", async () => {
+  const request = counter({ shopPayMinor: null });
+  request.deal.events = request.deal.events.map((event) => ({ ...event, shopPayMinor: null }));
+  read.mockResolvedValue(request);
+  await render(<PrintRequestScreen />);
+  await screen.findByText("Client counter");
+  expect(screen.queryByText(/You get|Shop pay|Accept counter/)).toBeNull();
+  expect(screen.getByText("Price")).toBeTruthy();
+});
+
+it("keeps acceptance behind file review and complete counter terms", async () => {
+  read.mockResolvedValue(counter({ fileChecked: false }));
+  await render(<PrintRequestScreen />);
+  await screen.findByText("Confirm file check");
+  expect(screen.queryByText("Accept counter")).toBeNull();
+  const partial = counter();
+  partial.deal.events = partial.deal.events.map((event) => event.kind === "message"
+    ? { ...event, readyAt: undefined } : event);
+  read.mockResolvedValue(partial);
+  await act(async () => { invalidate("notifications"); });
+  await screen.findByText("Files checked");
+  expect(screen.queryByText("Accept counter")).toBeNull();
+});
+
+it("makes a coded material readable without changing the client's file name", async () => {
+  const request = detail();
+  request.request.job.service.controls[0].options[0].label = "matte_150gsm";
+  request.request.job.files[0].file.originalFilename = "print_me.pdf";
+  read.mockResolvedValue(request);
+  await render(<PrintRequestScreen />);
+  expect(await screen.findByText("Matte 150gsm")).toBeTruthy();
+  expect(screen.getByText("print_me.pdf")).toBeTruthy();
+});
+
+it("does not promise a job is available to print immediately after checkout", async () => {
+  read.mockResolvedValue(detail({ status: "agreed", orderId: "placed" }));
+  await render(<PrintRequestScreen />);
+  await screen.findByText("Order placed");
+  expect(screen.getByText("Wait for it to appear in Jobs before printing.")).toBeTruthy();
+  expect(screen.queryByText("Sample.pdf")).toBeNull();
+});

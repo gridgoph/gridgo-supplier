@@ -18,6 +18,7 @@ jest.mock("expo-router", () => ({
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   getOrder: jest.fn(),
+  getSettings: jest.fn(),
   getFile: jest.fn(),
   acceptExpress: jest.fn(),
   declineExpress: jest.fn(),
@@ -53,6 +54,7 @@ const owner = { id: "u1", email: "o@example.test", name: "Dana", role: "supplier
 
 beforeEach(() => {
   jest.clearAllMocks();
+  (api.getSettings as jest.Mock).mockResolvedValue({});
   (api.getFile as jest.Mock).mockResolvedValue({ originalFilename: "Sample-Quotation.pdf" });
   useSession.setState({ user: owner });
   useToasts.getState().clear();
@@ -228,4 +230,26 @@ it("an accept-first decline from the job's own screen asks nothing and promises 
   expect(api.declineExpress).toHaveBeenCalledWith("ord_x", "Printer is down");
   expect(await screen.findByText("No warning. It only lowers your accept rate.")).toBeTruthy();
   await view.unmount();
+});
+
+it.each([true, false])("handles a server-confirmed timeout with newOrderFlow enabled=%s", async (enabled) => {
+  const job = offer();
+  (api.getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled } });
+  (api.getOrder as jest.Mock).mockResolvedValue({ ...job, shopAcceptance: { ...job.shopAcceptance, status: "timed_out" } });
+  await render(<ExpressOfferScreen />);
+  expect(await screen.findByText(enabled ? "Time's up" : "No longer yours")).toBeTruthy();
+  if (enabled) {
+    expect(screen.getByText("The time to answer this offer ran out.")).toBeTruthy();
+    expect(screen.queryByText(/Someone on your team|went to the next shop/)).toBeNull();
+  }
+  expect(screen.queryByTestId("express-alert-accept")).toBeNull();
+});
+
+it("does not attribute an unavailable offer to the team without a recorded answer", async () => {
+  const job = offer();
+  (api.getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled: true } });
+  (api.getOrder as jest.Mock).mockResolvedValue({ ...job, state: "cancelled", shopAcceptance: null });
+  await render(<ExpressOfferScreen />);
+  expect(await screen.findByText("This offer is no longer available.")).toBeTruthy();
+  expect(screen.queryByText(/Time's up|Someone on your team/)).toBeNull();
 });

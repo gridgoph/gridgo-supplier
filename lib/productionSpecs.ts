@@ -5,8 +5,15 @@ export function readableSpec(value: string): string {
   return value.replace(/_/g, " ").replace(/([a-z])([A-Z])/g, "$1 $2").trim();
 }
 
+/** Keep published names intact. Some older material names are still codes. */
+export function specName(value: string): string {
+  if (!value.includes("_")) return value;
+  const name = readableSpec(value);
+  return name.charAt(0).toUpperCase() + name.slice(1);
+}
+
 /** Production values only. Money and evidence never become specification rows. */
-export function productionSpecRows(item: ProductionItem): SpecValue[] {
+export function productionSpecRows(item: ProductionItem, orderFlow = false): SpecValue[] {
   const rows: SpecValue[] = [{ label: "Quantity", value: String(item.quantity) }];
   if (item.pricingUnit) rows.push({ label: "Unit", value: readableSpec(item.pricingUnit) });
   if (item.packageQty) rows.push({ label: "Pack size", value: String(item.packageQty) });
@@ -24,6 +31,8 @@ export function productionSpecRows(item: ProductionItem): SpecValue[] {
     }
   }
   for (const [key, value] of Object.entries(item.structuredSpec ?? {})) {
+    // The request's box is a catalogue key for the selected option below.
+    if (orderFlow && key === "box" && item.options?.some((option) => option.label)) continue;
     if (/price|cost|amount|payment|commission|settlement|receipt|file|token|secret/i.test(key)) continue;
     const text = typeof value === "string" ? readableSpec(value) : typeof value === "number" ? String(value) : typeof value === "boolean" ? (value ? "Yes" : "No") : null;
     if (!text) continue;
@@ -31,7 +40,7 @@ export function productionSpecRows(item: ProductionItem): SpecValue[] {
     rows.push({ label: label.charAt(0).toUpperCase() + label.slice(1), value: text });
   }
   for (const option of item.options ?? []) {
-    if (option.label) rows.push({ label: option.groupName || "Selected option", value: option.label });
+    if (option.label) rows.push({ label: option.groupName || "Selected option", value: orderFlow ? specName(option.label) : option.label });
   }
   return rows;
 }
