@@ -41,7 +41,7 @@ import { expressStalled, missedJobsPaused, statusPillLabel } from "@/lib/shopSta
 import { MissedJobsPaused } from "@/components/jobs/MissedJobsPaused";
 import { shopAccountKey } from "@/lib/shopContext";
 import { useAlertsStore } from "@/store/alerts";
-import { canRunShop, isMatchable, isShopOwner, isShopStaff, useSession } from "@/store/session";
+import { canRunShop, isMatchable, isShopOwner, isShopStaff, moneyOwnerKey, useSession } from "@/store/session";
 import { useSetupNudgeCheck } from "@/hooks/useSetupNudgeCheck";
 import { useSetupResume } from "@/hooks/useSetupResume";
 import { useGuidedSignup } from "@/store/guidedSignup";
@@ -70,6 +70,7 @@ import { EXPRESS_PLAN_PRICES_FIX, EXPRESS_PLAN_PRICES_REQUIRED } from "@/lib/exp
 import { useHomeLocationFixes } from "@/hooks/useHomeLocationFixes";
 import { useHomePrinter } from "@/store/homePrinter";
 import { usePlayOptIn } from "@/store/playOptIn";
+import { useEarnings } from "@/store/money";
 import { useShopStatus } from "@/store/shopStatus";
 import { useExpressReach } from "@/store/expressReach";
 import { loadServiceLines } from "@/hooks/useBoard";
@@ -193,7 +194,8 @@ export default function HomeScreen() {
     const alertsTask = loadAlertsQuietly(current);
     setLoading(true);
     try {
-      const list = await api.listJobs();
+      const owner = moneyOwnerKey(useSession.getState());
+      const list = await (owner ? useEarnings.getState().load() : api.listJobs());
       if (!current()) return;
       setJobs(list);
       setError(null);
