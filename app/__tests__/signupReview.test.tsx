@@ -113,6 +113,7 @@ describe("signup verify then enroll", () => {
     mockIsSignedIn = false;
     mockFetchStatus = "idle";
     mockSessionLoading = false;
+    mockRouter.dismissTo.mockClear();
     mockRouter.replace.mockClear();
     mockRouter.push.mockClear();
     mockSendEmailCode.mockClear();
@@ -149,6 +150,17 @@ describe("signup verify then enroll", () => {
     expect(useSignupDraft.getState().passwordError).toBe("This password was found in a breach.");
     expect(useSignupDraft.getState().draft.shopName).toBe("PrintRight");
     expect(mockEnrollSupplier).not.toHaveBeenCalled();
+  });
+
+  it("stays on Review when a retry hits a rate limit instead of a password refusal", async () => {
+    useSignupDraft.setState({ passwordError: "Choose a stronger password." });
+    mockPassword.mockRejectedValueOnce(new Error("Too many password attempts."));
+    await render(<ReviewStep />);
+    await agree();
+    await fireEvent.press(screen.getByRole("button", { name: "Send my application" }));
+    expect(screen.getByText("Too many password attempts.")).toBeTruthy();
+    expect(mockRouter.dismissTo).not.toHaveBeenCalled();
+    expect(useSignupDraft.getState().passwordError).toBeNull();
   });
 
   it("verifies the emailed code, enrolls, and opens Home", async () => {

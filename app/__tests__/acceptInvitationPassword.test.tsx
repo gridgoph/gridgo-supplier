@@ -33,6 +33,10 @@ describe("accept invitation password", () => {
     await fireEvent.press(screen.getByRole("button", { name: "Accept invitation" }));
     expect(screen.getByText("Use a longer password for this account.")).toBeTruthy();
     expect(screen.queryByText("At least 8 characters, 1 capital, 1 symbol")).toBeNull();
+    mockCreate.mockRejectedValueOnce(new Error("Invitation expired."));
+    await fireEvent.press(screen.getByRole("button", { name: "Accept invitation" }));
+    expect(screen.getByText("Invitation expired.")).toBeTruthy();
+    expect(screen.queryByText("Use a longer password for this account.")).toBeNull();
     mockCreate.mockClear();
   });
 
@@ -42,11 +46,16 @@ describe("accept invitation password", () => {
     expect(screen.getByText("At least 8 characters, 1 capital, 1 symbol")).toBeTruthy();
 
     await fireEvent.changeText(screen.getByLabelText("Your name"), "Ben Santos");
+    await fireEvent.changeText(screen.getByLabelText("Choose a password"), "Eight-ok");
+    await fireEvent.changeText(screen.getByLabelText("Confirm password"), "Different!");
+    await fireEvent.press(screen.getByRole("button", { name: "Accept invitation" }));
+    expect(screen.getByText("The two passwords do not match.")).toBeTruthy();
     await fireEvent.changeText(screen.getByLabelText("Choose a password"), "Short!");
     await fireEvent.changeText(screen.getByLabelText("Confirm password"), "Short!");
     await fireEvent.press(screen.getByRole("button", { name: "Accept invitation" }));
 
     expect(await screen.findByText("Use at least 8 characters.")).toBeTruthy();
+    expect(screen.queryByText("The two passwords do not match.")).toBeNull();
     expect(mockCreate).not.toHaveBeenCalled();
     await view.unmount();
   });

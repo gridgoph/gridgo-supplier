@@ -55,11 +55,19 @@ describe("what each step still needs", () => {
     ["lowercase-only!", "Add a capital letter."],
     ["Uppercase123", "Add a symbol, like ! or #."],
     ["Uppercase ", "Add a symbol, like ! or #."],
+    ["Uppercase⭐", "Add a symbol, like ! or #."],
+    ["Uppercase\\", "Add a symbol, like ! or #."],
     ["ABCDEFG!", undefined],
     ["Eight-ok", undefined],
     ["Capital_letter", undefined],
   ])("checks new password %s before sending", (password, problem) => {
     expect(shopStepProblems(draft({ password })).password).toBe(problem);
+  });
+
+  it("counts each of Clerk's special characters without requiring numbers or lowercase", () => {
+    for (const symbol of "!\"#$%&'()*+,-./:;<=>?@[]^_`{|}~") {
+      expect(shopStepProblems(draft({ password: `ABCDEFG${symbol}` })).password).toBeUndefined();
+    }
   });
 
   it("catches an email typo without inventing a rule the platform does not have", () => {

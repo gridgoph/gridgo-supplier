@@ -19,13 +19,15 @@ import type { SignupDraft } from "@/store/signupDraft";
 /** New passwords only. Clerk still checks for leaked passwords and enforces its live policy. */
 export const MIN_PASSWORD_LENGTH = 8;
 export const PASSWORD_RULE = `At least ${MIN_PASSWORD_LENGTH} characters, 1 capital, 1 symbol`;
+const PASSWORD_SYMBOLS = "!\"#$%&'()*+,-./:;<=>?@[]^_`{|}~";
 
 export function newPasswordProblem(password: string): string | null {
-  if (Array.from(password).length < MIN_PASSWORD_LENGTH) {
+  const characters = Array.from(password);
+  if (characters.length < MIN_PASSWORD_LENGTH) {
     return `Use at least ${MIN_PASSWORD_LENGTH} characters.`;
   }
   if (!/\p{Lu}/u.test(password)) return "Add a capital letter.";
-  if (!/[\p{P}\p{S}]/u.test(password)) return "Add a symbol, like ! or #.";
+  if (!characters.some((char) => PASSWORD_SYMBOLS.includes(char))) return "Add a symbol, like ! or #.";
   return null;
 }
 

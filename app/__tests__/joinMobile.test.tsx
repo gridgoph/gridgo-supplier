@@ -85,7 +85,8 @@ describe("a new person joining by link or QR", () => {
   it("checks the same rule for staff, shows Clerk's refusal inline and redirects existing accounts", async () => {
     mockSignUp.password.mockRejectedValueOnce({
       errors: [{ code: "form_password_pwned", longMessage: "Password found in a breach." }],
-    }).mockRejectedValueOnce({ errors: [{ code: "form_identifier_exists" }] });
+    }).mockRejectedValueOnce(new Error("Too many attempts."))
+      .mockRejectedValueOnce({ errors: [{ code: "form_password_pwned" }, { code: "form_identifier_exists" }] });
     await render(<JoinAccountScreen />);
     const rule = "At least 8 characters, 1 capital, 1 symbol";
     expect(screen.getByText(rule)).toBeTruthy();
@@ -98,6 +99,9 @@ describe("a new person joining by link or QR", () => {
     await fireEvent.press(screen.getByText("Make my login"));
     expect(screen.getByText("Password found in a breach.")).toBeTruthy();
     expect(screen.queryByText(rule)).toBeNull();
+    await fireEvent.press(screen.getByText("Make my login"));
+    expect(screen.getByText("Too many attempts.")).toBeTruthy();
+    expect(screen.queryByText("Password found in a breach.")).toBeNull();
     await fireEvent.changeText(screen.getByLabelText("Password"), "Another!");
     await fireEvent.press(screen.getByText("Make my login"));
     expect(useTeamJoin.getState().joining).toBe(true);

@@ -75,7 +75,8 @@ export async function supplierDoorForClerkSession(
     if (canApplyAsClient(user)) return "apply";
     return user.role === APP_ROLE ? "supplier" : "wrong_app";
   } catch (error) {
-    if (isUnmappedIdentity(error) || isNonSupplierIdentity(error)) return "apply";
+    if (isUnmappedIdentity(error)) return "apply";
+    if (isNonSupplierIdentity(error)) return "wrong_app";
     return "unknown";
   }
 }
@@ -129,7 +130,10 @@ export async function enterAfterClerkSession(
       useSession.getState().teamAccessRemoved();
       return isJoiningTeam() ? { kind: "join" } : { kind: "team_removed" };
     }
-    if (isUnmappedIdentity(error) || isNonSupplierIdentity(error)) return enterWithoutShop();
+    if (isUnmappedIdentity(error)) return enterWithoutShop();
+    if (isNonSupplierIdentity(error)) {
+      return isJoiningTeam() ? { kind: "join" } : { kind: "blocked", message: emailUnavailableMessage };
+    }
     debugAuth("after-clerk-me", {
       status: error instanceof api.ApiError ? error.status : "network",
       next: "blocked",

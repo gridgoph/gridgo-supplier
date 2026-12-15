@@ -3,7 +3,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import { canApplyAsClient } from "@/lib/afterClerkAuth";
 import * as api from "@/lib/api";
-import { apiErrorCode, isNonSupplierIdentity, isUnmappedIdentity, supplierProjectionErrorMessage } from "@/lib/apiErrors";
+import { apiErrorCode, isUnmappedIdentity, supplierProjectionErrorMessage } from "@/lib/apiErrors";
 import { awaitClerkSessionToken, clerkAccessFor, clerkTokenProvider } from "@/lib/clerk";
 import {
   ACCESS_WITHDRAWN_MESSAGE,
@@ -141,7 +141,7 @@ export function ClerkSessionBridge({ children }: Props) {
         const current = useSession.getState();
         if (signedOutWithNotice(current.identity)) return;
         if (current.identity.kind === "supplier" && current.user) return;
-        if (isUnmappedIdentity(error) || isNonSupplierIdentity(error)) {
+        if (isUnmappedIdentity(error)) {
           current.setClerkIdentity({ kind: "unassigned", email });
           return;
         }

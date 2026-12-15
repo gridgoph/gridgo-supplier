@@ -112,11 +112,18 @@ describe("enterAfterClerkSession", () => {
     expect(useSession.getState().identity.kind).not.toBe("unassigned");
   });
 
-  it("treats a missing supplier projection as apply but keeps other refusals blocked", async () => {
-    const me = jest.spyOn(api, "me").mockRejectedValue(new api.ApiError(403, { error: "supplier_account_not_found" }));
-    await expect(supplierDoorForClerkSession(async () => "jwt")).resolves.toBe("apply");
-    await expect(enterAfterClerkSession(async () => "jwt")).resolves.toEqual({ kind: "apply" });
-    me.mockRejectedValue(new api.ApiError(403, { error: "account_suspended" }));
+  it.each(["supplier_account_not_found", "membership_required"])(
+    "does not infer an eligible client from a 403 %s",
+    async (error) => {
+      jest.spyOn(api, "me").mockRejectedValue(new api.ApiError(403, { error }));
+      await expect(supplierDoorForClerkSession(async () => "jwt")).resolves.toBe("wrong_app");
+      await expect(enterAfterClerkSession(async () => "jwt")).resolves.toMatchObject({ kind: "blocked" });
+      expect(useSession.getState().identity.kind).toBe("signed_out");
+    },
+  );
+
+  it("keeps a suspended account blocked", async () => {
+    jest.spyOn(api, "me").mockRejectedValue(new api.ApiError(403, { error: "account_suspended" }));
     await expect(enterAfterClerkSession(async () => "jwt")).resolves.toMatchObject({ kind: "blocked" });
   });
 

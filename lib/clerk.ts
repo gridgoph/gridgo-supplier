@@ -108,12 +108,15 @@ export function clerkPasswordError(error: unknown): string | null {
   );
   if (password) return clerkErrorMessage({ errors: [password] }, "Choose a different password.");
   const message = clerkErrorMessage(error, "");
-  return /password|not strong enough|found in a breach|pwned|data breach/i.test(message) ? message : null;
+  return /not strong enough|found in a breach|pwned|data breach|password complexity|password must|password.*(characters|uppercase|capital|symbol|special|too short|too long)/i.test(message)
+    ? message
+    : null;
 }
 
 /** Only switch to sign-in when Clerk identifies a duplicate during email signup. */
 export function isExistingEmailError(error: unknown): boolean {
-  return clerkErrorCode(error) === "form_identifier_exists";
+  const errors = (error as { errors?: { code?: unknown }[] } | null)?.errors;
+  return Array.isArray(errors) && errors.some((item) => item.code === "form_identifier_exists");
 }
 
 /** True when Clerk refused a second session because one is already live. */

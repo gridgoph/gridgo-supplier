@@ -33,6 +33,7 @@ export default function RecoverPasswordScreen() {
   function editPassword(value: string) {
     setPassword(value);
     setPasswordError(null);
+    setProblem(null);
   }
 
   async function sendCode() {
@@ -64,6 +65,7 @@ export default function RecoverPasswordScreen() {
   }
 
   async function savePassword() {
+    setPasswordError(null);
     if (!password) return;
     setCheckedPassword(true);
     if (newPasswordProblem(password)) return;

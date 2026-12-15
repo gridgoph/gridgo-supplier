@@ -148,6 +148,7 @@ export function useClerkSignUpFlow() {
 
   async function create(input: { email: string; password: string }): Promise<"ready" | "email_code" | "blocked"> {
     setError(null);
+    useSignupDraft.setState({ passwordError: null });
     if (isSignedIn) return "ready";
     if (!signUp) {
       setError("GRIDGO could not start your sign-up. Try again in a moment.");

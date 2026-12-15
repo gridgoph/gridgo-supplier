@@ -224,6 +224,7 @@ export default function ReviewStep() {
   async function open() {
     clearError();
     setLocalError(null);
+    useSignupDraft.setState({ passwordError: null });
     if (incomplete) {
       router.push(incomplete.route);
       return;

@@ -123,6 +123,7 @@ export default function JoinAccountScreen() {
 
   async function create() {
     setTried(true);
+    setPasswordError(null);
     if (!signUp || !ready) return;
     setBusy(true);
     setProblem(null);

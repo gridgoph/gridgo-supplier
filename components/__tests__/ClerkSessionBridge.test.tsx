@@ -75,12 +75,12 @@ describe("ClerkSessionBridge supplier projection", () => {
     await view.unmount();
   });
 
-  it(
-    "explains withdrawn supplier access after a forbidden projection",
-    async () => {
+  it.each(["forbidden", "supplier_account_not_found", "membership_required"])(
+    "explains withdrawn supplier access after a 403 %s",
+    async (error) => {
       jest
         .spyOn(api, "me")
-        .mockRejectedValue(new api.ApiError(403, { error: "forbidden" }));
+        .mockRejectedValue(new api.ApiError(403, { error }));
 
       const view = await render(
         <ClerkSessionBridge>

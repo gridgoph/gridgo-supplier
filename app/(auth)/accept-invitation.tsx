@@ -29,6 +29,7 @@ export default function AcceptInvitationScreen() {
   function editPassword(value: string) {
     setPassword(value);
     setPasswordError(null);
+    setProblem(null);
   }
 
   if (!ticket) {
@@ -52,6 +53,7 @@ export default function AcceptInvitationScreen() {
   }
 
   async function accept() {
+    setPasswordError(null);
     if (!ticket || !name.trim() || !password) return;
     setCheckedPassword(true);
     if (newPasswordProblem(password)) return;

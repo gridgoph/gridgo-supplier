@@ -162,8 +162,24 @@ describe("step 2: account", () => {
     expect(screen.getByText(rule)).toBeTruthy();
   });
 
-  it("switches a duplicate email to sign-in without forwarding the new password", async () => {
-    mockPassword.mockResolvedValueOnce({ error: { errors: [{ code: "form_identifier_exists" }] } });
+  it("clears a password refusal when a retry fails for another reason", async () => {
+    mockPassword.mockRejectedValueOnce({ errors: [{ code: "form_password_pwned", message: "Password leaked." }] })
+      .mockRejectedValueOnce(new Error("Too many password attempts."));
+    await render(<SignupAccountStep />);
+    await fireEvent.changeText(screen.getByLabelText("Password"), "Eight-ok");
+    await fireEvent.press(screen.getByTestId("account-send-code"));
+    expect(screen.getByText("Password leaked.")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("account-send-code"));
+    expect(screen.queryByText("Password leaked.")).toBeNull();
+    expect(screen.getByText("Too many password attempts.")).toBeTruthy();
+    expect(screen.getByText("At least 8 characters, 1 capital, 1 symbol")).toBeTruthy();
+  });
+
+  it("switches a duplicate email to sign-in even when Clerk lists a password error first", async () => {
+    mockPassword.mockResolvedValueOnce({ error: { errors: [
+      { code: "form_password_length_too_short" },
+      { code: "form_identifier_exists" },
+    ] } });
     await render(<SignupAccountStep />);
     await fireEvent.changeText(screen.getByLabelText("Password"), "Eight-ok");
     await fireEvent.press(screen.getByTestId("account-send-code"));
@@ -175,6 +191,8 @@ describe("step 2: account", () => {
   it("only asks for contact details with an existing Clerk session", async () => {
     mockSignedIn = true;
     await render(<SignupAccountStep />);
+    expect(screen.getByText("Your contact details")).toBeTruthy();
+    expect(screen.getByText("Confirm the mobile number for your shop.")).toBeTruthy();
     expect(screen.queryByLabelText("Email")).toBeNull();
     expect(screen.queryByLabelText("Password")).toBeNull();
     expect(screen.getByLabelText("Mobile number")).toBeTruthy();
