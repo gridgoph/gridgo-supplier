@@ -1,4 +1,4 @@
-import { MIN_PASSWORD_LENGTH } from "@/lib/signup";
+import { PASSWORD_RULE } from "@/lib/signup";
 import { RECEIPT_SCAN_NEEDED } from "@/lib/receiptScan";
 import { EXPRESS_LAYOUT_REQUIRED } from "@/lib/express";
 import { EXPRESS_PLAN_PRICES_INVALID } from "@/lib/expressPlanPricing";
@@ -365,7 +365,7 @@ const MESSAGES: Record<string, string> = {
     "This GRIDGO is not taking public shop applications. Ask Operations for an invitation link.",
   invalid_signup:
     "Some required details are missing or too short. Check every field, then try again.",
-  invalid_password: `Choose a password of at least ${MIN_PASSWORD_LENGTH} characters, then try again.`,
+  invalid_password: PASSWORD_RULE,
   invalid_email: "Enter a working email address — GRIDGO sends your job alerts to it.",
   invalid_phone: "Enter a mobile number GRIDGO and the rider can reach you on.",
   // Play tester opt-in (gridgo-api `docs/PLAY_OPTIN_API.md`).

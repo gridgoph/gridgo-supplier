@@ -201,6 +201,13 @@ describe("the Home pop-up", () => {
     expect(nextItemCount(3)).toBe("1 of 3 to show up on the map");
   });
 
+  it("takes an older shop with a placeholder name to its shop details", () => {
+    expect(nextItem({ code: "shop_name", message: "Add your shop name", action: "edit_profile" })).toMatchObject({
+      title: "Add your shop name",
+      href: "/shop-details",
+    });
+  });
+
   it("draws nothing the shop cannot fix from the phone", () => {
     expect(nextItem(null)).toBeNull();
     expect(nextItem({ code: "ops_review", message: "Operations is checking", action: "contact_operations" } as never)).toBeNull();

@@ -1,9 +1,9 @@
 import { File as DeviceFile } from "expo-file-system";
 import * as ImagePicker from "expo-image-picker";
 
-import { clerkErrorCode, clerkErrorMessage } from "@/lib/clerk";
+import { clerkErrorCode, clerkErrorMessage, clerkPasswordError } from "@/lib/clerk";
 import { isEmailish } from "@/lib/onboardingSteps";
-import { PASSWORD_RULE, passwordLengthProblem } from "@/lib/signup";
+import { PASSWORD_RULE, newPasswordProblem } from "@/lib/signup";
 import { canPickOnWeb, pickFileOnWeb } from "@/lib/webFilePick";
 
 /**
@@ -316,7 +316,7 @@ export const PASSWORD_CHANGED =
  * What still stops the change, per field. Nothing here costs a round trip.
  *
  * The new password is held to the same bar the shop met when it opened the
- * account — Clerk's own minimum, `passwordLengthProblem` — and Clerk's other
+ * account — the shared `newPasswordProblem` rule — and Clerk's other
  * refusals (a pwned password, a complexity rule this instance adds) land
  * afterwards as the sentence Clerk sent, never silently.
  */
@@ -327,9 +327,9 @@ export function passwordProblems(draft: PasswordDraft): Partial<Record<PasswordF
     problems.current = "Enter the password you sign in with now.";
   }
 
-  const tooShort = passwordLengthProblem(draft.next);
-  if (tooShort) {
-    problems.next = tooShort;
+  const problem = newPasswordProblem(draft.next);
+  if (problem) {
+    problems.next = problem;
   } else if (draft.next === draft.current) {
     problems.next = "This is the password you already have. Choose a different one.";
   }
@@ -374,9 +374,8 @@ export async function changeSignInPassword(
     return { status: "ok" };
   } catch (error) {
     if (isWrongCurrentPassword(error)) return { status: "wrong_current" };
-    if (isNewPasswordRejected(error)) {
-      return { status: "new_rejected", message: clerkErrorMessage(error, PASSWORD_FAILED) };
-    }
+    const message = clerkPasswordError(error);
+    if (message) return { status: "new_rejected", message };
     return { status: "failed", message: clerkErrorMessage(error, PASSWORD_FAILED) };
   }
 }
@@ -395,23 +394,6 @@ function isWrongCurrentPassword(error: unknown): boolean {
   }
   return /current password|incorrect password|password is incorrect/i.test(
     clerkErrorMessage(error, ""),
-  );
-}
-
-/**
- * Clerk refusing the new password itself — found in a breach, not strong
- * enough for this instance, or another complexity rule. These belong on the
- * new-password field so the shop sees the missing rule, not a generic failure.
- */
-function isNewPasswordRejected(error: unknown): boolean {
-  const code = clerkErrorCode(error);
-  return (
-    code === "form_password_pwned" ||
-    code === "form_password_not_strong_enough" ||
-    code === "form_password_size_in_bytes_exceeded" ||
-    /not strong enough|found in a breach|pwned|data breach|password complexity/i.test(
-      clerkErrorMessage(error, ""),
-    )
   );
 }
 

@@ -1,3 +1,4 @@
+import { accountHold } from "@/lib/accountHold";
 import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, isNonSupplierIdentity, isUnmappedIdentity } from "@/lib/apiErrors";
 import { awaitClerkSessionToken, clerkTokenProvider, type ClerkAccess, type ClerkGetToken } from "@/lib/clerk";
@@ -49,7 +50,8 @@ export function leftoverActionForTypedEmail(input: {
   const samePerson = leftover.length > 0 && leftover === typed;
   if (
     samePerson &&
-    (input.leftoverAccess.kind === "mismatch" || input.leftoverDoor === "wrong_app")
+    (input.leftoverDoor === "wrong_app" ||
+      (input.leftoverDoor === "unknown" && input.leftoverAccess.kind === "mismatch"))
   ) {
     return "refuse";
   }
@@ -59,9 +61,8 @@ export function leftoverActionForTypedEmail(input: {
 /**
  * Whether a live Clerk JWT is a shop, some other GRIDGO app, or unmapped.
  *
- * Sign in uses this *before* mailing a second-factor code. A client password
- * is valid at Clerk; mailing that person a code is how the wrong app
- * looks open.
+ * Check the server projection before mailing a second-factor code.
+ * A client can use the same identity to apply without getting shop access.
  */
 export async function supplierDoorForClerkSession(
   getToken: ClerkGetToken,
@@ -71,6 +72,7 @@ export async function supplierDoorForClerkSession(
   if (!token) return "unknown";
   try {
     const user = await api.me({ ignoreUnauthorized: true });
+    if (canApplyAsClient(user)) return "apply";
     return user.role === APP_ROLE ? "supplier" : "wrong_app";
   } catch (error) {
     if (isUnmappedIdentity(error)) return "apply";
@@ -79,15 +81,23 @@ export async function supplierDoorForClerkSession(
   }
 }
 
-/**
- * Join a live Clerk session to GRIDGO's supplier projection.
- *
- * Enrollment writes membership, not Clerk `publicMetadata.gridgoRole`, so the
- * only honest adopt is `/auth/me` with a fresh JWT. A missing membership is
- * apply, never the closed-shop screen. A mapped client/rider/ops identity is
- * not a shop either — Sign in must say so and drop the Clerk session, not
- * walk them onto Access.
- */
+/** A held client account must stay out of both application and team signup. */
+export function canApplyAsClient(user: api.User): boolean {
+  return user.role === "client" && !accountHold(user);
+}
+
+/** An authenticated applicant has no shop permissions until GRIDGO returns a supplier. */
+function enterWithoutShop(email?: string | null): AfterClerkAuth {
+  const session = useSession.getState();
+  const current = session.identity;
+  session.setClerkIdentity({
+    kind: "unassigned",
+    email: email ?? ("email" in current ? current.email : undefined),
+  });
+  return isJoiningTeam() ? { kind: "join" } : { kind: "apply" };
+}
+
+/** Join the Clerk session to the membership returned by GRIDGO, never to a metadata role. */
 export async function enterAfterClerkSession(
   getToken: ClerkGetToken,
 ): Promise<AfterClerkAuth> {
@@ -104,9 +114,10 @@ export async function enterAfterClerkSession(
   try {
     const user = await api.me({ ignoreUnauthorized: true });
     debugAuth("after-clerk-me", { status: 200, role: user.role });
+    if (canApplyAsClient(user)) return enterWithoutShop(user.email);
     if (user.role !== APP_ROLE) {
-      // A client or rider may still join a shop's team with the same login.
-      if (isJoiningTeam()) return { kind: "join" };
+      // Other memberships may still claim a team invite.
+      if (isJoiningTeam() && !accountHold(user)) return { kind: "join" };
       return { kind: "blocked", message: emailUnavailableMessage };
     }
     if (useSession.getState().adoptClerkUser(user)) {
@@ -119,23 +130,9 @@ export async function enterAfterClerkSession(
       useSession.getState().teamAccessRemoved();
       return isJoiningTeam() ? { kind: "join" } : { kind: "team_removed" };
     }
-    if (isUnmappedIdentity(error) && isJoiningTeam()) {
-      const current = useSession.getState().identity;
-      const email = "email" in current ? current.email : undefined;
-      useSession.getState().setClerkIdentity({ kind: "unassigned", email });
-      return { kind: "join" };
-    }
-    if (isNonSupplierIdentity(error) && isJoiningTeam()) return { kind: "join" };
-    if (isUnmappedIdentity(error)) {
-      debugAuth("after-clerk-me", { status: 401, next: "apply" });
-      const current = useSession.getState().identity;
-      const email = "email" in current ? current.email : undefined;
-      useSession.getState().setClerkIdentity({ kind: "unassigned", email });
-      return { kind: "apply" };
-    }
+    if (isUnmappedIdentity(error)) return enterWithoutShop();
     if (isNonSupplierIdentity(error)) {
-      debugAuth("after-clerk-me", { status: 403, next: "blocked" });
-      return { kind: "blocked", message: emailUnavailableMessage };
+      return isJoiningTeam() ? { kind: "join" } : { kind: "blocked", message: emailUnavailableMessage };
     }
     debugAuth("after-clerk-me", {
       status: error instanceof api.ApiError ? error.status : "network",

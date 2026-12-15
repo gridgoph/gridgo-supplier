@@ -17,7 +17,7 @@ function draft(partial: Partial<SignupDraft> = {}): SignupDraft {
     contactName: "Ben Santos",
     email: "ben@printright.ph",
     phone: "0917 123 4567",
-    password: "at-least-fifteen",
+    password: "Eight-ok",
     pin: { lat: 7.0644, lng: 125.6085, label: "C.M. Recto St, Davao City" },
     categoryCodes: ["marketing_collateral"],
     ...partial,
@@ -49,14 +49,25 @@ describe("what each step still needs", () => {
     );
   });
 
-  it("rejects a password the platform would reject anyway, before sending it", () => {
-    // Clerk's production minimum is 15 (gridgo-supplier#215): eight used to
-    // pass here and fail at "Send my application".
-    expect(shopStepProblems(draft({ password: "12345678" })).password).toBe(
-      "Use at least 15 characters.",
-    );
-    expect(shopStepProblems(draft({ password: "a".repeat(14) })).password).toBeTruthy();
-    expect(shopStepProblems(draft({ password: "a".repeat(15) })).password).toBeUndefined();
+  it.each([
+    ["Short!1", "Use at least 8 characters."],
+    ["Short!😀", "Use at least 8 characters."],
+    ["lowercase-only!", "Add a capital letter."],
+    ["Uppercase123", "Add a symbol, like ! or #."],
+    ["Uppercase ", "Add a symbol, like ! or #."],
+    ["Uppercase⭐", "Add a symbol, like ! or #."],
+    ["Uppercase\\", "Add a symbol, like ! or #."],
+    ["ABCDEFG!", undefined],
+    ["Eight-ok", undefined],
+    ["Capital_letter", undefined],
+  ])("checks new password %s before sending", (password, problem) => {
+    expect(shopStepProblems(draft({ password })).password).toBe(problem);
+  });
+
+  it("counts each of Clerk's special characters without requiring numbers or lowercase", () => {
+    for (const symbol of "!\"#$%&'()*+,-./:;<=>?@[]^_`{|}~") {
+      expect(shopStepProblems(draft({ password: `ABCDEFG${symbol}` })).password).toBeUndefined();
+    }
   });
 
   it("catches an email typo without inventing a rule the platform does not have", () => {

@@ -65,15 +65,21 @@ export default function LoginScreen() {
   const clerk = useClerk();
   const { setActive, signOut } = clerk;
   const facebookOffered = useFacebookOffered();
-  const [email, setEmail] = useState("");
+  // Only the new screen consumes this handoff. An older Sign in can still be mounted underneath.
+  const [existingEmail] = useState(() => useSignInNotice.getState().existingEmail);
+  const [email, setEmail] = useState(existingEmail ?? "");
   const [password, setPassword] = useState("");
   const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
-  // A calm word, not an error: the person closed Facebook's window.
-  const [notice, setNotice] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(
+    existingEmail ? "Sign in with your existing account to continue. You can use Google." : null,
+  );
   const [healthState, setHealthState] = useState<HealthState>("checking");
+  useEffect(() => {
+    if (existingEmail) useSignInNotice.setState({ existingEmail: null });
+  }, [existingEmail]);
   const sessionWait = useSession((state) => state.sessionWait);
   const identity = useSession((state) => state.identity);
   // What a screen the ended session took down still had to say.
@@ -174,7 +180,7 @@ export default function LoginScreen() {
             door = await supplierDoorForClerkSession(getToken as ClerkGetToken);
           }
         } catch {
-          // Clerk still wants a code — only a shop may be mailed one.
+          // Clerk still needs a code before it can issue a session.
         }
       }
       // Someone joining a shop's team may sign in with a client or rider login.
@@ -198,10 +204,7 @@ export default function LoginScreen() {
         settle: async (alreadySignedIn) => {
           if (!alreadySignedIn) return "ready";
           const leftoverAccess = clerkAccessFor(clerkUser?.publicMetadata);
-          const leftoverDoor =
-            leftoverAccess.kind === "mismatch"
-              ? "wrong_app"
-              : await supplierDoorForClerkSession(getToken as ClerkGetToken);
+          const leftoverDoor = await supplierDoorForClerkSession(getToken as ClerkGetToken);
           if (
             leftoverActionForTypedEmail({
               leftoverEmail: clerkUser?.primaryEmailAddress?.emailAddress,

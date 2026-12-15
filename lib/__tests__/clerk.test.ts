@@ -2,6 +2,7 @@ import {
   appForGridgoRole,
   clerkAccessFor,
   clerkDisplayName,
+  clerkPasswordError,
   clerkPublishableKey,
   clerkSessionToken,
   CLERK_CACHED_TOKEN_MS,
@@ -53,6 +54,21 @@ describe("clerkAccessFor", () => {
       expect(clerkAccessFor(metadata)).toEqual({ kind: "unassigned" });
     }
   });
+});
+
+describe("clerkPasswordError", () => {
+  it.each([
+    "Too many password attempts.",
+    "Verify your identity before changing your password.",
+    "Password sign-in is disabled.",
+  ])("keeps non-policy errors at screen level: %s", (message) => {
+    expect(clerkPasswordError(new Error(message))).toBeNull();
+  });
+
+  it.each(["Password must contain a symbol.", "This password was found in a breach."])(
+    "keeps policy messages without a code inline: %s",
+    (message) => expect(clerkPasswordError(new Error(message))).toBe(message),
+  );
 });
 
 describe("isAlreadySignedInError", () => {

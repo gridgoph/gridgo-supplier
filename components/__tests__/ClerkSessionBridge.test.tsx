@@ -64,12 +64,23 @@ describe("ClerkSessionBridge supplier projection", () => {
     jest.restoreAllMocks();
   });
 
-  it(
-    "explains withdrawn supplier access after a forbidden projection",
-    async () => {
+  it("keeps a signed-in client on application and team routes only", async () => {
+    jest.spyOn(api, "me").mockResolvedValue({
+      id: "client", name: "Client", email: "client@example.com", role: "client",
+    });
+    const view = await render(<ClerkSessionBridge><Text>Shell</Text></ClerkSessionBridge>);
+    await waitFor(() => expect(useSession.getState().identity.kind).toBe("unassigned"));
+    expect(useSession.getState().user).toBeNull();
+    expect(mockSignOut).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it.each(["forbidden", "supplier_account_not_found", "membership_required"])(
+    "explains withdrawn supplier access after a 403 %s",
+    async (error) => {
       jest
         .spyOn(api, "me")
-        .mockRejectedValue(new api.ApiError(403, { error: "forbidden" }));
+        .mockRejectedValue(new api.ApiError(403, { error }));
 
       const view = await render(
         <ClerkSessionBridge>

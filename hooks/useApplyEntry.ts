@@ -3,12 +3,20 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useState } from "react";
 
 import * as api from "@/lib/api";
-import { awaitClerkSessionToken, clerkErrorMessage, clerkTokenProvider, isAlreadySignedInError } from "@/lib/clerk";
+import {
+  awaitClerkSessionToken,
+  clerkErrorMessage,
+  clerkPasswordError,
+  clerkTokenProvider,
+  isAlreadySignedInError,
+  isExistingEmailError,
+} from "@/lib/clerk";
 import { clerkOffersPhoneNumbers } from "@/lib/clerkPhone";
 import { continuationAfterSignUp } from "@/lib/clerkSignUp";
 import { applyRoute } from "@/lib/onboardingSteps";
 import { resumeRoute } from "@/lib/shopOnboarding";
 import { useGuidedSignup } from "@/store/guidedSignup";
+import { useSignInNotice } from "@/store/signInNotice";
 import { useSignupDraft } from "@/store/signupDraft";
 
 /**
@@ -80,6 +88,20 @@ export function useApplyEntry() {
   return { enter, entering, entryError };
 }
 
+/** Both application paths create the same Clerk identity, at different steps. */
+export function handleSignupError(error: unknown, email: string): "login" | "password" | null {
+  if (isExistingEmailError(error)) {
+    useSignupDraft.getState().patch({ password: "" });
+    useSignInNotice.setState({ existingEmail: email.trim() });
+    router.replace("/(auth)/login");
+    return "login";
+  }
+  const passwordError = clerkPasswordError(error);
+  if (!passwordError) return null;
+  useSignupDraft.setState({ passwordError });
+  return "password";
+}
+
 /**
  * Creating the sign-in itself: email and password, then the emailed code when
  * Clerk asks for one. Lifted from the review step so guided sign-up makes the
@@ -126,6 +148,7 @@ export function useClerkSignUpFlow() {
 
   async function create(input: { email: string; password: string }): Promise<"ready" | "email_code" | "blocked"> {
     setError(null);
+    useSignupDraft.setState({ passwordError: null });
     if (isSignedIn) return "ready";
     if (!signUp) {
       setError("GRIDGO could not start your sign-up. Try again in a moment.");
@@ -143,6 +166,7 @@ export function useClerkSignUpFlow() {
       return await continueSignUp();
     } catch (caught) {
       if (isAlreadySignedInError(caught)) return "ready";
+      if (handleSignupError(caught, input.email)) return "blocked";
       setError(clerkErrorMessage(caught, "GRIDGO could not create your sign-in. Check your details and try again."));
       return "blocked";
     }
