@@ -19,6 +19,8 @@ type Hold = { message: string };
 type SignInNoticeState = {
   message: string | null;
   held: Hold | null;
+  /** One sign-in after a duplicate signup. Never put the email in a route or persist it. */
+  existingEmail: string | null;
   hold: (message: string) => Hold;
   release: (hold: Hold) => void;
   sessionEnded: () => void;
@@ -30,6 +32,7 @@ type SignInNoticeState = {
 export const useSignInNotice = create<SignInNoticeState>((set, get) => ({
   message: null,
   held: null,
+  existingEmail: null,
   hold: (message) => {
     const held = { message };
     set({ held });
@@ -43,5 +46,5 @@ export const useSignInNotice = create<SignInNoticeState>((set, get) => ({
     if (held) set({ message: held.message, held: null });
   },
   forgetHeld: () => set({ held: null }),
-  clear: () => set({ message: null, held: null }),
+  clear: () => set({ message: null, held: null, existingEmail: null }),
 }));

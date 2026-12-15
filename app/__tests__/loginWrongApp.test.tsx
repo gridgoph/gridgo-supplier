@@ -17,7 +17,7 @@ const mockStartSSOFlow = jest.fn();
 const mockFinalize = jest.fn(async (): Promise<{ error: unknown }> => ({ error: null }));
 
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), replace: jest.fn() },
+  router: { push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() },
   Redirect: () => null,
 }));
 
@@ -58,9 +58,12 @@ jest.mock("@/lib/api", () => {
 import LoginScreen from "@/app/(auth)/login";
 import * as api from "@/lib/api";
 import { authDoorOpen, launchHref } from "@/lib/launch";
+import { useTeamJoin } from "@/store/teamJoin";
+import { useSignInNotice } from "@/store/signInNotice";
 import { useSession } from "@/store/session";
 
 const mockRouter = jest.requireMock("expo-router").router as {
+  dismissTo: jest.Mock;
   push: jest.Mock;
   replace: jest.Mock;
 };
@@ -82,10 +85,13 @@ async function submitClientPassword() {
   await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
 }
 
-describe("Sign in of a GRIDGO client identity", () => {
+describe("Sign in with another GRIDGO membership", () => {
   beforeEach(() => {
     mockSignInStatus = "needs_first_factor";
     mockIsSignedIn = false;
+    useTeamJoin.getState().clear();
+    useSignInNotice.getState().clear();
+    mockRouter.dismissTo.mockClear();
     mockRouter.replace.mockClear();
     mockRouter.push.mockClear();
     mockPassword.mockReset().mockImplementation(async () => {
@@ -106,7 +112,7 @@ describe("Sign in of a GRIDGO client identity", () => {
       identity: { kind: "signed_out" },
       sessionWait: null,
     });
-    (api.me as jest.Mock).mockResolvedValue(clientUser);
+    (api.me as jest.Mock).mockResolvedValue({ ...clientUser, role: "rider" });
   });
 
   it("does not mail a code or leave Sign in when Clerk asks for email next", async () => {
@@ -134,23 +140,28 @@ describe("Sign in of a GRIDGO client identity", () => {
     expect(screen.queryByText(emailUnavailableMessage)).toBeNull();
   });
 
-  it("does not keep Signing you in when Google returns a client account", async () => {
+  it.each(["apply", "join"])("keeps the Google client identity for %s without granting shop access", async (intent) => {
+    (api.me as jest.Mock).mockResolvedValue(clientUser);
+    useSignInNotice.setState({ existingEmail: "client@example.com" });
+    if (intent === "join") useTeamJoin.getState().holdToken("invite-token");
     mockStartSSOFlow.mockResolvedValue({
       createdSessionId: "sess_google",
       authSessionResult: { type: "success" },
     });
-
     await render(<LoginScreen />);
-    fireEvent.press(screen.getByLabelText("Continue with Google"));
-
-    await waitFor(() => {
-      expect(screen.getByText(emailUnavailableMessage)).toBeTruthy();
-    });
-    expect(screen.queryByText("Signing you in")).toBeNull();
-    expect(screen.getByLabelText("Continue with Google")).toBeTruthy();
-    expect(mockSignOut).toHaveBeenCalled();
-    expect(mockRouter.replace).not.toHaveBeenCalledWith("/access");
-    expect(useSession.getState().sessionWait).toBeNull();
+    expect(screen.getByDisplayValue("client@example.com")).toBeTruthy();
+    expect(screen.getByLabelText("Password").props.value).toBe("");
+    await fireEvent.press(screen.getByLabelText("Continue with Google"));
+    await waitFor(() => expect(mockSetActive).toHaveBeenCalledWith({ session: "sess_google" }));
+    if (intent === "join") {
+      expect(mockRouter.dismissTo).toHaveBeenCalledWith("/join-team");
+      expect(useTeamJoin.getState().token).toBe("invite-token");
+    } else {
+      expect(mockRouter.replace).toHaveBeenCalledWith("/(auth)/signup/start");
+    }
+    expect(mockPassword).not.toHaveBeenCalled();
+    expect(mockSignOut).not.toHaveBeenCalled();
+    expect(useSession.getState()).toMatchObject({ user: null, identity: { kind: "unassigned" }, sessionWait: null });
   });
 
   it("stays on Sign in after a complete password, never the closed-shop screen", async () => {

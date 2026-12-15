@@ -261,26 +261,26 @@ describe("when GRIDGO keeps its own address", () => {
 
 describe("passwordProblems", () => {
   it("passes a real change", () => {
-    const draft = { current: "old-shop-password-1", next: "new-shop-password-2", confirm: "new-shop-password-2" };
+    const draft = { current: "old-shop-password-1", next: "New-pass", confirm: "New-pass" };
     expect(passwordProblems(draft)).toEqual({});
     expect(passwordReady(draft)).toBe(true);
   });
 
   it("asks for the current password before anything else", () => {
     expect(
-      passwordProblems({ current: "", next: "new-shop-password-2", confirm: "new-shop-password-2" }).current,
+      passwordProblems({ current: "", next: "New-pass", confirm: "New-pass" }).current,
     ).toMatch(/sign in with now/i);
   });
 
   it("holds the new one to apply's own bar, in apply's own words", () => {
     expect(
       passwordProblems({ current: "old-shop-password-1", next: "short", confirm: "short" }).next,
-    ).toMatch(/at least 15 characters/i);
+    ).toMatch(/at least 8 characters/i);
   });
 
   it("refuses the password the shop already has", () => {
     expect(
-      passwordProblems({ current: "same-shop-password", next: "same-shop-password", confirm: "same-shop-password" })
+      passwordProblems({ current: "Same-shop-password", next: "Same-shop-password", confirm: "Same-shop-password" })
         .next,
     ).toMatch(/already have/i);
   });
@@ -288,7 +288,7 @@ describe("passwordProblems", () => {
   it("catches a typo in the confirmation, on the confirmation", () => {
     const problems = passwordProblems({
       current: "old-shop-password-1",
-      next: "new-shop-password-2",
+      next: "New-pass",
       confirm: "newpasswrod",
     });
     expect(problems.confirm).toMatch(/do not match/i);
@@ -297,14 +297,14 @@ describe("passwordProblems", () => {
 });
 
 describe("changeSignInPassword", () => {
-  const draft = { current: "old-shop-password-1", next: "new-shop-password-2", confirm: "new-shop-password-2" };
+  const draft = { current: "old-shop-password-1", next: "New-pass", confirm: "New-pass" };
 
   it("signs every other session out, and does not offer not to", async () => {
     const user = { updatePassword: jest.fn(async () => undefined) };
     expect(await changeSignInPassword(user, draft)).toEqual({ status: "ok" });
     expect(user.updatePassword).toHaveBeenCalledWith({
       currentPassword: "old-shop-password-1",
-      newPassword: "new-shop-password-2",
+      newPassword: "New-pass",
       signOutOfOtherSessions: true,
     });
   });

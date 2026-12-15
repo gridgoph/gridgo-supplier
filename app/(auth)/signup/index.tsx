@@ -26,6 +26,7 @@ import { useSignupDraft } from "@/store/signupDraft";
  */
 export default function ShopIdentityStep() {
   const draft = useSignupDraft((s) => s.draft);
+  const passwordError = useSignupDraft((s) => s.passwordError);
   const patch = useSignupDraft((s) => s.patch);
   const { isSignedIn } = useAuth();
   const { user: clerkUser } = useUser();
@@ -124,8 +125,8 @@ export default function ShopIdentityStep() {
       {isSignedIn ? null : (
         <FieldShell
           label="Password"
-          hint={`${PASSWORD_RULE} This is the only thing GRIDGO does not keep while you finish signing up.`}
-          error={problem("password")}
+          hint={PASSWORD_RULE}
+          error={passwordError ?? problem("password")}
         >
           <PasswordField
             value={draft.password}

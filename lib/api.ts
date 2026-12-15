@@ -1,3 +1,4 @@
+import type { Deal, PrintRequest, RequestSummary, ShopReply } from "@/lib/printRequests";
 import { withDeadline } from "@/lib/withDeadline";
 import { ApiError, apiErrorCode, isUnmappedIdentity } from "@/lib/apiErrors";
 import { assertLiveGeneration, liveGeneration } from "@/lib/live";
@@ -743,6 +744,7 @@ export type Settings = {
   paymentGatewayDisplayName?: unknown;
   /** The new Add products switch. Read only through `addProductsSwitchedOn` in `lib/addProducts.ts`. */
   addProducts?: unknown;
+  newOrderFlow?: { enabled?: boolean };
 };
 
 /** Stored file metadata. `fileId` is the only durable identity a client keeps. */
@@ -809,6 +811,7 @@ export type Notification = {
   /** An `express_knock` about one knock names it; a grouped one carries `knockCount` instead. Never in push data. */
   knockId?: string;
   knockCount?: number;
+  orderFlowRequestId?: string;
   title: string;
   body: string;
   /** Current job title, when the alert is about a job the caller can see. */
@@ -2352,6 +2355,26 @@ export async function requestOrderChange(
     headers: { "Idempotency-Key": idempotencyKey },
     body: JSON.stringify(body),
   });
+}
+
+const printRequestsPath = "/supplier/order-flow/requests";
+
+export async function listPrintRequests() {
+  const result = await request<{ requests: RequestSummary[] }>(printRequestsPath);
+  return result.requests;
+}
+
+export function getPrintRequest(id: string) {
+  return request<PrintRequest>(`${printRequestsPath}/${encodeURIComponent(id)}`);
+}
+
+export async function replyToPrintRequest(id: string, expectedVersion: number, reply: ShopReply, key: string) {
+  const result = await request<{ deal: Deal }>(`${printRequestsPath}/${encodeURIComponent(id)}/reply`, {
+    method: "POST",
+    headers: { "Idempotency-Key": key },
+    body: JSON.stringify({ expectedVersion, ...reply }),
+  });
+  return result.deal;
 }
 
 /** Platform-wide settings. Read for the issue-window length, never assumed. */

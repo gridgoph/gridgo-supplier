@@ -3,7 +3,7 @@ import HomeScreen from "@/app/(tabs)/home";
 import { router } from "expo-router";
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 import { ADD_PRODUCTS_COPY } from "@/lib/addProducts";
-import { getAddProducts, getExpressSettings, getSettings, type User } from "@/lib/api";
+import { getAddProducts, getExpressSettings, getSettings, listPrintRequests, ApiError, type User } from "@/lib/api";
 import type { Listing } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
 import { useSession } from "@/store/session";
@@ -57,6 +57,7 @@ jest.mock("@/lib/api", () => ({
   getSupplierReadiness: jest.fn(async () => ({})),
   getExpressSettings: jest.fn(async () => ({ expressEnabled: true, askPrice: { noPricesYet: false, products: [] } })),
   getSettings: jest.fn(),
+  listPrintRequests: jest.fn(),
   getAddProducts: jest.fn(),
   getDownloadUrl: jest.fn(async () => ({ url: "https://example.test/sample.jpg", expiresInSeconds: 300 })),
 }));
@@ -291,5 +292,30 @@ describe("Home's Change prices or times", () => {
     await render(<HomeScreen />);
     await screen.findByTestId("todo-all-jobs");
     expect(screen.queryByTestId("home-change-prices")).toBeNull();
+  });
+});
+
+describe("Jobs print request entry", () => {
+  it("shares the settings read, counts live requests, and hides again on a missing switch", async () => {
+    board([custom]);
+    (getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled: true } });
+    (listPrintRequests as jest.Mock).mockResolvedValue([{ id: "one", expiresAt: new Date(Date.now() + 60000).toISOString() }]);
+    await render(<HomeScreen />);
+    await fireEvent.press(await screen.findByText("Print requests · 1"));
+    expect(router.push).toHaveBeenCalledWith("/print-requests");
+    expect(getSettings).toHaveBeenCalledTimes(1);
+    switchOn(false);
+    await refocus();
+    expect(screen.queryByText(/Print requests/)).toBeNull();
+  });
+
+  it("leaves Jobs alone when the server has the switch but lacks the route", async () => {
+    board([custom]);
+    (getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled: true } });
+    (listPrintRequests as jest.Mock).mockRejectedValue(new ApiError(404, {}));
+    await render(<HomeScreen />);
+    await waitFor(() => expect(listPrintRequests).toHaveBeenCalled());
+    expect(screen.queryByText(/Print requests/)).toBeNull();
+    expect(screen.getByTestId("todo-all-jobs")).toBeTruthy();
   });
 });

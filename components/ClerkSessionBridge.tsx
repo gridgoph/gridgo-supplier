@@ -1,6 +1,7 @@
 import { useAuth, useClerk, useUser } from "@clerk/expo";
 import { useEffect, useRef, type ReactNode } from "react";
 
+import { canApplyAsClient } from "@/lib/afterClerkAuth";
 import * as api from "@/lib/api";
 import { apiErrorCode, isUnmappedIdentity, supplierProjectionErrorMessage } from "@/lib/apiErrors";
 import { awaitClerkSessionToken, clerkAccessFor, clerkTokenProvider } from "@/lib/clerk";
@@ -127,7 +128,14 @@ export function ClerkSessionBridge({ children }: Props) {
         const supplier = await api.me({
           ignoreUnauthorized: access.kind !== "supplier",
         });
-        if (!cancelled) useSession.getState().adoptClerkUser(supplier);
+        if (cancelled) return;
+        // A client may apply or claim an invite. Keep the auth stack mounted
+        // while Sign in finishes, including when this read wins the race.
+        if (canApplyAsClient(supplier)) {
+          useSession.getState().setClerkIdentity({ kind: "unassigned", email: supplier.email });
+          return;
+        }
+        useSession.getState().adoptClerkUser(supplier);
       } catch (error) {
         if (cancelled) return;
         const current = useSession.getState();

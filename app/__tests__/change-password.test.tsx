@@ -59,15 +59,15 @@ describe("changing the sign-in password", () => {
     expect(screen.getByLabelText("Show Confirm new password")).toBeTruthy();
 
     await type("Current password", "old-shop-password-1");
-    await type("New password", "new-shop-password-2");
-    await type("Confirm new password", "new-shop-password-2");
+    await type("New password", "New-pass");
+    await type("Confirm new password", "New-pass");
 
     fireEvent.press(screen.getByText("Change password"));
 
     await waitFor(() =>
       expect(mockUpdatePassword).toHaveBeenCalledWith({
         currentPassword: "old-shop-password-1",
-        newPassword: "new-shop-password-2",
+        newPassword: "New-pass",
         signOutOfOtherSessions: true,
       }),
     );

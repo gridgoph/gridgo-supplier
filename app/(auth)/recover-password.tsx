@@ -12,8 +12,8 @@ import { FieldShell } from "@/components/controls/FieldShell";
 import { PasswordField } from "@/components/controls/PasswordField";
 import { TextField } from "@/components/controls/TextField";
 import { enterAfterClerkSession, hrefAfterClerkAuth, prepareApplyDraft } from "@/lib/afterClerkAuth";
-import { clerkErrorMessage, type ClerkGetToken } from "@/lib/clerk";
-import { PASSWORD_RULE, passwordLengthProblem } from "@/lib/signup";
+import { clerkErrorMessage, clerkPasswordError, type ClerkGetToken } from "@/lib/clerk";
+import { PASSWORD_RULE, newPasswordProblem } from "@/lib/signup";
 
 type Step = "email" | "code" | "password";
 
@@ -24,10 +24,17 @@ export default function RecoverPasswordScreen() {
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [checkedPassword, setCheckedPassword] = useState(false);
+
+  function editPassword(value: string) {
+    setPassword(value);
+    setPasswordError(null);
+    setProblem(null);
+  }
 
   async function sendCode() {
     if (!email.trim()) return;
@@ -58,9 +65,10 @@ export default function RecoverPasswordScreen() {
   }
 
   async function savePassword() {
+    setPasswordError(null);
     if (!password) return;
     setCheckedPassword(true);
-    if (passwordLengthProblem(password)) return;
+    if (newPasswordProblem(password)) return;
     if (password !== confirmation) {
       setProblem("The two passwords do not match.");
       return;
@@ -83,7 +91,9 @@ export default function RecoverPasswordScreen() {
     try {
       await action();
     } catch (error) {
-      setProblem(clerkErrorMessage(error, fallback));
+      const rejection = step === "password" && clerkPasswordError(error);
+      if (rejection) setPasswordError(rejection);
+      else setProblem(clerkErrorMessage(error, fallback));
     } finally {
       setBusy(false);
     }
@@ -131,11 +141,11 @@ export default function RecoverPasswordScreen() {
                   <FieldShell
                     label="New password"
                     hint={PASSWORD_RULE}
-                    error={checkedPassword ? passwordLengthProblem(password) : null}
+                    error={passwordError ?? (checkedPassword ? newPasswordProblem(password) : null)}
                   >
                     <PasswordField
                       value={password}
-                      onChange={setPassword}
+                      onChange={editPassword}
                       kind="new-password"
                       placeholder="Choose a new password"
                       accessibilityLabel="New password"

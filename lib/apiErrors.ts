@@ -1,4 +1,4 @@
-import { MIN_PASSWORD_LENGTH } from "@/lib/signup";
+import { PASSWORD_RULE } from "@/lib/signup";
 import { RECEIPT_SCAN_NEEDED } from "@/lib/receiptScan";
 import { EXPRESS_LAYOUT_REQUIRED } from "@/lib/express";
 import { EXPRESS_PLAN_PRICES_INVALID } from "@/lib/expressPlanPricing";
@@ -365,7 +365,7 @@ const MESSAGES: Record<string, string> = {
     "This GRIDGO is not taking public shop applications. Ask Operations for an invitation link.",
   invalid_signup:
     "Some required details are missing or too short. Check every field, then try again.",
-  invalid_password: `Choose a password of at least ${MIN_PASSWORD_LENGTH} characters, then try again.`,
+  invalid_password: PASSWORD_RULE,
   invalid_email: "Enter a working email address — GRIDGO sends your job alerts to it.",
   invalid_phone: "Enter a mobile number GRIDGO and the rider can reach you on.",
   // Play tester opt-in (gridgo-api `docs/PLAY_OPTIN_API.md`).
@@ -1101,5 +1101,23 @@ export function knockAnswerError(
         state: null,
         message: humanizeApiError(error, offlineMessage(action === "accept" ? "open this job" : "answer this knock")),
       };
+  }
+}
+
+export function printRequestError(error: unknown) {
+  switch (apiErrorCode(error)) {
+    case "request_version_conflict": return "The request changed. Review the latest details before replying.";
+    case "request_closed": return "This request has ended.";
+    case "file_not_ready":
+    case "artwork_file_check_failed": return "A file is unavailable. Refresh to check again.";
+    case "file_review_required": return "Check the files before you continue.";
+    case "deadline_not_met":
+    case "invalid_ready_time": return "Choose a later ready time.";
+    case "shop_ineligible":
+    case "order_flow_changed": return "The listing or delivery details changed. Ask the client for a new request.";
+    case "payment_unavailable": return "Payment is unavailable for this request.";
+    case "invalid_shop_price": return "Enter a positive price for one listed unit.";
+    case "message_required": return "Write a message before sending.";
+    default: return humanizeApiError(error, offlineMessage("update the request"));
   }
 }

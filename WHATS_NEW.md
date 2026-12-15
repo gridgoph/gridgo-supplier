@@ -21,9 +21,9 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
-## 1.0.746 (New feature)
+## 1.0.746 (Improvement)
 
-- You can accept fixed-price Express jobs and see when GRIDGO is holding a client’s payment.
+- Fixes and improvements.
 
 ## 1.0.738 (Improvement)
 
