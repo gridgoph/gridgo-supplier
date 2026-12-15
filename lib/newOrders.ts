@@ -42,7 +42,9 @@ export type NewOrder = {
 export type NewReply =
   | { action: "accept"; fileChecked: true }
   | { action: "decline"; reason?: "too_rush" }
-  | { action: "message"; text: string };
+  | { action: "message"; text: string }
+  | { action: "offer"; fileChecked: true; unitMinor: number; readyAt: string; note?: string }
+  | { action: "accept_counter"; counterId: string };
 
 export function answerTime(item: Timing, now: Date) {
   if (item.status === "agreed") return "Waiting for the client to place the order";

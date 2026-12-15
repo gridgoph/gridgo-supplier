@@ -1,6 +1,6 @@
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
@@ -91,6 +91,11 @@ function useRequestDetail<T extends { deal: Deal }, R extends ShopReply | NewRep
   const [failure, setFailure] = useState<{ action: ShopReply["action"]; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const revision = useRef(data?.deal.version);
+  useLayoutEffect(() => {
+    revision.current = data?.deal.version;
+    return () => { revision.current = undefined; };
+  }, [data?.deal.version]);
   const attempt = useRef<{ input: string; key: string } | null>(null);
 
   const refresh = useCallback(async () => {
@@ -109,6 +114,7 @@ function useRequestDetail<T extends { deal: Deal }, R extends ShopReply | NewRep
     try {
       if (confirm && !(await askConfirm(confirm))) return false;
       if (generation !== liveGeneration()) return false;
+      if (revision.current !== deal.version) return false;
       if (!["regular", "express", "agreed"].includes(requestState(deal, serverNow()))) {
         await refresh();
         return false;
