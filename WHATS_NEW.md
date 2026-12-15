@@ -21,6 +21,11 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.764 (Fix)
+
+- Money now leaves cancelled jobs out of your launch bonus total and job count.
+- Job details show readable material names, and Express offers say when the time to answer has run out.
+
 ## 1.0.754 (Fix)
 
 - Use your existing GRIDGO client account to open a shop or join a shop’s team.
