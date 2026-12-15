@@ -122,8 +122,8 @@ export function requestExpired(expiresAt: string, now: Date) {
 
 export function requestState(deal: Deal, now: Date) {
   // Checkout projects as agreed with an orderId. An agreement alone is never a paid job.
-  if (deal.orderId) return "ordered";
-  if (deal.status === "declined") return "closed";
+  if (deal.orderId || deal.status === "ordered") return "ordered";
+  if (deal.status === "declined" || deal.status === "cancelled") return "closed";
   if (deal.status === "expired" || requestExpired(deal.expiresAt, now)) return "expired";
   if (deal.status === "agreed") return "agreed";
   if (deal.status !== "waiting" && deal.status !== "discussing") return "closed";
