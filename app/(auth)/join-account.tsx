@@ -13,6 +13,8 @@ import { TextField } from "@/components/controls/TextField";
 import { PhoneUnavailable } from "@/components/team/PhoneUnavailable";
 import {
   clerkErrorMessage,
+  clerkPasswordError,
+  isExistingEmailError,
   isAlreadySignedInError,
   isPhoneUnavailableError,
   splitPersonName,
@@ -20,11 +22,8 @@ import {
 import { continuationAfterSignUp } from "@/lib/clerkSignUp";
 import { isEmailish } from "@/lib/onboardingSteps";
 import { normalizeInviteIdentity } from "@/lib/shopTeam";
-import {
-  MIN_PASSWORD_LENGTH,
-  PASSWORD_RULE,
-  PASSWORD_TOO_SHORT,
-} from "@/lib/signup";
+import { newPasswordProblem, PASSWORD_RULE } from "@/lib/signup";
+import { useSignInNotice } from "@/store/signInNotice";
 import { useTeamJoin } from "@/store/teamJoin";
 
 /**
@@ -45,6 +44,7 @@ export default function JoinAccountScreen() {
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -58,10 +58,7 @@ export default function JoinAccountScreen() {
     withMobile || isEmailish(email.trim())
       ? null
       : "Add the email the owner invited.";
-  const passwordProblem =
-    withMobile || password.length >= MIN_PASSWORD_LENGTH
-      ? null
-      : PASSWORD_TOO_SHORT;
+  const passwordProblem = withMobile ? null : newPasswordProblem(password);
   const phone = normalizeInviteIdentity("phone", mobile);
   const mobileProblem =
     !withMobile || phone
@@ -69,6 +66,11 @@ export default function JoinAccountScreen() {
       : "Check the number. It looks like 0917 123 4567.";
   const ready =
     !nameProblem && !emailProblem && !passwordProblem && !mobileProblem;
+
+  function editPassword(value: string) {
+    setPassword(value);
+    setPasswordError(null);
+  }
 
   function done() {
     useTeamJoin.getState().holdName(name);
@@ -145,6 +147,17 @@ export default function JoinAccountScreen() {
       }
       await finish();
     } catch (error) {
+      if (!withMobile && isExistingEmailError(error)) {
+        useTeamJoin.getState().startJoining();
+        useSignInNotice.setState({ existingEmail: email.trim() });
+        router.replace("/(auth)/login");
+        return;
+      }
+      const rejection = !withMobile && clerkPasswordError(error);
+      if (rejection) {
+        setPasswordError(rejection);
+        return;
+      }
       if (withMobile && isPhoneUnavailableError(error)) {
         setPhoneUnavailable(true);
         return;
@@ -279,11 +292,11 @@ export default function JoinAccountScreen() {
           <FieldShell
             label="Password"
             hint={PASSWORD_RULE}
-            error={tried ? passwordProblem : null}
+            error={passwordError ?? (tried ? passwordProblem : null)}
           >
             <PasswordField
               value={password}
-              onChange={setPassword}
+              onChange={editPassword}
               kind="new-password"
               placeholder="Choose a password"
               accessibilityLabel="Password"

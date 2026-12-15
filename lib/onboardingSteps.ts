@@ -1,6 +1,6 @@
 import type { SignupDraft } from "@/store/signupDraft";
 import { isPlaced, pinProblem } from "@/lib/shopLocation";
-import { passwordLengthProblem } from "@/lib/signup";
+import { newPasswordProblem } from "@/lib/signup";
 
 /**
  * Opening a shop account, as a sequence rather than one long form.
@@ -108,7 +108,7 @@ export function shopStepProblems(draft: SignupDraft, options?: ApplyOptions): St
   if (!isPhoneish(draft.phone)) {
     problems.phone = "Enter a mobile number GRIDGO and the rider can reach you on.";
   }
-  const passwordProblem = options?.clerkSession ? null : passwordLengthProblem(draft.password);
+  const passwordProblem = options?.clerkSession ? null : newPasswordProblem(draft.password);
   if (passwordProblem) problems.password = passwordProblem;
   return problems;
 }

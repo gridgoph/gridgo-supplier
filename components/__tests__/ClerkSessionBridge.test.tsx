@@ -64,6 +64,17 @@ describe("ClerkSessionBridge supplier projection", () => {
     jest.restoreAllMocks();
   });
 
+  it("keeps a signed-in client on application and team routes only", async () => {
+    jest.spyOn(api, "me").mockResolvedValue({
+      id: "client", name: "Client", email: "client@example.com", role: "client",
+    });
+    const view = await render(<ClerkSessionBridge><Text>Shell</Text></ClerkSessionBridge>);
+    await waitFor(() => expect(useSession.getState().identity.kind).toBe("unassigned"));
+    expect(useSession.getState().user).toBeNull();
+    expect(mockSignOut).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
   it(
     "explains withdrawn supplier access after a forbidden projection",
     async () => {

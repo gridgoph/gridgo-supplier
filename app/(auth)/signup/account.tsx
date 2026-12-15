@@ -22,7 +22,7 @@ import {
 } from "@/lib/clerkPhone";
 import { philippineMobile } from "@/lib/guidedSignup";
 import { isEmailish } from "@/lib/onboardingSteps";
-import { PASSWORD_RULE, passwordLengthProblem } from "@/lib/signup";
+import { PASSWORD_RULE, newPasswordProblem } from "@/lib/signup";
 import { lineStepLabel, maskedMobile } from "@/lib/shopOnboarding";
 import { useSignupDraft } from "@/store/signupDraft";
 
@@ -51,6 +51,7 @@ export default function SignupAccountStep() {
   const { user } = useUser();
   const clerkUser = user as unknown as ClerkPhoneUser | null;
   const draft = useSignupDraft((s) => s.draft);
+  const passwordError = useSignupDraft((s) => s.passwordError);
   const patch = useSignupDraft((s) => s.patch);
   const flow = useClerkSignUpFlow();
   const { enter, entering, entryError } = useApplyEntry();
@@ -67,7 +68,7 @@ export default function SignupAccountStep() {
     contactName: draft.contactName.trim() ? null : "Enter your name.",
     phone: mobile ? null : "Enter a mobile number like 0917 123 4567.",
     email: isSignedIn || isEmailish(draft.email) ? null : "Enter your email, like you@gmail.com.",
-    password: isSignedIn ? null : passwordLengthProblem(draft.password),
+    password: isSignedIn ? null : newPasswordProblem(draft.password),
   };
   const shown = (field: keyof typeof problems) => (showProblems ? problems[field] : null);
 
@@ -225,10 +226,10 @@ export default function SignupAccountStep() {
     <LineStep
       label={lineStepLabel(2)}
       filled={2}
-      title="Create your account"
-      lede="One account for you and your shop."
+      title={isSignedIn ? "Your contact details" : "Create your account"}
+      lede={isSignedIn ? "Confirm the mobile number for your shop." : "One account for you and your shop."}
       contentClassName="gap-3 pb-4 pt-5"
-      overlay={<BusyOverlay visible={working} label="Making your account…" />}
+      overlay={<BusyOverlay visible={working} label={isSignedIn ? "Checking your mobile…" : "Making your account…"} />}
       footer={
         <>
           {shownError ? <ErrorNotice message={shownError} /> : null}
@@ -271,7 +272,7 @@ export default function SignupAccountStep() {
               accessibilityLabel="Email"
             />
           </FieldShell>
-          <FieldShell label="Password" hint={PASSWORD_RULE} error={shown("password")}>
+          <FieldShell label="Password" hint={PASSWORD_RULE} error={passwordError ?? shown("password")}>
             <PasswordField
               value={draft.password}
               onChange={(password) => patch({ password })}

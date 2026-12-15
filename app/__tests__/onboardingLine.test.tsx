@@ -7,6 +7,7 @@ import { useLegalLibrary } from "@/store/legalLibrary";
 import { useSession } from "@/store/session";
 import { EMPTY_SIGNUP_DRAFT, useSignupDraft } from "@/store/signupDraft";
 
+const mockPassword = jest.fn();
 let mockSignedIn = false;
 let mockParams: Record<string, string> = {};
 const mockGetToken = async () => "token";
@@ -28,7 +29,7 @@ jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ isSignedIn: mockSignedIn, getToken: mockGetToken }),
   useUser: () => ({ user: null }),
   useClerk: () => ({ publishableKey: "", setActive: jest.fn() }),
-  useSignUp: () => ({ signUp: null }),
+  useSignUp: () => ({ signUp: { password: mockPassword } }),
 }));
 
 jest.mock("react-native-safe-area-context", () => {
@@ -63,6 +64,8 @@ jest.mock("@/lib/clerk", () => ({
   awaitClerkSessionToken: async () => "token",
 }));
 
+import SignupAccountStep from "@/app/(auth)/signup/account";
+import { useSignInNotice } from "@/store/signInNotice";
 import SignupHoursStep from "@/app/(auth)/signup/hours";
 import SignupPinStep from "@/app/(auth)/signup/pin";
 import SignupPrintsStep from "@/app/(auth)/signup/prints";
@@ -131,6 +134,53 @@ describe("step 1: how do you print", () => {
   });
 });
 
+describe("step 2: account", () => {
+  beforeEach(() => {
+    mockSignedIn = false;
+    useSignupDraft.getState().patch({ email: "shop@example.com", phone: SHOP.phone, contactName: SHOP.contactName, password: "" });
+  });
+
+  it("shows the rule before typing and replaces it with Clerk's live minimum until edited", async () => {
+    const message = "Password must be at least 15 characters long.";
+    mockPassword.mockResolvedValueOnce({ error: { errors: [
+      { code: "form_param_value_invalid", message: "Invalid", longMessage: message, meta: { paramName: "password" } },
+    ] } });
+    await render(<SignupAccountStep />);
+    const rule = "At least 8 characters, 1 capital, 1 symbol";
+    expect(screen.getByText(rule)).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Password"), "lower-case");
+    await fireEvent.press(screen.getByTestId("account-send-code"));
+    expect(screen.getByText("Add a capital letter.")).toBeTruthy();
+    expect(mockPassword).not.toHaveBeenCalled();
+    await fireEvent.changeText(screen.getByLabelText("Password"), "Eight-ok");
+    await fireEvent.press(screen.getByTestId("account-send-code"));
+    expect(mockPassword).toHaveBeenCalledWith({ emailAddress: "shop@example.com", password: "Eight-ok" });
+    expect(screen.getByText(message)).toBeTruthy();
+    expect(screen.queryByText(rule)).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText("Password"), "Eight-ok-and-more!");
+    expect(screen.queryByText(message)).toBeNull();
+    expect(screen.getByText(rule)).toBeTruthy();
+  });
+
+  it("switches a duplicate email to sign-in without forwarding the new password", async () => {
+    mockPassword.mockResolvedValueOnce({ error: { errors: [{ code: "form_identifier_exists" }] } });
+    await render(<SignupAccountStep />);
+    await fireEvent.changeText(screen.getByLabelText("Password"), "Eight-ok");
+    await fireEvent.press(screen.getByTestId("account-send-code"));
+    expect(mockRouter.replace).toHaveBeenCalledWith("/(auth)/login");
+    expect(useSignInNotice.getState().existingEmail).toBe("shop@example.com");
+    expect(useSignupDraft.getState().draft.password).toBe("");
+  });
+
+  it("only asks for contact details with an existing Clerk session", async () => {
+    mockSignedIn = true;
+    await render(<SignupAccountStep />);
+    expect(screen.queryByLabelText("Email")).toBeNull();
+    expect(screen.queryByLabelText("Password")).toBeNull();
+    expect(screen.getByLabelText("Mobile number")).toBeTruthy();
+  });
+});
+
 describe("step 3: your shop", () => {
   beforeEach(() => {
     givenSignup(signup({ nextStep: "eligibility" }));
@@ -155,12 +205,13 @@ describe("step 3: your shop", () => {
 
   it("records the owner and 18+, then the shop's own name, never a placeholder", async () => {
     await render(<SignupYourShopStep />);
+    await fireEvent.changeText(screen.getByLabelText("Shop name"), "  Paper Studio  ");
     await fireEvent.press(screen.getByText("I am 18 or older"));
     await fireEvent.press(screen.getByRole("button", { name: /Continue/ }));
     await waitFor(() => expect(mocked.saveGuidedSignupStep).toHaveBeenCalledTimes(2));
     expect(mocked.saveGuidedSignupStep).toHaveBeenNthCalledWith(1, 3, "eligibility", ELIGIBILITY);
     expect(mocked.saveGuidedSignupStep).toHaveBeenNthCalledWith(2, 4, "shop", {
-      shopName: "Sample Prints",
+      shopName: "Paper Studio",
       contactName: "Sample Owner",
       phone: "+639170000308",
     });

@@ -155,7 +155,7 @@ describe("Sign in leftover Clerk session", () => {
     expect(screen.queryByText(emailUnavailableMessage)).toBeNull();
   });
 
-  it("refuses when the leftover non-shop is the same email that was typed", async () => {
+  it("allows the same client email to sign in and start a shop", async () => {
     mockIsSignedIn = true;
     mockLeftoverUser = {
       primaryEmailAddress: { emailAddress: leftoverClient.email },
@@ -170,9 +170,9 @@ describe("Sign in leftover Clerk session", () => {
     await submitTyped(leftoverClient.email, "client-password");
 
     await waitFor(() => {
-      expect(screen.getByText(emailUnavailableMessage)).toBeTruthy();
+      expect(mockRouter.replace).toHaveBeenCalledWith("/(auth)/signup/start");
     });
-    expect(mockPassword).not.toHaveBeenCalled();
+    expect(mockPassword).toHaveBeenCalledTimes(1);
     expect(mockRouter.replace).not.toHaveBeenCalledWith("/(tabs)/home");
     expect(mockSignOut).toHaveBeenCalled();
   });

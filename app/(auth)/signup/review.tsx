@@ -14,6 +14,7 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { SupplierTermsNotice } from "@/components/SupplierTermsNotice";
 import { ApplyConsentFields } from "@/components/legal/ApplyConsentFields";
 import { PUBLISHED_CATALOG } from "@/data/serviceCatalog";
+import { handleSignupError } from "@/hooks/useApplyEntry";
 import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import {
@@ -254,6 +255,11 @@ export default function ReviewStep() {
           );
           return;
         }
+      }
+      const handled = !isSignedIn && handleSignupError(caught, draft.email);
+      if (handled) {
+        if (handled === "password") router.dismissTo("/(auth)/signup");
+        return;
       }
       setLocalError(
         clerkErrorMessage(caught, "GRIDGO could not open your shop account. Check your details and try again."),

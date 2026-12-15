@@ -11,8 +11,8 @@ import { SecondaryButton } from "@/components/SecondaryButton";
 import { FieldShell } from "@/components/controls/FieldShell";
 import { PasswordField } from "@/components/controls/PasswordField";
 import { TextField } from "@/components/controls/TextField";
-import { clerkErrorMessage } from "@/lib/clerk";
-import { PASSWORD_RULE, passwordLengthProblem } from "@/lib/signup";
+import { clerkErrorMessage, clerkPasswordError } from "@/lib/clerk";
+import { PASSWORD_RULE, newPasswordProblem } from "@/lib/signup";
 
 export default function AcceptInvitationScreen() {
   const params = useLocalSearchParams<{ __clerk_ticket?: string | string[] }>();
@@ -20,10 +20,16 @@ export default function AcceptInvitationScreen() {
   const { signUp, fetchStatus } = useSignUp();
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+  const [passwordError, setPasswordError] = useState<string | null>(null);
   const [confirmation, setConfirmation] = useState("");
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const [checkedPassword, setCheckedPassword] = useState(false);
+
+  function editPassword(value: string) {
+    setPassword(value);
+    setPasswordError(null);
+  }
 
   if (!ticket) {
     return (
@@ -48,7 +54,7 @@ export default function AcceptInvitationScreen() {
   async function accept() {
     if (!ticket || !name.trim() || !password) return;
     setCheckedPassword(true);
-    if (passwordLengthProblem(password)) return;
+    if (newPasswordProblem(password)) return;
     if (password !== confirmation) {
       setProblem("The two passwords do not match.");
       return;
@@ -67,15 +73,7 @@ export default function AcceptInvitationScreen() {
         firstName: person.firstName,
         ...(person.lastName ? { lastName: person.lastName } : {}),
       });
-      if (attempt.error) {
-        setProblem(
-          clerkErrorMessage(
-            attempt.error,
-            "This invitation could not be accepted. Ask Operations for a fresh link.",
-          ),
-        );
-        return;
-      }
+      if (attempt.error) throw attempt.error;
       const completed = await signUp.finalize();
       if (completed.error) {
         setProblem(
@@ -88,6 +86,11 @@ export default function AcceptInvitationScreen() {
       }
       router.replace("/");
     } catch (error) {
+      const rejection = clerkPasswordError(error);
+      if (rejection) {
+        setPasswordError(rejection);
+        return;
+      }
       setProblem(
         clerkErrorMessage(
           error,
@@ -124,11 +127,11 @@ export default function AcceptInvitationScreen() {
           <FieldShell
             label="Choose a password"
             hint={PASSWORD_RULE}
-            error={checkedPassword ? passwordLengthProblem(password) : null}
+            error={passwordError ?? (checkedPassword ? newPasswordProblem(password) : null)}
           >
             <PasswordField
               value={password}
-              onChange={setPassword}
+              onChange={editPassword}
               kind="new-password"
               placeholder="Choose a password"
               accessibilityLabel="Choose a password"

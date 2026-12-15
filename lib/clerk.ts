@@ -98,6 +98,24 @@ export function clerkErrorCode(error: unknown): string | null {
   return typeof code === "string" && code ? code : null;
 }
 
+/** Clerk can return several field errors. Keep its explanation beside the new password. */
+export function clerkPasswordError(error: unknown): string | null {
+  const errors = (error as { errors?: { code?: string; meta?: { paramName?: string } }[] } | null)?.errors;
+  const password = Array.isArray(errors) && errors.find((item) =>
+    item.code?.startsWith("form_password_") ||
+    item.meta?.paramName === "password" ||
+    item.meta?.paramName === "new_password",
+  );
+  if (password) return clerkErrorMessage({ errors: [password] }, "Choose a different password.");
+  const message = clerkErrorMessage(error, "");
+  return /password|not strong enough|found in a breach|pwned|data breach/i.test(message) ? message : null;
+}
+
+/** Only switch to sign-in when Clerk identifies a duplicate during email signup. */
+export function isExistingEmailError(error: unknown): boolean {
+  return clerkErrorCode(error) === "form_identifier_exists";
+}
+
 /** True when Clerk refused a second session because one is already live. */
 export function isAlreadySignedInError(error: unknown): boolean {
   const message = clerkErrorMessage(error, "").toLowerCase();

@@ -15,7 +15,7 @@ const mockGetToken = jest.fn(async () => "clerk-jwt");
 const mockEnrollSupplier = jest.fn();
 
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), replace: jest.fn() },
+  router: { push: jest.fn(), replace: jest.fn(), dismissTo: jest.fn() },
 }));
 
 jest.mock("@clerk/expo", () => ({
@@ -102,6 +102,7 @@ async function agree() {
 }
 
 const mockRouter = jest.requireMock("expo-router").router as {
+  dismissTo: jest.Mock;
   push: jest.Mock;
   replace: jest.Mock;
 };
@@ -126,14 +127,28 @@ describe("signup verify then enroll", () => {
         contactName: "Ben Santos",
         email: "shop@example.com",
         phone: "09171234567",
-        password: "secret-shop-pass-15",
+        password: "Eight-ok",
         pin: { lat: 7.06, lng: 125.6, label: "Davao" },
         categoryCodes: ["marketing_collateral"],
         enrollKey: "supplier-enroll-test",
         documents: {},
       },
       hydrated: true,
+      passwordError: null,
     });
+  });
+
+  it("takes Clerk's rejection back to the password field without losing shop details", async () => {
+    mockPassword.mockRejectedValueOnce({
+      errors: [{ code: "form_password_pwned", longMessage: "This password was found in a breach." }],
+    });
+    await render(<ReviewStep />);
+    await agree();
+    await fireEvent.press(screen.getByRole("button", { name: "Send my application" }));
+    expect(mockRouter.dismissTo).toHaveBeenCalledWith("/(auth)/signup");
+    expect(useSignupDraft.getState().passwordError).toBe("This password was found in a breach.");
+    expect(useSignupDraft.getState().draft.shopName).toBe("PrintRight");
+    expect(mockEnrollSupplier).not.toHaveBeenCalled();
   });
 
   it("verifies the emailed code, enrolls, and opens Home", async () => {

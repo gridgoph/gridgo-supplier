@@ -84,6 +84,8 @@ export const EMPTY_SIGNUP_DRAFT: SignupDraft = {
 type SignupDraftState = {
   draft: SignupDraft;
   hydrated: boolean;
+  /** Review can return a Clerk refusal to the password field. Never persisted. */
+  passwordError: string | null;
   patch: (next: Partial<SignupDraft>) => void;
   setDocument: (kind: DocumentKind, document: PickedDocument | null) => void;
   clear: () => void;
@@ -95,7 +97,11 @@ export const useSignupDraft = create<SignupDraftState>()(
     (set) => ({
       draft: EMPTY_SIGNUP_DRAFT,
       hydrated: false,
-      patch: (next) => set((s) => ({ draft: { ...s.draft, ...next } })),
+      passwordError: null,
+      patch: (next) => set((s) => ({
+        draft: { ...s.draft, ...next },
+        passwordError: next.password === undefined ? s.passwordError : null,
+      })),
       setDocument: (kind, document) =>
         set((s) => {
           const documents = { ...s.draft.documents };
@@ -103,7 +109,7 @@ export const useSignupDraft = create<SignupDraftState>()(
           else delete documents[kind];
           return { draft: { ...s.draft, documents } };
         }),
-      clear: () => set({ draft: EMPTY_SIGNUP_DRAFT }),
+      clear: () => set({ draft: EMPTY_SIGNUP_DRAFT, passwordError: null }),
       markHydrated: () => set({ hydrated: true }),
     }),
     {

@@ -2,7 +2,6 @@ import * as api from "@/lib/api";
 import {
   enterAfterClerkSession,
   hrefAfterClerkAuth,
-  emailUnavailableMessage,
   gridgoUnreachableMessage,
   leftoverActionForTypedEmail,
   supplierDoorForClerkSession,
@@ -97,26 +96,31 @@ describe("enterAfterClerkSession", () => {
     expect(hrefAfterClerkAuth({ kind: "apply" })).toBe("/(auth)/signup/start");
   });
 
-  it("keeps a client identity on Sign in, not the closed-shop screen", async () => {
+  it("lets a client apply without granting supplier access", async () => {
     jest.spyOn(api, "me").mockResolvedValue({
-      id: "c1",
-      email: "mark@example.com",
-      name: "Mark",
-      role: "client",
+      id: "c1", email: "client@example.com", name: "Client", role: "client",
     });
-
-    const result = await enterAfterClerkSession(async () => "clerk-jwt");
-
-    expect(result).toEqual({
-      kind: "blocked",
-      message: emailUnavailableMessage,
-    });
-    expect(useSession.getState().user).toBeNull();
-    expect(useSession.getState().identity.kind).not.toBe("mismatch");
-    expect(useSession.getState().identity.kind).not.toBe("supplier");
+    await expect(enterAfterClerkSession(async () => "clerk-jwt")).resolves.toEqual({ kind: "apply" });
+    expect(useSession.getState()).toMatchObject({ user: null, identity: { kind: "unassigned" } });
   });
 
-  it("opens apply at the door only for an unmapped identity", async () => {
+  it.each(["suspended", "removed"] as const)("keeps a %s client out of apply", async (accountStatus) => {
+    jest.spyOn(api, "me").mockResolvedValue({
+      id: "c1", email: "client@example.com", name: "Client", role: "client", accountStatus,
+    });
+    await expect(enterAfterClerkSession(async () => "jwt")).resolves.toMatchObject({ kind: "blocked" });
+    expect(useSession.getState().identity.kind).not.toBe("unassigned");
+  });
+
+  it("treats a missing supplier projection as apply but keeps other refusals blocked", async () => {
+    const me = jest.spyOn(api, "me").mockRejectedValue(new api.ApiError(403, { error: "supplier_account_not_found" }));
+    await expect(supplierDoorForClerkSession(async () => "jwt")).resolves.toBe("apply");
+    await expect(enterAfterClerkSession(async () => "jwt")).resolves.toEqual({ kind: "apply" });
+    me.mockRejectedValue(new api.ApiError(403, { error: "account_suspended" }));
+    await expect(enterAfterClerkSession(async () => "jwt")).resolves.toMatchObject({ kind: "blocked" });
+  });
+
+  it("opens apply at the door for an unmapped identity", async () => {
     jest.spyOn(api, "me").mockRejectedValue(new api.ApiError(401, { error: "unmapped_identity" }));
     await expect(supplierDoorForClerkSession(async () => "clerk-jwt")).resolves.toBe("apply");
   });
@@ -126,7 +130,7 @@ describe("enterAfterClerkSession", () => {
     await expect(supplierDoorForClerkSession(async () => "clerk-jwt")).resolves.toBe("unknown");
   });
 
-  it("names a live client JWT as the wrong app before any email code is sent", async () => {
+  it("allows a client to complete email verification", async () => {
     jest.spyOn(api, "me").mockResolvedValue({
       id: "c1",
       email: "mark@example.com",
@@ -134,7 +138,7 @@ describe("enterAfterClerkSession", () => {
       role: "client",
     });
 
-    await expect(supplierDoorForClerkSession(async () => "clerk-jwt")).resolves.toBe("wrong_app");
+    await expect(supplierDoorForClerkSession(async () => "clerk-jwt")).resolves.toBe("apply");
   });
 
   it("waits for a live JWT before asking /auth/me", async () => {
