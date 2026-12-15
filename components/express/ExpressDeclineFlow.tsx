@@ -14,6 +14,7 @@ import { liveGeneration } from "@/lib/live";
 import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { EXPRESS_DECLINE_REASONS, isAcceptFirstExpress, unpaidReplacementOutcome } from "@/lib/expressOrder";
+import { HELD_REFUND, shopFailureRefund } from "@/lib/shopRecovery";
 import { askConfirm } from "@/store/sheets";
 import { isShopStaff, useSession } from "@/store/session";
 
@@ -24,7 +25,7 @@ type Props = { job: api.Order; reload: () => Promise<unknown> };
 
 /**
  * "Can't do it" on an Express job (gridgo-supplier#269): one tap for the
- * reason, then it goes to the next nearest Express shop at the same price.
+ * reason, then a full refund for held payments or the usual Express routing.
  * Nothing goes on the shop's record, and the screen says so — a shop that
  * fears a penalty lets the clock run out instead, which is slower for the
  * client. The clock stays on screen: running out of time is also an answer.
@@ -34,10 +35,11 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
   const staff = useSession((s) => isShopStaff(s.user));
   const [reason, setReason] = useState<string | null>(null);
   const [other, setOther] = useState("");
+  const refund = shopFailureRefund(job);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [showErrors, setShowErrors] = useState(false);
-  const [outcome, setOutcome] = useState<"declined" | "timed_out" | null>(null);
+  const [outcome, setOutcome] = useState<"declined" | "refund" | "timed_out" | null>(null);
 
   const text = reason === OTHER ? other.trim() : reason;
   // Accept-first Express (gridgo-supplier#304): a minute to answer, nothing
@@ -45,6 +47,7 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
   const acceptFirst = isAcceptFirstExpress(job);
 
   const unpaidOutcome = unpaidReplacementOutcome(job);
+  const declineLabel = refund ? "Decline job" : unpaidOutcome ? "Refuse offer" : "Send to another shop";
 
   async function decline() {
     if (!text) {
@@ -52,9 +55,9 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
       return;
     }
     const ok = Boolean(unpaidOutcome) || acceptFirst || await askConfirm({
-      question: "Send this job to another shop?",
-      consequence: "It goes to the next nearest shop now. The client pays the same.",
-      confirmLabel: "Send it",
+      question: refund ? `Decline ${job.title}?` : "Send this job to another shop?",
+      consequence: refund ?? "It goes to the next nearest shop now. The client pays the same.",
+      confirmLabel: refund ? "Decline job" : "Send it",
       cancelLabel: "Keep it",
       destructive: true,
     });
@@ -65,11 +68,11 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
     try {
       await api.declineExpress(job.id, text);
       if (unpaidOutcome) recordReplacementResult(job.id, { title: "Offer refused", body: unpaidOutcome }, generation);
-      setOutcome("declined");
+      setOutcome(refund ? "refund" : "declined");
     } catch (e) {
       if (apiErrorCode(e) === "shop_acceptance_expired") setOutcome("timed_out");
       else {
-        setError(humanizeApiError(e, offlineMessage("send this job to another shop")));
+        setError(humanizeApiError(e, offlineMessage(refund ? "decline this job" : "send this job to another shop")));
         void reload();
       }
     } finally {
@@ -78,20 +81,18 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
   }
 
   if (outcome) {
+    const title = outcome === "timed_out" ? "Time's up" : unpaidOutcome ? "Offer refused" : "Sent to another shop";
+    const record = acceptFirst ? "No warning. It only lowers your accept rate." : "Nothing goes on your record.";
     return (
       <FlowScreen
         loading={false}
         error={null}
         onRetry={() => void reload()}
-        title={outcome === "timed_out" ? "Time's up" : unpaidOutcome ? "Offer refused" : "Sent to another shop"}
+        title={outcome === "refund" ? "Declined" : title}
         subject={job.title}
-        lede={
-          unpaidOutcome ?? (outcome === "declined"
-            ? acceptFirst
-              ? "No warning. It only lowers your accept rate."
-              : "Nothing goes on your record."
-            : "GRIDGO sent it to the next shop.")
-        }
+        lede={outcome === "refund"
+          ? `${HELD_REFUND} ${record}`
+          : unpaidOutcome ?? (outcome === "declined" ? record : "GRIDGO sent it to the next shop.")}
         footer={<PrimaryButton label="Back to To do" onPress={() => router.navigate("/(tabs)/home")} />}
       >
         <View />
@@ -106,7 +107,7 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
       onRetry={() => void reload()}
       title="Why can't you take it?"
       lede={
-        unpaidOutcome ?? (acceptFirst
+        refund ?? unpaidOutcome ?? (acceptFirst
           ? "We'll send it to the next shop. The client hasn't paid yet."
           : "We'll send it to the next nearest shop. The client pays the same.")
       }
@@ -114,7 +115,7 @@ export function ExpressDeclineFlow({ job, reload }: Props) {
       actionError={error}
       footer={
         <>
-          <DangerButton label={busy ? "Sending…" : unpaidOutcome ? "Refuse offer" : "Send to another shop"} disabled={busy} onPress={() => void decline()} />
+          <DangerButton label={busy ? "Sending…" : declineLabel} disabled={busy} onPress={() => void decline()} />
           <SecondaryButton label="Keep it" disabled={busy} onPress={() => router.back()} />
           <Text className="text-center text-caption text-text-muted" testID="express-decline-no-penalty">
             {acceptFirst

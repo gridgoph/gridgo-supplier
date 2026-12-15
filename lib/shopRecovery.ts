@@ -1,4 +1,5 @@
 import type { Notification, Order, ShopFailureKind } from "@/lib/api";
+import { heldPaymentView } from "@/lib/payment";
 import type { StatusIconName, StatusTone } from "@/components/StatusChip";
 
 /**
@@ -7,8 +8,9 @@ import type { StatusIconName, StatusTone } from "@/components/StatusChip";
  *
  * Three ways a job leaves a shop: the hour to answer runs out, the shop
  * declines it, or the shop cancels one it already accepted. Each one goes on
- * the shop's record with the stage the job had reached, and GRIDGO offers the
- * client another vetted shop or a full refund. Until the client chooses, the
+ * the shop's record with the stage the job had reached. Declining or cancelling
+ * a held payment triggers a full refund. In the usual recovery, GRIDGO offers
+ * another vetted shop or a full refund. Until the client chooses, the
  * job stays on this shop's list with its old state — so the state alone would
  * still say "In production" and offer the next step. This module is what says
  * otherwise. Three rules shape it:
@@ -22,6 +24,13 @@ import type { StatusIconName, StatusTone } from "@/components/StatusChip";
  *   money for it. What a cancelled shop does lose is any part of its earnings
  *   not yet released, which is said before it cancels.
  */
+
+export const HELD_REFUND = "GRIDGO refunds the client in full.";
+
+/** Snapshot this before submitting. A refresh can replace the hold with a pending refund. */
+export function shopFailureRefund(order: Order | null): string | null {
+  return order && heldPaymentView(order)?.status === "held" ? HELD_REFUND : null;
+}
 
 export type ShopRelease = {
   kind: ShopFailureKind;

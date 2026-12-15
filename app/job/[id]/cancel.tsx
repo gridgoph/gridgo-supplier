@@ -19,6 +19,7 @@ import {
   cancelReasonText,
   canCancelJob,
   failureStageLabel,
+  shopFailureRefund,
   type CancelReasonId,
 } from "@/lib/shopRecovery";
 import { useJob } from "@/hooks/useJob";
@@ -41,9 +42,10 @@ export default function CancelJobScreen() {
   const [reason, setReason] = useState<CancelReasonId | null>(null);
   const [detail, setDetail] = useState("");
   const [showErrors, setShowErrors] = useState(false);
+  const refund = shopFailureRefund(job);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [cancelled, setCancelled] = useState(false);
+  const [cancelled, setCancelled] = useState<{ refund: string | null } | null>(null);
 
   const detailMissing = cancelNeedsDetail(reason) && !detail.trim();
 
@@ -54,8 +56,9 @@ export default function CancelJobScreen() {
     }
     const confirmed = await askConfirm({
       question: `Cancel ${job.title}?`,
-      consequence:
-        "It goes on your shop's record, and GRIDGO starts finding the client another shop. You cannot take it back.",
+      consequence: refund
+        ? `It goes on your shop's record. ${refund} You cannot take it back.`
+        : "It goes on your shop's record, and GRIDGO starts finding the client another shop. You cannot take it back.",
       confirmLabel: "Cancel job",
       cancelLabel: "Keep this job",
       destructive: true,
@@ -66,7 +69,7 @@ export default function CancelJobScreen() {
     setActionError(null);
     try {
       await api.cancelJob(job.id, cancelReasonText(reason, detail), reason);
-      setCancelled(true);
+      setCancelled({ refund });
     } catch (e) {
       setActionError(humanizeApiError(e, offlineMessage("cancel this job")));
     } finally {
@@ -82,7 +85,7 @@ export default function CancelJobScreen() {
         onRetry={() => void reload()}
         title="Cancelled"
         subject={job?.title}
-        lede="GRIDGO is offering the client another vetted shop or a full refund. Leave the job as it is."
+        lede={`${cancelled.refund ?? "GRIDGO is offering the client another vetted shop or a full refund."} Leave the job as it is.`}
         footer={
           <>
             <PrimaryButton label="Back to jobs" onPress={() => router.navigate("/(tabs)/jobs")} />
@@ -112,7 +115,7 @@ export default function CancelJobScreen() {
       onRetry={() => void reload()}
       title="Cancel this job"
       subject={job?.title}
-      lede="The job goes back to GRIDGO, which offers the client another vetted shop or a full refund."
+      lede={refund ?? "The job goes back to GRIDGO, which offers the client another vetted shop or a full refund."}
       actionError={actionError}
       footer={
         allowed ? (
@@ -154,7 +157,7 @@ export default function CancelJobScreen() {
               Parts of your earnings on this job that have not been released will not be paid. Stop
               work on it once you cancel.
             </Text>
-            {paidShare ? (
+            {paidShare && !refund ? (
               <Text className="text-body text-text-secondary">
                 Part of this job&apos;s money has already reached you, so Operations decides what
                 happens next with the client rather than GRIDGO matching it straight away.

@@ -130,3 +130,16 @@ it("keeps the Express screen when GRIDGO stops showing the order to this shop", 
   expect(screen.queryByText(/not reachable/)).toBeNull();
   await view.unmount();
 });
+
+it("explains a full refund when declining a held Express job", async () => {
+  (api.declineExpress as jest.Mock).mockResolvedValue(undefined);
+  (api.getOrder as jest.Mock).mockResolvedValue({ ...offer(), heldPayment: { status: "held" } });
+  (askConfirm as jest.Mock).mockResolvedValue(true);
+  await render(<DeclineJobScreen />);
+  await fireEvent.press(await screen.findByText("Printer is down"));
+  expect(screen.getByText("GRIDGO refunds the client in full.")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Decline job"));
+  expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({ consequence: "GRIDGO refunds the client in full." }));
+  expect(await screen.findByText("Declined")).toBeTruthy();
+  expect(screen.getByText(/GRIDGO refunds the client in full\./)).toBeTruthy();
+});

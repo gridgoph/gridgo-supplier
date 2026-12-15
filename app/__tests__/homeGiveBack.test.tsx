@@ -78,3 +78,16 @@ it("offers no give-back once the job has moved on", async () => {
   expect(screen.queryByRole("button", { name: /Give it back/ })).toBeNull();
   expect(screen.getByText(/can no longer be given back/)).toBeTruthy();
 });
+
+it("explains a full refund when giving back a held job", async () => {
+  mockJob = { ...job(60_000), heldPayment: { status: "held" } };
+  await render(<GiveBackScreen />);
+  expect(screen.getByText("GRIDGO refunds the client in full.")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Something came up"));
+  await fireEvent.press(screen.getByRole("button", { name: /Give it back/ }));
+  expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({
+    consequence: "GRIDGO refunds the client in full. This one is free.",
+  }));
+  expect(await screen.findByText("Given back")).toBeTruthy();
+  expect(screen.getByText("GRIDGO refunds the client in full.")).toBeTruthy();
+});
