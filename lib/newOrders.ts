@@ -1,5 +1,6 @@
 import type { Notification, Settings } from "@/lib/api";
 import { formatDueFull } from "@/lib/dates";
+import { readUsualProductionTime, timeLabel } from "@/lib/productionDays";
 import type { Deal, PrintJob, RequestSummary } from "@/lib/printRequests";
 
 export function oneOrderFlowOn(settings?: Pick<Settings, "oneOrderFlow"> | null) {
@@ -24,7 +25,10 @@ type Timing = {
 export type NewOrderSummary = RequestSummary & Timing;
 export type NewDeal = Deal & Timing & {
   regularShopPayMinor?: number;
-  rushSurchargeMinor?: number | null;
+  rushShopPayMinor?: number | null;
+  usualProductionDays?: number | null;
+  usualProductionHours?: number | null;
+  neededBy?: string | null;
   anotherShopOffered?: boolean;
 };
 
@@ -42,8 +46,6 @@ export type NewOrder = {
   deal: NewDeal;
   request: {
     date: string;
-    neededBy?: string | null;
-    usualDuration?: { unit: "days" | "hours" | "minutes"; value: number } | null;
     usualReadyAt: string | null;
     job: NewJob;
   };
@@ -54,7 +56,10 @@ export type NewReply =
   | { action: "decline"; reason?: "too_rush" }
   | { action: "message"; text: string };
 
-export function neededByLabel({ date, neededBy }: NewOrder["request"]) {
+// A printer estimate is not a client deadline. Before agreement a dated
+// request can have just the requested calendar day in Manila.
+export function neededByLabel({ deal, request: { date } }: NewOrder) {
+  const neededBy = deal.neededBy ?? (deal.status === "agreed" ? deal.readyAt : null);
   const hasTime = !!neededBy && Number.isFinite(Date.parse(neededBy));
   const at = new Date(hasTime ? neededBy : `${date}T00:00:00+08:00`);
   const day = at.toLocaleDateString("en-US", {
@@ -67,10 +72,11 @@ export function neededByLabel({ date, neededBy }: NewOrder["request"]) {
   return `${day} · ${time}`;
 }
 
-export function usualTimeLabel({ usualDuration, usualReadyAt }: NewOrder["request"]) {
-  if (usualDuration && Number.isFinite(usualDuration.value) && usualDuration.value > 0) {
-    const { value, unit } = usualDuration;
-    return `Your usual time for this is ${value} ${value === 1 ? unit.slice(0, -1) : unit}`;
+export function usualTimeLabel({ deal, request: { usualReadyAt } }: NewOrder) {
+  const time = readUsualProductionTime(deal);
+  if (time) {
+    const duration = time.unit === "days" ? `${time.days} ${time.days === 1 ? "day" : "days"}` : timeLabel(time);
+    return `Your usual time for this is ${duration}`;
   }
   return usualReadyAt ? `Usually ready ${formatDueFull(usualReadyAt)}` : null;
 }
