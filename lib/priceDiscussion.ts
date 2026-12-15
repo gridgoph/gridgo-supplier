@@ -23,6 +23,7 @@
 */
 
 import type { Order } from "@/lib/api";
+import { isFixedPriceExpress } from "@/lib/expressOrder";
 import { formatPhp } from "@/lib/money";
 import { serverClockKnown } from "@/lib/serverClock";
 
@@ -189,6 +190,7 @@ function latestLowered(raw: unknown): number | null {
 
 /** The job's discussion, from `expressOrder.priceDiscussion`. */
 export function priceDiscussionOf(order: { expressOrder?: unknown } | null | undefined): PriceDiscussion | null {
+  if (isFixedPriceExpress(order)) return null;
   return parsePriceDiscussion(obj(order?.expressOrder)?.priceDiscussion);
 }
 
@@ -217,7 +219,7 @@ export function canDiscussPrice(
   order: Pick<Order, "state" | "shopAcceptance" | "supplierPriceMinor"> & { expressOrder?: unknown; groupOrder?: unknown },
   { staff, now = new Date(), clockKnown = serverClockKnown() }: { staff: boolean; now?: Date; clockKnown?: boolean },
 ): boolean {
-  if (staff || order.state !== "supplier_assigned" || order.groupOrder) return false;
+  if (staff || order.state !== "supplier_assigned" || order.groupOrder || isFixedPriceExpress(order)) return false;
   const express = obj(order.expressOrder);
   if (express?.acceptFlow !== 2 || express.priceDiscussion) return false;
   if (order.shopAcceptance?.status !== "pending") return false;

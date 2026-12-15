@@ -113,6 +113,20 @@ it("keeps the shop's money off a staff member's screen", async () => {
   await view.unmount();
 });
 
+it("keeps a fixed offer at its listed amount and blocks the extra sheet even with stale extras", async () => {
+  const job = offer();
+  job.expressOrder = { ...job.expressOrder as object, priceMode: "fixed" };
+  jest.mocked(api.getOrder).mockResolvedValue(job);
+  const view = await render(<ExpressOfferScreen />);
+  expect(await screen.findByText("Accept · ₱108")).toBeTruthy();
+  expect(screen.queryByTestId("express-alert-add-extra")).toBeNull();
+  await view.unmount();
+  await render(<AddExtraSheet />);
+  expect(await screen.findByText(/can't add extras/)).toBeTruthy();
+  expect(screen.queryByText("Staple by set")).toBeNull();
+  expect(screen.queryByTestId("express-extra-add")).toBeNull();
+});
+
 it("adds an extra against the client's message", async () => {
   jest.mocked(api.getOrder).mockResolvedValue(offer(null));
   jest.mocked(api.setExpressExtras).mockResolvedValue(null);

@@ -41,6 +41,7 @@ import { SpecialInstructionsPanel } from "@/components/SpecialInstructionsPanel"
 import { StatusChip } from "@/components/StatusChip";
 import { OrderReference } from "@/components/OrderReference";
 import { counterWorkLine, fulfilmentLine, paymentLine, paymentLineBeside } from "@/lib/todo";
+import { heldPaymentView } from "@/lib/payment";
 import { canReportProgress, trackerOf } from "@/lib/tracker";
 import { acceptWindow } from "@/lib/acceptWindow";
 import { formatDueFull, shopDueAt } from "@/lib/dates";
@@ -194,6 +195,7 @@ export default function JobWorkspaceScreen() {
 
 
   const status = presentJobStatus(job);
+  const paymentDetail = heldPaymentView(job)?.detail;
   // An Express document order: its offer and print list lead the screen.
   const express = expressView(job);
   const sampleTag = sampleTagOf(job);
@@ -354,6 +356,7 @@ export default function JobWorkspaceScreen() {
               {[fulfilmentLine(job), paymentLineBeside(job, status.label)].filter(Boolean).join(" · ")}
             </Text>
           ) : null}
+          {paymentDetail ? <Text className="text-body text-text-secondary">{paymentDetail}</Text> : null}
           {express ? (
             <View className="flex-row flex-wrap gap-2">
               <ExpressChip />

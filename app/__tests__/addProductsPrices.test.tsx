@@ -442,6 +442,32 @@ describe("Add products A2: whole pesos, empty boxes, units, pack sheet, custom u
     await view.unmount();
   });
 
+  it("keeps Jackets Soon and stores the six Merch options independently per shirt, shirt included", async () => {
+    const category = "corporate_event_merch";
+    await openVisitWith(category, []);
+    (useLocalSearchParams as jest.Mock).mockReturnValue({ category });
+    const services = await render(<AddProductsServicesScreen />);
+    expect(screen.getByLabelText("Jackets, soon")).toBeDisabled();
+    await fireEvent.press(screen.getByTestId("add-products-service-ap_shirts"));
+    await services.unmount();
+    await render(<AddProductsPricesScreen />);
+    expect(screen.getByText(/Price per shirt, shirt and full colour print included/)).toBeTruthy();
+    const keys = [
+      "plain_shirt.front_only", "plain_shirt.front_back",
+      "sport_shirt.front_only", "sport_shirt.front_back",
+      "office_shirt.front_only", "office_shirt.front_back",
+    ];
+    expect(screen.getAllByTestId(/^price-box-/)).toHaveLength(keys.length);
+    for (const [index, key] of keys.entries()) {
+      const cell = screen.getByTestId(`price-box-${key}`);
+      expect(cell.props.accessibilityLabel).toMatch(/\/shirt$/);
+      await fireEvent.changeText(cell, String(index + 1));
+    }
+    expect(useAddProducts.getState().drafts.ap_shirts?.prices).toEqual(
+      keys.map((optionKey, index) => ({ optionKey, priceMinor: (index + 1) * 100 })),
+    );
+  });
+
   it("steps Shirts minimum by 1 for Shirt and by 12 for Dozen, returning to 1 on shirt -> dozen -> shirt (Q12, B11, F2)", async () => {
     await openVisitWith("corporate_event_merch", ["ap_shirts"]);
     (useLocalSearchParams as jest.Mock).mockReturnValue({ category: "corporate_event_merch" });

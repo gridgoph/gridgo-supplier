@@ -50,6 +50,33 @@ function regular(overrides: Partial<Order> & Record<string, unknown> = {}): Orde
 }
 
 describe("how the client paid", () => {
+  it.each([
+    ["held", "Paid and held by GRIDGO"],
+    ["disputed", "Payment disputed"],
+    ["released", "Client payment hold ended"],
+    ["refund_pending", "Client refund pending"],
+    ["refunded", "Client refunded"],
+    ["future_status", "Paid in app"],
+  ])("uses the order's %s payment status independently of the payout", (status, label) => {
+    const heldPayment = { status, releaseDueAt: "2020-01-01T00:00:00Z" };
+    expect(paymentLine(express({ heldPayment }))).toBe(label);
+    expect(paymentLine(regular({ paymentMethod: "qr_manual", payments: undefined, heldPayment }))).toBe(
+      status === "future_status" ? "In-app payment" : label,
+    );
+  });
+
+  it("does not turn a receipt, remaining balance or cash into a fully paid online job", () => {
+    const heldPayment = { status: "held" };
+    const initial = { method: "qr_manual", amountMinor: 3000, status: "confirmed" as const,
+      submittedAt: null, confirmedAt: null, confirmationSource: null };
+    expect(paymentLine(regular({ heldPayment }))).toBe("Cash to the rider");
+    expect(paymentLine(express({ heldPayment, payments: { initial: { ...initial, status: "pending_confirmation" } } })))
+      .toBe("Payment sent, awaiting confirmation");
+    expect(paymentLine(express({ heldPayment, payments: { initial, final_online: { ...initial, status: "not_submitted" } } })))
+      .toBe("Downpayment held by GRIDGO");
+    expect(paymentLine(express({ heldPayment: { status: "refunded", simulated: true } }))).toBe("Test order · Client refunded");
+  });
+
   it("names in-app, cash to the rider and voucher, and nothing it does not know", () => {
     expect(paymentLine(express())).toBe("Paid in app");
     expect(paymentLine(regular())).toBe("Cash to the rider");

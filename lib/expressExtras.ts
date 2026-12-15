@@ -16,7 +16,7 @@
 */
 
 import type { ClientChatMessage } from "@/lib/clientChat";
-import { isAcceptFirstExpress } from "@/lib/expressOrder";
+import { isAcceptFirstExpress, isFixedPriceExpress } from "@/lib/expressOrder";
 
 export type ShopExtra = {
   label: string;
@@ -55,6 +55,7 @@ function num(value: unknown): number | null {
 
 /** The job's extras, or null when it has none yet. */
 export function shopExtrasOf(order: { expressOrder?: unknown } | null | undefined): ShopExtras | null {
+  if (isFixedPriceExpress(order)) return null;
   const express = order?.expressOrder;
   if (!express || typeof express !== "object") return null;
   const raw = (express as Record<string, unknown>).shopExtras;
@@ -85,7 +86,7 @@ export function shopExtrasOf(order: { expressOrder?: unknown } | null | undefine
 export function canEditExtras(
   order: { orderType?: string | null; expressOrder?: unknown; state?: string; shopAcceptance?: { status?: string } | null } | null,
 ): boolean {
-  if (!order || !isAcceptFirstExpress(order as Parameters<typeof isAcceptFirstExpress>[0])) return false;
+  if (!order || isFixedPriceExpress(order) || !isAcceptFirstExpress(order as Parameters<typeof isAcceptFirstExpress>[0])) return false;
   if (order.state !== "supplier_assigned" || order.shopAcceptance?.status !== "pending") return false;
   return !shopExtrasOf(order)?.applied;
 }

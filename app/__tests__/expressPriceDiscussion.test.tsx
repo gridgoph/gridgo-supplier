@@ -72,7 +72,7 @@ const listedDiscussion = (overrides: Record<string, unknown> = {}) => ({
 });
 
 /** An accept-first offer: 60 seconds, 12 pages at ₱3 a page. */
-const offer = (overrides: { status?: string; state?: string; discussion?: Record<string, unknown> | null; note?: string } = {}) => {
+const offer = (overrides: { status?: string; state?: string; priceMode?: string; discussion?: Record<string, unknown> | null; note?: string } = {}) => {
   const now = Date.now();
   return {
     id: "ord_x", title: "Express print", state: overrides.state ?? "supplier_assigned", timeline: [],
@@ -91,6 +91,7 @@ const offer = (overrides: { status?: string; state?: string; discussion?: Record
     expressOrder: {
       status: "sending", acceptFlow: 2, acceptWindowSeconds: 60, request: { attempt: 1 },
       product: { type: "documents", code: "documents", unit: "page", unitCount: 12, requiresManualSelection: false },
+      priceMode: overrides.priceMode,
       ...(overrides.discussion ? { priceDiscussion: overrides.discussion } : {}),
       printSettings: [{ fileId: "f1", pages: { total: 12, range: null, printed: 12 }, copies: 1, colour: "colour", paper: "a4", sides: "one", layout: "fit_to_paper", note: overrides.note ?? "" }],
     },
@@ -112,6 +113,30 @@ beforeEach(() => {
 });
 
 describe("New Express order", () => {
+  it("keeps the countdown, ordinary chat and listed acceptance on fixed offers", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(offer({ priceMode: "fixed" }));
+    await render(<ExpressOfferScreen />);
+    expect(await screen.findByText("Your listed price")).toBeTruthy();
+    expect(screen.getByTestId("express-alert-clock")).toHaveTextContent(/0:4\d/);
+    expect(screen.getByTestId("express-alert-decline")).toBeTruthy();
+    expect(screen.queryByTestId("express-alert-discuss")).toBeNull();
+    expect(screen.queryByTestId("express-alert-discuss-tip")).toBeNull();
+    expect(screen.queryByTestId("express-alert-extras")).toBeNull();
+    await fireEvent.press(screen.getByTestId("express-alert-chat"));
+    expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/client-messages", params: { id: "ord_x" } });
+    expect(screen.getByText("Accept · ₱36")).toBeTruthy();
+    await fireEvent.press(screen.getByTestId("express-alert-accept"));
+    expect(api.acceptExpress).toHaveBeenCalledWith("ord_x", false);
+    expect(api.startPriceDiscussion).not.toHaveBeenCalled();
+  });
+
+  it("keeps discussion and extras when GRIDGO marks a job at or above its limit", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(offer({ priceMode: "discussion" }));
+    await render(<ExpressOfferScreen />);
+    expect(await screen.findByTestId("express-alert-discuss")).toBeTruthy();
+    expect(screen.getByTestId("express-alert-add-extra")).toBeTruthy();
+  });
+
   it("offers Discuss price beside Decline, above Accept, with the tip and the price per page", async () => {
     (api.getOrder as jest.Mock).mockResolvedValue(offer());
     const view = await render(<ExpressOfferScreen />);

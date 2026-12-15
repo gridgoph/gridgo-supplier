@@ -102,6 +102,42 @@ function job(partial: Partial<Order> = {}): Order {
   };
 }
 
+describe("client payment hold", () => {
+  afterEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it("keeps a reported problem visible even after a separate claim is cleared", async () => {
+    (getOrder as jest.Mock).mockResolvedValue(job({
+      state: "issue_window_open", payoutHold: false, payoutMilestones: [],
+      heldPayment: { status: "disputed", releaseDueAt: "2026-08-12T03:00:00Z" },
+    }));
+    await render(<JobWorkspaceScreen />);
+    expect(await screen.findByText("Problem reported")).toBeTruthy();
+    expect(screen.getByText(/on hold while Operations reviews/)).toBeTruthy();
+    expect(screen.getByText("Waiting for Operations")).toBeTruthy();
+    expect(screen.queryByText(/client can still report|the hold ends/i)).toBeNull();
+  });
+
+  it("shows the server's expiry in shop time and never infers release from it", async () => {
+    const releaseDueAt = "2026-08-12T03:00:00Z";
+    (getOrder as jest.Mock).mockResolvedValue(job({ state: "issue_window_open", heldPayment: { status: "held", releaseDueAt } }));
+    await render(<JobWorkspaceScreen />);
+    expect(await screen.findByTestId("job-paid-line")).toHaveTextContent(/Paid and held by GRIDGO/);
+    expect(screen.getByText(/The hold ends/).props.children).toContain(formatDueFull(releaseDueAt));
+  });
+
+  it.each([
+    [{ status: "held", releaseDueAt: null }, /24 hours after pickup or delivery/],
+    [{ status: "released", releasedBy: "client" }, /client confirmed receipt.*payout follows/],
+    [{ status: "released", releasedBy: "timer" }, /payment hold ended.*payout follows/],
+  ])("explains the hold separately from the shop payout (%j)", async (heldPayment, detail) => {
+    (getOrder as jest.Mock).mockResolvedValue(job({ heldPayment }));
+    await render(<JobWorkspaceScreen />);
+    expect(await screen.findByText(detail)).toBeTruthy();
+  });
+});
+
 describe("job workspace proof photos", () => {
   afterEach(() => {
     jest.clearAllMocks();

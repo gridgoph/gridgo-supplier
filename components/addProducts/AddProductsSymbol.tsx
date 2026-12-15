@@ -32,6 +32,7 @@ const SYMBOLS = new Map<string, LucideIcon>([
   ["megaphone", Megaphone],
   ["plans", SquareMenu],
   ["shirt", Shirt],
+  ["jacket", Shirt],
   ["trophy", Trophy],
   ["id_photo", SquareUser],
   ["booklet", BookOpen],
