@@ -1,3 +1,4 @@
+import { newOrderId, oneOrderFlowOn } from "@/lib/newOrders";
 import { installChannel } from "@/lib/buildDistribution";
 import { openRelease, releaseNoticeOpen } from "@/lib/releasePush";
 import { invalidate, liveGeneration, subscribeLive } from "@/lib/live";
@@ -231,9 +232,16 @@ export function usePushNotifications(): void {
       } else if (data.orderId) {
         await api.getOrder(data.orderId);
       }
+      const requestId = newOrderId(ownedNotice);
+      const openRequest = requestId && !isShopStaff(useSession.getState().user)
+        && isMatchable(useSession.getState().user) && oneOrderFlowOn(await api.getSettings());
       if (generation !== liveGeneration() || pending.current !== target || !ready.current) return;
       pending.current = null;
       invalidate("*");
+      if (openRequest && requestId) {
+        router.push({ pathname: "/new-order/[id]", params: { id: requestId } });
+        return;
+      }
       // Operations chat and Play opt-in are available while a shop waits for approval.
       const notGated = data.type === SUPPORT_MESSAGE_PUSH_TYPE || data.type === PLAY_OPTIN_PUSH_TYPE;
       const staff = isShopStaff(useSession.getState().user);

@@ -3,7 +3,7 @@ import HomeScreen from "@/app/(tabs)/home";
 import { router } from "expo-router";
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 import { ADD_PRODUCTS_COPY } from "@/lib/addProducts";
-import { getAddProducts, getExpressSettings, getSettings, listPrintRequests, ApiError, type User } from "@/lib/api";
+import { getAddProducts, getExpressSettings, getSettings, listNewOrders, listPrintRequests, ApiError, type User } from "@/lib/api";
 import type { Listing } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
 import { useSession } from "@/store/session";
@@ -58,6 +58,7 @@ jest.mock("@/lib/api", () => ({
   getExpressSettings: jest.fn(async () => ({ expressEnabled: true, askPrice: { noPricesYet: false, products: [] } })),
   getSettings: jest.fn(),
   listPrintRequests: jest.fn(),
+  listNewOrders: jest.fn(),
   getAddProducts: jest.fn(),
   getDownloadUrl: jest.fn(async () => ({ url: "https://example.test/sample.jpg", expiresInSeconds: 300 })),
 }));
@@ -296,6 +297,18 @@ describe("Home's Change prices or times", () => {
 });
 
 describe("Jobs print request entry", () => {
+  it("keeps New orders visible after the last request closes, only during rollout", async () => {
+    board([custom]);
+    (getSettings as jest.Mock).mockResolvedValue({ oneOrderFlow: { enabled: true } });
+    jest.mocked(listNewOrders).mockResolvedValue([]);
+    await render(<HomeScreen />);
+    expect(await screen.findByText("New orders")).toBeTruthy();
+    expect(screen.getByText("No new orders right now.")).toBeTruthy();
+    switchOn(false);
+    await refocus();
+    expect(screen.queryByText("New orders")).toBeNull();
+  });
+
   it("shares the settings read, counts live requests, and hides again on a missing switch", async () => {
     board([custom]);
     (getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled: true } });

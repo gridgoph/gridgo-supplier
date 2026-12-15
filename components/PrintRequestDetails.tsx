@@ -1,3 +1,4 @@
+import { oneOrderFlowOn, type NewOrder } from "@/lib/newOrders";
 import { ExternalLink, FileText } from "lucide-react-native";
 import { useRef, useState } from "react";
 import { Linking, Text, View } from "react-native";
@@ -14,9 +15,14 @@ import { formatPhp } from "@/lib/money";
 import { hasShopPay, orderFlowOn, requestDay, requestState, type PrintRequest, type RequestEvent } from "@/lib/printRequests";
 import { serverNow } from "@/lib/serverClock";
 
-export function RequestFiles({ data, refresh }: {
+export function RequestFiles({ data, refresh, compact }: {
+  compact?: false;
   data: PrintRequest;
-  refresh: () => Promise<PrintRequest | null | undefined>;
+  refresh: () => Promise<unknown>;
+} | {
+  compact: true;
+  data: NewOrder;
+  refresh: () => Promise<unknown>;
 }) {
   const { job } = data.request;
   const colors = useThemeColors();
@@ -34,13 +40,13 @@ export function RequestFiles({ data, refresh }: {
     // A background inbox update must not cancel an explicit file tap.
     const current = nextGrant();
     try {
-      const enabled = orderFlowOn(await api.getSettings());
+      const enabled = (compact ? oneOrderFlowOn : orderFlowOn)(await api.getSettings());
       if (!current()) return;
       if (!enabled) {
         void refresh();
         return;
       }
-      const fresh = await api.getPrintRequest(data.deal.id);
+      const fresh = await (compact ? api.getNewOrder : api.getPrintRequest)(data.deal.id);
       if (!current()) return;
       if (fresh.deal.id !== data.deal.id || !["regular", "express", "agreed"].includes(requestState(fresh.deal, serverNow()))) {
         void refresh();
@@ -57,6 +63,23 @@ export function RequestFiles({ data, refresh }: {
       opening.current = false;
     }
   }
+
+  if (compact) return (
+    <View>
+      {job.files.map(({ file }) => (
+        <Pressable key={file.fileId} onPress={() => void open(file.fileId)} accessibilityRole="link"
+          accessibilityLabel={`View file, ${file.originalFilename}`} hitSlop={{ top: 12, bottom: 12 }}
+          className="flex-row items-start justify-between gap-3 py-1">
+          <Text className="text-body text-text-secondary">Artwork</Text>
+          <Text className="shrink text-right text-body font-bold text-order-highlight underline">
+            {job.files.length === 1 ? "View file" : file.originalFilename}
+          </Text>
+        </Pressable>
+      ))}
+      <DesignLinks links={links} />
+      {failed ? <ErrorNotice message="Could not open the file. Tap the file to try again." /> : null}
+    </View>
+  );
 
   return (
     <View className="gap-2">

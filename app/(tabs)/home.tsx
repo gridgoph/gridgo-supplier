@@ -1,3 +1,4 @@
+import { NewOrders } from "@/components/NewOrders";
 import { useReadVersion } from "@/hooks/useReadVersion";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { usePhotoLinkRefresh } from "@/hooks/usePhotoLinkRefresh";
@@ -311,7 +312,7 @@ export default function HomeScreen() {
   */
   const savedOnBoard = boardOpen ? savedAddProductsOnBoard(listings, boardTotal) : boardRead.error ? null : false;
   // No live Documents price yet (gridgo-api#530): the Owner is invited to set them.
-  const { noPricesYet: askPriceBanner, addProductsOn, requestsOn } = useHomeSettings(
+  const { noPricesYet: askPriceBanner, addProductsOn, requestsOn, newOrdersOn } = useHomeSettings(
     isShopOwner(user) && !waitingOnOps,
     // A page that cannot tell (a longer board, or a failed read) asks once, for a shop with Operations too:
     // its first saved table can sit beyond the page Home reads, and Review promised it this entry.
@@ -467,6 +468,7 @@ export default function HomeScreen() {
           with one tap; it draws nothing once seen on this phone.
         */}
         <LegalNoticeCard className="mb-4" />
+        {newOrdersOn && !staff ? <NewOrders /> : null}
         {requestsOn && !staff ? <PrintRequestsEntry /> : null}
 
         {/* Printing from home: the switch is the floor's first question (gridgo-api#412),

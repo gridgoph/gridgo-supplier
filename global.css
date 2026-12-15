@@ -66,6 +66,10 @@
 
   /* Semantic state — always paired with an icon and a label */
   --color-success: #2e7d32;
+  --color-order-canvas: #f8f8f8;
+  --color-rush: #c62828;
+  --color-rush-text: #a32121;
+  --color-order-highlight: #624700;
   --color-error: #c62828;
   --color-warning: #f57f17;
   --color-info: #1565c0;
@@ -189,6 +193,10 @@
     --color-action-yellow-soft: #2b2610;
 
     --color-success: #66bb6a;
+    --color-order-canvas: #0b0b0b;
+    --color-rush: #e7484e;
+    --color-rush-text: #ffa0a0;
+    --color-order-highlight: #ffde58;
     --color-error: #ef5350;
     --color-warning: #ffca28;
     --color-info: #42a5f5;
