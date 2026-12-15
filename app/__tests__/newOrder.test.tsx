@@ -262,6 +262,22 @@ it("only accepts a current, priced counter, including after a later message", as
   expect(screen.queryByText("Accept counter · ₱325")).toBeNull();
 });
 
+it("explains why a confirmation stopped after a live request update", async () => {
+  jest.useFakeTimers();
+  let finish!: (value: boolean) => void;
+  jest.mocked(askConfirm).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await render(<NewOrderScreen />);
+  await fireEvent.press(screen.getByText("Accept rush order"));
+  const next = order();
+  next.deal.version++;
+  next.deal.events.push({ id: "message", kind: "message", mine: false, text: "Hello", sentAt: later(0) });
+  read.mockResolvedValue(next);
+  await act(async () => { invalidate("notifications"); jest.advanceTimersByTime(100); });
+  await act(async () => { finish(true); });
+  expect(reply).not.toHaveBeenCalled();
+  expect(screen.getByText("The request changed. Review the latest details before replying.")).toBeTruthy();
+});
+
 it("takes down replies immediately on a live cancellation, including during confirmation", async () => {
   jest.useFakeTimers();
   let finish!: (value: boolean) => void;
