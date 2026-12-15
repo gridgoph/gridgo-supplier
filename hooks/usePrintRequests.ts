@@ -1,12 +1,12 @@
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useReadVersion } from "@/hooks/useReadVersion";
 import * as api from "@/lib/api";
-import { printRequestError } from "@/lib/apiErrors";
+import { printRequestError, REQUEST_CHANGED } from "@/lib/apiErrors";
 import { liveGeneration } from "@/lib/live";
 import { orderFlowOn, requestState, type Deal, type ShopReply } from "@/lib/printRequests";
 import { oneOrderFlowOn, type NewReply } from "@/lib/newOrders";
@@ -91,6 +91,11 @@ function useRequestDetail<T extends { deal: Deal }, R extends ShopReply | NewRep
   const [failure, setFailure] = useState<{ action: ShopReply["action"]; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const revision = useRef(data?.deal.version);
+  useLayoutEffect(() => {
+    revision.current = data?.deal.version;
+    return () => { revision.current = undefined; };
+  }, [data?.deal.version]);
   const attempt = useRef<{ input: string; key: string } | null>(null);
 
   const refresh = useCallback(async () => {
@@ -109,6 +114,10 @@ function useRequestDetail<T extends { deal: Deal }, R extends ShopReply | NewRep
     try {
       if (confirm && !(await askConfirm(confirm))) return false;
       if (generation !== liveGeneration()) return false;
+      if (revision.current !== deal.version) {
+        if (revision.current != null) setFailure({ action: reply.action, message: REQUEST_CHANGED });
+        return false;
+      }
       if (!["regular", "express", "agreed"].includes(requestState(deal, serverNow()))) {
         await refresh();
         return false;

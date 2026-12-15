@@ -56,7 +56,9 @@ export type NewOrder = {
 export type NewReply =
   | { action: "accept"; fileChecked: true }
   | { action: "decline"; reason?: "too_rush" }
-  | { action: "message"; text: string };
+  | { action: "message"; text: string }
+  | { action: "offer"; fileChecked: true; unitMinor: number; readyAt: string; note?: string }
+  | { action: "accept_counter"; counterId: string };
 
 // Only the original listing has this estimate. A later offer has its own
 // ready time, and an agreement replaces the estimate with a firm deadline.

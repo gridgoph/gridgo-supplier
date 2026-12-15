@@ -186,6 +186,22 @@ it("combines Express file confirmation with acceptance, without price, schedule 
   expect(screen.queryByText("Decline request")).toBeNull();
 });
 
+it("explains why a confirmation stopped after a live request update", async () => {
+  jest.useFakeTimers();
+  let finish!: (value: boolean) => void;
+  jest.mocked(askConfirm).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await render(<PrintRequestScreen />);
+  await fireEvent.press(screen.getByText("Decline request"));
+  const next = detail();
+  next.deal.version++;
+  next.deal.events.push({ id: "message", kind: "message", mine: false, text: "Hello", sentAt: later(0) });
+  read.mockResolvedValue(next);
+  await act(async () => { invalidate("notifications"); jest.advanceTimersByTime(100); });
+  await act(async () => { finish(true); });
+  expect(reply).not.toHaveBeenCalled();
+  expect(screen.getByText("The request changed. Review the latest details before replying.")).toBeTruthy();
+});
+
 it("withdraws files and actions at the server deadline", async () => {
   jest.useFakeTimers();
   read.mockResolvedValue(detail({ priceMode: "fixed", expiresAt: later(1200) }));

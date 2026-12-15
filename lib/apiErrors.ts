@@ -1104,12 +1104,14 @@ export function knockAnswerError(
   }
 }
 
+export const REQUEST_CHANGED = "The request changed. Review the latest details before replying.";
+
 export function printRequestError(error: unknown) {
   switch (apiErrorCode(error)) {
     case "counter_not_current":
     case "offer_not_current":
       return "This counter is no longer current. Review the latest details.";
-    case "request_version_conflict": return "The request changed. Review the latest details before replying.";
+    case "request_version_conflict": return REQUEST_CHANGED;
     case "request_closed": return "This request has ended.";
     case "file_not_ready":
     case "artwork_file_check_failed": return "A file is unavailable. Refresh to check again.";

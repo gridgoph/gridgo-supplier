@@ -5,7 +5,8 @@ import NewOrderScreen from "@/app/new-order/[id]";
 import * as api from "@/lib/api";
 import { answerTime, type NewOrder } from "@/lib/newOrders";
 import { resetServerClock } from "@/lib/serverClock";
-import { askConfirm } from "@/store/sheets";
+import { invalidate } from "@/lib/live";
+import { askConfirm, askDate } from "@/store/sheets";
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "one" }),
@@ -15,7 +16,7 @@ jest.mock("expo-router", () => ({
 }));
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
-  getSettings: jest.fn(), getNewOrder: jest.fn(), replyToNewOrder: jest.fn(),
+  getSettings: jest.fn(), getNewOrder: jest.fn(), replyToNewOrder: jest.fn(), previewNewOrderOffer: jest.fn(),
 }));
 jest.mock("@/store/sheets", () => ({ askConfirm: jest.fn(), askDate: jest.fn() }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => Math.random().toString() }));
@@ -23,6 +24,7 @@ jest.mock("expo-crypto", () => ({ randomUUID: () => Math.random().toString() }))
 const settings = api.getSettings as jest.Mock;
 const read = jest.mocked(api.getNewOrder);
 const reply = jest.mocked(api.replyToNewOrder);
+const preview = jest.mocked(api.previewNewOrderOffer);
 const later = (ms: number) => new Date(Date.now() + ms).toISOString();
 
 function order(): NewOrder {
@@ -49,6 +51,8 @@ function order(): NewOrder {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  reply.mockReset();
+  preview.mockReset().mockResolvedValue({ shopPayMinor: 39000 });
   resetServerClock();
   settings.mockResolvedValue({ oneOrderFlow: { enabled: true } });
   read.mockResolvedValue(order());
@@ -65,6 +69,7 @@ it.each([{}, { oneOrderFlow: { enabled: false } }])("keeps a direct link closed 
   await render(<NewOrderScreen />);
   expect(settings).toHaveBeenCalled();
   expect(read).not.toHaveBeenCalled();
+  expect(preview).not.toHaveBeenCalled();
 });
 
 it("shows the selected size, override, finishes, notes and server pay and renews artwork", async () => {
@@ -203,4 +208,190 @@ it("confirms artwork once across repeat accept taps and waits for checkout", asy
   expect(reply).toHaveBeenCalledWith("one", 1, { action: "accept", fileChecked: true }, expect.any(String));
   expect(screen.getByText("Order accepted")).toBeTruthy();
   expect(screen.queryByText(/999/)).toBeNull();
+});
+
+it("keeps unsent messages and quotes across mode changes and offline retries", async () => {
+  const data = order();
+  data.request.date = later(3 * 86400000).slice(0, 10);
+  read.mockResolvedValue(data);
+  const ready = new Date(later(86400000));
+  jest.mocked(askDate).mockResolvedValue(ready);
+  reply.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({
+    ...data.deal, status: "discussing", version: 2, fileChecked: true, actionBy: "client",
+    events: [{ kind: "price", id: "a", status: "open", readyAt: ready.toISOString(), shopPayMinor: 39000, totalMinor: 54000 }],
+  });
+  await render(<NewOrderScreen />);
+  await fireEvent.press(screen.getByText("Discuss price with client"));
+  await fireEvent.changeText(screen.getByLabelText("Message to client"), "Keep this");
+  await fireEvent.press(screen.getByText("Offer price"));
+  await fireEvent.changeText(screen.getByLabelText("Your unit price"), "12.50");
+  await fireEvent.changeText(screen.getByLabelText("Offer note"), "Rope included");
+  await fireEvent.press(screen.getByLabelText("Ready time"));
+  await screen.findByText("You earn ₱390 for this job");
+  await fireEvent.press(screen.getByText("Send offer"));
+  expect(askConfirm).toHaveBeenCalledWith(expect.objectContaining({
+    consequence: expect.stringContaining("You earn ₱390 for this job at ₱12.50 per sq ft."),
+  }));
+  expect(preview).toHaveBeenCalledWith("one", {
+    expectedVersion: 1, unitMinor: 1250, readyAt: ready.toISOString(),
+  }, expect.anything());
+  expect(screen.getByDisplayValue("12.50")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Back to order"));
+  await fireEvent.press(screen.getByText("Discuss price with client"));
+  expect(screen.getByDisplayValue("Rope included")).toBeTruthy();
+  await screen.findByText("You earn ₱390 for this job");
+  await fireEvent.press(screen.getByText("Send offer"));
+  expect(reply.mock.calls[0]).toEqual(["one", 1, {
+    action: "offer", unitMinor: 1250, fileChecked: true, note: "Rope included", readyAt: ready.toISOString(),
+  }, expect.any(String)]);
+  expect(reply.mock.calls[1]).toEqual(reply.mock.calls[0]);
+  expect(screen.getByDisplayValue("Keep this")).toBeTruthy();
+  expect(screen.getByText("Shop pay ₱390")).toBeTruthy();
+  expect(screen.queryByText(/540/)).toBeNull();
+});
+
+async function editOffer() {
+  const data = order();
+  data.request.date = later(3 * 86400000).slice(0, 10);
+  read.mockResolvedValue(data);
+  jest.mocked(askDate).mockResolvedValue(new Date(later(86400000)));
+  await render(<NewOrderScreen />);
+  await fireEvent.press(screen.getByText("Discuss price with client"));
+  await fireEvent.press(screen.getByText("Offer price"));
+  await fireEvent.changeText(screen.getByLabelText("Your unit price"), "295");
+  await fireEvent.press(screen.getByLabelText("Ready time"));
+  return data;
+}
+
+it("withdraws stale totals immediately on rate and version changes", async () => {
+  jest.useFakeTimers();
+  let finish!: (value: { shopPayMinor: number }) => void;
+  preview.mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  const data = await editOffer();
+  const tick = async () => act(async () => { jest.advanceTimersByTime(400); });
+  await tick();
+  const send = () => screen.getByRole("button", { name: "Send offer" });
+  expect(send()).toBeDisabled();
+  await fireEvent.changeText(screen.getByLabelText("Your unit price"), "12.50");
+  await tick();
+  await act(async () => { finish({ shopPayMinor: 708000 }); });
+  expect(screen.queryByText(/7,080/)).toBeNull();
+  expect(screen.getByText("You earn ₱390 for this job")).toBeTruthy();
+  await fireEvent.changeText(screen.getByLabelText("Your unit price"), "13");
+  expect(send()).toBeDisabled();
+  expect(screen.queryByText(/You earn/)).toBeNull();
+  await tick();
+  expect(send()).not.toBeDisabled();
+  read.mockResolvedValue({ ...data, deal: { ...data.deal, version: 2 } });
+  await act(async () => { invalidate("notifications"); jest.advanceTimersByTime(100); });
+  expect(send()).toBeDisabled();
+  expect(screen.queryByText(/You earn/)).toBeNull();
+  expect(reply).not.toHaveBeenCalled();
+});
+
+it("retains the draft offline and never substitutes client totals for shop pay", async () => {
+  jest.useFakeTimers();
+  preview.mockRejectedValueOnce(new Error("offline")).mockResolvedValueOnce({ shopPayMinor: NaN });
+  await editOffer();
+  const tick = async () => act(async () => { jest.advanceTimersByTime(400); });
+  await tick();
+  expect(screen.getByDisplayValue("295")).toBeTruthy();
+  expect(screen.getByText(/Couldn’t check your shop pay/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Send offer" })).toBeDisabled();
+  await fireEvent.press(screen.getByText("Send offer"));
+  expect(askConfirm).not.toHaveBeenCalled();
+  await fireEvent.press(screen.getByText("Try again"));
+  await tick();
+  expect(screen.getByText(/Shop pay is unavailable/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Send offer" })).toBeDisabled();
+  await fireEvent.press(screen.getByText("Try again"));
+  await tick();
+  expect(screen.getByText("You earn ₱390 for this job")).toBeTruthy();
+  expect(reply).not.toHaveBeenCalled();
+});
+
+it("only accepts a current, priced counter, including after a later message", async () => {
+  const data = order();
+  const readyAt = later(500000);
+  data.deal = {
+    ...data.deal, status: "discussing", version: 4, fileChecked: true, currentCounterId: "b",
+    events: [
+      { kind: "message", id: "a", mine: false, sentAt: later(0), text: "Counter · PHP 990", counterMinor: 99000 },
+      { kind: "message", id: "b", mine: false, sentAt: later(0), text: "Counter · PHP 980", counterMinor: 98000, shopPayMinor: 32500, readyAt },
+      { kind: "message", id: "c", mine: false, sentAt: later(0), text: "Can you do this?" },
+    ],
+  };
+  read.mockResolvedValue(data);
+  reply.mockResolvedValue({ ...data.deal, status: "agreed", readyAt, version: 5, shopPayMinor: 32500 });
+  await render(<NewOrderScreen />);
+  expect(screen.queryByText(/990|980/)).toBeNull();
+  expect(screen.getByText("Can you do this?")).toBeTruthy();
+  expect(screen.getByText("No available price for this proposal.")).toBeTruthy();
+  await fireEvent.press(screen.getByText("Accept counter · ₱325"));
+  expect(reply).toHaveBeenCalledWith("one", 4, { action: "accept_counter", counterId: "b" }, expect.any(String));
+  expect(screen.getByText("Order accepted")).toBeTruthy();
+  expect(screen.queryByText("Accept counter · ₱325")).toBeNull();
+});
+
+it("explains why a confirmation stopped after a live request update", async () => {
+  jest.useFakeTimers();
+  let finish!: (value: boolean) => void;
+  jest.mocked(askConfirm).mockReturnValueOnce(new Promise(resolve => { finish = resolve; }));
+  await render(<NewOrderScreen />);
+  await fireEvent.press(screen.getByText("Accept rush order"));
+  const next = order();
+  next.deal.version++;
+  next.deal.events.push({ id: "message", kind: "message", mine: false, text: "Hello", sentAt: later(0) });
+  read.mockResolvedValue(next);
+  await act(async () => { invalidate("notifications"); jest.advanceTimersByTime(100); });
+  await act(async () => { finish(true); });
+  expect(reply).not.toHaveBeenCalled();
+  expect(screen.getByText("The request changed. Review the latest details before replying.")).toBeTruthy();
+});
+
+it("takes down replies immediately on a live cancellation, including during confirmation", async () => {
+  jest.useFakeTimers();
+  let finish!: (value: boolean) => void;
+  jest.mocked(askConfirm).mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await render(<NewOrderScreen />);
+  await fireEvent.press(screen.getByText("Accept rush order"));
+  const next = order();
+  next.deal.status = "cancelled";
+  next.deal.version++;
+  read.mockResolvedValue(next);
+  await act(async () => { invalidate("notifications"); jest.advanceTimersByTime(100); });
+  expect(screen.getByText("Client cancelled")).toBeTruthy();
+  await act(async () => { finish(true); });
+  expect(reply).not.toHaveBeenCalled();
+});
+
+it("does not erase a newer message while the previous one is in flight", async () => {
+  let finish!: (value: NewOrder["deal"]) => void;
+  reply.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  await render(<NewOrderScreen />);
+  await fireEvent.press(screen.getByText("Discuss price with client"));
+  const input = screen.getByLabelText("Message to client");
+  await fireEvent.changeText(input, "First");
+  await fireEvent.press(screen.getByText("Send message"));
+  await fireEvent.press(screen.getByText("Send message"));
+  await fireEvent.changeText(input, "Second");
+  await act(async () => { finish({ ...order().deal, version: 2 }); });
+  expect(reply).toHaveBeenCalledTimes(1);
+  expect(reply).toHaveBeenCalledWith("one", 1, { action: "message", text: "First" }, expect.any(String));
+  expect(screen.getByDisplayValue("Second")).toBeTruthy();
+});
+
+it("uses the selected product and area unit for a sized catalogue service", async () => {
+  const data = order();
+  const job = data.request.job;
+  job.service.rates = [];
+  job.service.controls.unshift({ key: "box", label: "Product", options: [{ id: "sku", label: "Banner 10 oz" }] });
+  job.specs.box = "sku";
+  read.mockResolvedValue(data);
+  await render(<NewOrderScreen />);
+  expect(screen.getByText("Banner 10 oz")).toBeTruthy();
+  expect(screen.getAllByText("Product")).toHaveLength(1);
+  await fireEvent.press(screen.getByText("Discuss price with client"));
+  await fireEvent.press(screen.getByText("Offer price"));
+  expect(screen.getByText("Your price per sq ft")).toBeTruthy();
 });
