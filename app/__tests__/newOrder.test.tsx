@@ -82,24 +82,41 @@ it("shows the selected size, override, finishes, notes and server pay and renews
   expect(open).toHaveBeenCalledWith("https://example.test/fresh");
 });
 
-it("shows the server's separate listing charge, duration and Manila cutoff", async () => {
+it("shows the server's separate listing charge and duration", async () => {
   const data = order();
-  data.request.neededBy = "2026-12-16T09:00:00.000Z";
-  data.request.usualDuration = { unit: "days", value: 3 };
-  data.deal.rushSurchargeMinor = 7250;
+  data.deal.usualProductionDays = 3;
+  data.deal.rushShopPayMinor = 7250;
   read.mockResolvedValue(data);
   await render(<NewOrderScreen />);
-  expect(screen.getByText("Wed, Dec 16 · 5:00 PM")).toBeTruthy();
+  expect(screen.getByText("Wed, Dec 16")).toBeTruthy();
   expect(screen.getByText("Your usual time for this is 3 days")).toBeTruthy();
   expect(screen.getByText("Rush price (your listing)")).toBeTruthy();
   expect(screen.getByText("+ ₱72.50")).toBeTruthy();
   expect(screen.getByText("₱408")).toBeTruthy();
 });
 
+it("shows the agreed deadline in Manila with its weekday", async () => {
+  const data = order();
+  data.deal.status = "agreed";
+  data.deal.neededBy = data.deal.readyAt = "2026-12-16T09:00:00.000Z";
+  read.mockResolvedValue(data);
+  await render(<NewOrderScreen />);
+  expect(screen.getByText("Wed, Dec 16 · 5:00 PM")).toBeTruthy();
+});
+
+it("shows fractional production hours in minutes and ignores estimates for deadlines", async () => {
+  const data = order();
+  Object.assign(data.deal, { usualProductionHours: 0.25, neededBy: null, estimatedReadyAt: "2026-12-16T09:00:00.000Z" });
+  read.mockResolvedValue(data);
+  await render(<NewOrderScreen />);
+  expect(screen.getByText("Your usual time for this is 15 minutes")).toBeTruthy();
+  expect(screen.getByText("Wed, Dec 16")).toBeTruthy();
+});
+
 it("keeps zero charges and singular durations, with no invented cutoff", async () => {
   const data = order();
-  data.request.usualDuration = { unit: "hours", value: 1 };
-  data.deal.rushSurchargeMinor = 0;
+  data.deal.usualProductionHours = 1;
+  data.deal.rushShopPayMinor = 0;
   read.mockResolvedValue(data);
   await render(<NewOrderScreen />);
   expect(screen.getByText("Wed, Dec 16")).toBeTruthy();
