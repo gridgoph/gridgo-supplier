@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { previewNewOrderOffer } from "@/lib/api";
-import { printRequestError } from "@/lib/apiErrors";
+import { ApiError, printRequestError } from "@/lib/apiErrors";
 import { hasShopPay } from "@/lib/printRequests";
 
 // Only GRIDGO knows the final shop pay, including options and the selected
@@ -23,7 +23,9 @@ export function useOfferPreview(id: string, expectedVersion: number, unitMinor: 
         setResult(hasShopPay(shopPayMinor) ? { id, input, pay: shopPayMinor }
           : { id, input, error: "Shop pay is unavailable. Check the total again." });
       } catch (error) {
-        if (!controller.signal.aborted) setResult({ id, input, error: printRequestError(error) });
+        if (controller.signal.aborted) return;
+        const detail = error instanceof ApiError ? printRequestError(error) : "Check your connection and try again.";
+        setResult({ id, input, error: `Couldn’t check your shop pay. ${detail}` });
       }
     }, 300);
     return () => {
