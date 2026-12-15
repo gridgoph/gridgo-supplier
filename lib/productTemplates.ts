@@ -80,6 +80,7 @@ export type TemplateFacts = {
   flaggedOptionKeys: string[];
   /** The Add products service this listing was saved from (`template.addProductsServiceId`), if any. */
   addProductsServiceId?: string;
+  addProductsExpress?: string;
   /** The spec option group id holding the price table options (`template.groupId`). */
   groupId?: string | null;
   /** Saved option id → stable option key (`template.optionKeys`), for matching saved prices and flags. */
@@ -285,6 +286,7 @@ export function readTemplateFacts(value: unknown): TemplateFacts | null {
       .map(record)
       .map((f) => text(f?.optionKey))
       .filter(Boolean),
+    ...(text(raw.addProductsExpress) ? { addProductsExpress: text(raw.addProductsExpress) } : {}),
     ...(text(raw.addProductsServiceId) ? { addProductsServiceId: text(raw.addProductsServiceId) } : {}),
     ...(groupId ? { groupId } : {}),
     ...(optionKeys ? { optionKeys } : {}),

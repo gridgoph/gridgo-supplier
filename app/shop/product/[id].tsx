@@ -1,3 +1,4 @@
+import { FinishingLink } from "@/components/listing/FinishingLink";
 import { ChevronRight } from "lucide-react-native";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -422,6 +423,7 @@ export default function TemplateProductScreen() {
           ) : null}
 
           <View className="mt-6 gap-2">
+            {canEdit ? <FinishingLink listing={listing} disabled={busy != null} /> : null}
             {offersAnyExpress(listing) ? (
               <LinkRow
                 title={

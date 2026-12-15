@@ -1,3 +1,4 @@
+import { FinishingLink } from "@/components/listing/FinishingLink";
 import { CircleCheck, CircleDashed, Link2 } from "lucide-react-native";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
@@ -943,6 +944,7 @@ export default function ListingScreen() {
 
         {/* 4. Production time */}
         <View onLayout={(event) => (productionY.current = event.nativeEvent.layout.y)}>
+          <FinishingLink listing={listing} disabled={busy} dirty={dirty} />
           <Section
             title="PRODUCTION TIME"
             hint="Counted on your shop's open hours. Changing it moves only the dates of new orders."

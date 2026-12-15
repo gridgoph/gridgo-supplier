@@ -39,6 +39,7 @@ export default function ShopLayout() {
       <Stack.Screen name="check-products" options={{ title: "Check your products" }} />
       <Stack.Screen name="new" options={{ title: "Custom product" }} />
       <Stack.Screen name="[id]/index" options={{ title: "Product" }} />
+      <Stack.Screen name="[id]/finishing" options={{ title: "Finishing and rush" }} />
       <Stack.Screen name="[id]/photos" options={{ title: "Photos" }} />
       <Stack.Screen name="[id]/preview" options={{ title: "What clients see" }} />
       <Stack.Screen name="request-type" options={{ title: "Request a product type" }} />
