@@ -171,8 +171,8 @@ it("says time is up when the minute ran out", async () => {
   const view = await render(<ExpressOfferScreen />);
   await fireEvent.press(await screen.findByTestId("express-alert-accept"));
   expect(await screen.findByText("Time's up")).toBeTruthy();
-  expect(screen.getByText("It went to the next shop.")).toBeTruthy();
-  expect(screen.getByText("Back to To do")).toBeTruthy();
+  expect(screen.getByText("The time to answer this offer ran out.")).toBeTruthy();
+  expect(screen.getByText("Back to Jobs")).toBeTruthy();
   expect(screen.queryByTestId("express-alert-clock")).toBeNull();
   await view.unmount();
 });
@@ -192,7 +192,7 @@ describe("in a browser, where GRIDGO's time cannot be read", () => {
     expect(screen.queryByText("Time's up")).toBeNull();
     expect(screen.getByTestId("express-alert-clock")).toHaveTextContent("Checking…");
     // GRIDGO is asked again, and its own answer ends the minute.
-    expect(await screen.findByText("Back to To do", {}, { timeout: 8000 })).toBeTruthy();
+    expect(await screen.findByText("Back to Jobs", {}, { timeout: 8000 })).toBeTruthy();
     expect(screen.queryByTestId("express-alert-decline")).toBeNull();
     expect((api.getOrder as jest.Mock).mock.calls.length).toBeGreaterThan(2);
     await view.unmount();
@@ -237,17 +237,15 @@ it.each([true, false])("handles a server-confirmed timeout with newOrderFlow ena
   (api.getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled } });
   (api.getOrder as jest.Mock).mockResolvedValue({ ...job, shopAcceptance: { ...job.shopAcceptance, status: "timed_out" } });
   await render(<ExpressOfferScreen />);
-  expect(await screen.findByText(enabled ? "Time's up" : "No longer yours")).toBeTruthy();
-  if (enabled) {
-    expect(screen.getByText("The time to answer this offer ran out.")).toBeTruthy();
-    expect(screen.queryByText(/Someone on your team|went to the next shop/)).toBeNull();
-  }
+  expect(await screen.findByText("Time's up")).toBeTruthy();
+  expect(screen.getByText("The time to answer this offer ran out.")).toBeTruthy();
+  expect(screen.queryByText(/Someone on your team|went to the next shop|New Express order/)).toBeNull();
+  expect(api.getSettings).not.toHaveBeenCalled();
   expect(screen.queryByTestId("express-alert-accept")).toBeNull();
 });
 
 it("does not attribute an unavailable offer to the team without a recorded answer", async () => {
   const job = offer();
-  (api.getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled: true } });
   (api.getOrder as jest.Mock).mockResolvedValue({ ...job, state: "cancelled", shopAcceptance: null });
   await render(<ExpressOfferScreen />);
   expect(await screen.findByText("This offer is no longer available.")).toBeTruthy();

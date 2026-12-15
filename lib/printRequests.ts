@@ -86,6 +86,18 @@ export function currentCounter(deal: Deal) {
   return event?.kind === "message" && !event.mine && event.counterMinor != null ? event : null;
 }
 
+// Without a priced counter ID, an older server or an unfillable request can
+// still show the client's proposal. It can only be answered with a new offer.
+export function unpricedCounter(deal: Deal) {
+  if (deal.currentCounterId || deal.status !== "discussing" || deal.priceMode !== "negotiable") return null;
+  for (let i = deal.events.length - 1; i >= 0; i--) {
+    const event = deal.events[i];
+    if (event.kind !== "message") break;
+    if (event.counterMinor != null) return !event.mine && event.shopPayMinor == null ? event : null;
+  }
+  return null;
+}
+
 export function hasShopPay(amount: unknown): amount is number {
   return typeof amount === "number" && Number.isSafeInteger(amount) && amount >= 0;
 }

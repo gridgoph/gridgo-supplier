@@ -282,9 +282,8 @@ it.each([true, false])("reads the fallback material with newOrderFlow enabled=%s
     }],
   });
   await render(<JobBrief order={job} sections={["make"]} />);
-  expect(await screen.findByText(enabled ? "Matte 150gsm" : "matte_150gsm")).toBeTruthy();
-  if (enabled) {
-    expect(screen.getByText("A5 / Matte 150gsm")).toBeTruthy();
-    expect(screen.queryByText("a5.matte 150gsm")).toBeNull();
-  }
+  expect(screen.getByText("Matte 150gsm")).toBeTruthy();
+  expect(screen.getByText("A5 / Matte 150gsm")).toBeTruthy();
+  expect(screen.queryByText("a5.matte 150gsm")).toBeNull();
+  expect(getSettings).not.toHaveBeenCalled();
 });

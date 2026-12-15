@@ -74,7 +74,7 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
 export function usePrintRequest(id: string) {
   const read = useCallback(() => api.getPrintRequest(id), [id]);
   const { data, missing, error, refresh: reload, applyReply } = useRequestRead(read);
-  const [failure, setFailure] = useState<string | null>(null);
+  const [failure, setFailure] = useState<{ action: ShopReply["action"]; message: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const attempt = useRef<{ input: string; key: string } | null>(null);
@@ -110,8 +110,13 @@ export function usePrintRequest(id: string) {
       return true;
     } catch (e) {
       if (generation !== liveGeneration()) return false;
-      setFailure(printRequestError(e));
-      if (unavailable(e) || (e instanceof api.ApiError && e.status === 409)) await reload();
+      if (unavailable(e) || (e instanceof api.ApiError && e.status === 409)) {
+        const latest = await reload();
+        if (generation !== liveGeneration()) return false;
+        // Another owner may have accepted first. The agreement is the result.
+        if (reply.action === "accept_counter" && latest?.deal.status === "agreed") return false;
+      }
+      setFailure({ action: reply.action, message: printRequestError(e) });
       return false;
     } finally {
       sending.current = false;

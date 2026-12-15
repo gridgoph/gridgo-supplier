@@ -10,7 +10,7 @@ import { useThemeColors } from "@/hooks/useTheme";
 import * as api from "@/lib/api";
 import { formatDueFull } from "@/lib/dates";
 import { toDesignLink } from "@/lib/designLink";
-import { formatPhp, formatPhpShort } from "@/lib/money";
+import { formatPhp } from "@/lib/money";
 import { hasShopPay, orderFlowOn, requestDay, requestState, type PrintRequest, type RequestEvent } from "@/lib/printRequests";
 import { serverNow } from "@/lib/serverClock";
 
@@ -89,29 +89,48 @@ export function RequestFiles({ data, refresh }: {
   );
 }
 
-export function ShopPay({ amount, historical = false }: { amount?: number | null; historical?: boolean }) {
-  if (!hasShopPay(amount)) return null;
+export function ShopPay({ amount, clientTotal, historical = false }: {
+  amount?: number | null;
+  clientTotal?: number | null;
+  historical?: boolean;
+}) {
+  if (hasShopPay(amount)) {
+    return (
+      <Text className={historical ? "text-body font-medium text-text-primary" : "text-h2 font-bold text-success"}>
+        {historical ? "Shop pay" : "You get"} {formatPhp(amount)}
+      </Text>
+    );
+  }
+  if (clientTotal == null) return null;
   return (
-    <Text className={historical ? "text-body font-medium text-text-primary" : "text-h2 font-bold text-text-primary"}>
-      {historical ? "Shop pay" : "You get"} {formatPhp(amount)}
-    </Text>
+    <View className="gap-1">
+      <Text className="text-body font-medium text-text-primary">Client total {formatPhp(clientTotal)}</Text>
+      <Text className="text-caption text-text-secondary">Includes GRIDGO’s fee and any delivery charge.</Text>
+    </View>
   );
 }
 
 export function Discussion({ events }: { events: RequestEvent[] }) {
   return events.map((event) => {
     if (event.kind === "message") {
-      const counter = event.counterMinor != null && event.date
-        ? `${formatPhpShort(event.counterMinor)} total · ${requestDay(event.date)}` : null;
+      const counter = event.counterMinor != null;
       return (
         <View key={event.id} className={event.mine ? "gg-card max-w-full self-end gap-1" : "gg-card max-w-full self-start gap-1"}>
           <Text className="text-caption font-medium text-text-secondary">
             {counter ? "Client counter" : event.mine ? "You" : "Client"}
           </Text>
-          {counter ? <ShopPay amount={event.shopPayMinor} historical /> : null}
-          <Text selectable className="text-body text-text-primary">
-            {counter ?? event.text}
-          </Text>
+          {counter ? (
+            <>
+              <ShopPay amount={event.shopPayMinor} clientTotal={event.counterMinor} historical />
+              {event.readyAt ? (
+                <Text className="text-body text-text-secondary">Ready {formatDueFull(event.readyAt)}</Text>
+              ) : event.date ? (
+                <Text className="text-body text-text-secondary">Requested for {requestDay(event.date)}</Text>
+              ) : null}
+            </>
+          ) : (
+            <Text selectable className="text-body text-text-primary">{event.text}</Text>
+          )}
         </View>
       );
     }
@@ -121,8 +140,7 @@ export function Discussion({ events }: { events: RequestEvent[] }) {
         <Text className="text-caption font-medium text-text-secondary">
           {event.kind === "schedule" ? "New schedule" : "Your offer"} · {status}
         </Text>
-        <ShopPay amount={event.shopPayMinor} historical />
-        <Text className="text-body text-text-secondary">Client total {formatPhpShort(event.totalMinor)}</Text>
+        <ShopPay amount={event.shopPayMinor} clientTotal={event.totalMinor} historical />
         <Text className="text-body text-text-secondary">Ready {formatDueFull(event.readyAt)}</Text>
         {event.note ? <Text className="text-body text-text-primary">{event.note}</Text> : null}
       </View>

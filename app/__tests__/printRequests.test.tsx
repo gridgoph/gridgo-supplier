@@ -118,8 +118,9 @@ it("responds to a counter with a new unit cost or a time only, never accepting t
   reply.mockResolvedValue({ ...current.deal, version: 6 });
   jest.mocked(askDate).mockResolvedValue(new Date(readyAt));
   await render(<PrintRequestScreen />);
-  expect(await screen.findByText("Client counter")).toBeTruthy();
-  expect(screen.getByText(/₱540 total/)).toBeTruthy();
+  expect(await screen.findByText("The client suggests a new price")).toBeTruthy();
+  expect(screen.getByText("Client total ₱540.00")).toBeTruthy();
+  expect(screen.getByText("Send a price offer below.")).toBeTruthy();
   expect(screen.getByText(/Your offer · Replaced/)).toBeTruthy();
   await fireEvent.press(screen.getByText("Price"));
   expect(screen.getByText("Your price per pack of 100")).toBeTruthy();
@@ -321,7 +322,7 @@ it.each(["fixed", "negotiable"] as const)("leads with the shop's pay before and 
   read.mockResolvedValue(agreed);
   await act(async () => { invalidate("notifications"); });
   expect(await screen.findByText("You get ₱628.00")).toBeTruthy();
-  expect(screen.getByText("Client total ₱999.60")).toBeTruthy();
+  expect(screen.queryByText(/Client total|₱999.60/)).toBeNull();
   expect(screen.queryByText("You get ₱700.00")).toBeNull();
 });
 
@@ -346,24 +347,28 @@ it("accepts only the identified counter in one tap, even with a newer message", 
   }).deal);
   await render(<PrintRequestScreen />);
   expect(await screen.findByText("You get ₱628.00")).toBeTruthy();
-  expect(screen.getByText("Client offers up to ₱1,000")).toBeTruthy();
+  expect(screen.getByText("The client suggests a new price")).toBeTruthy();
+  expect(screen.queryByText(/Client total|Client offers up to|₱1,000|₱1,104/)).toBeNull();
   expect(screen.getByText("Shop pay ₱700.00")).toBeTruthy();
   expect(screen.getByText("Thank you")).toBeTruthy();
   await fireEvent.press(screen.getByRole("button", { name: "Accept counter" }));
   expect(reply).toHaveBeenCalledWith("one", 3, { action: "accept_counter", counterId: "proposal" }, expect.any(String));
-  expect(await screen.findByText("Client total ₱999.60")).toBeTruthy();
+  expect(await screen.findByText("Agreed")).toBeTruthy();
+  expect(screen.queryByText(/Client total|₱999.60|₱1,000|₱1,104/)).toBeNull();
   expect(screen.queryByText("Accept counter")).toBeNull();
 });
 
-it("reuses the counter key on retry and withdraws the action on conflict", async () => {
+it.each(["counter_not_current", "offer_not_current"])("reuses the retry key and explains %s", async (error) => {
   read.mockResolvedValueOnce(counter()).mockResolvedValue(counter({ version: 4, currentCounterId: null }));
-  reply.mockRejectedValueOnce(new Error("Offline")).mockRejectedValueOnce(new api.ApiError(409, { error: "offer_not_current" }));
+  reply.mockRejectedValueOnce(new Error("Offline")).mockRejectedValueOnce(new api.ApiError(409, { error }));
   await render(<PrintRequestScreen />);
   await fireEvent.press(await screen.findByText("Accept counter"));
   await fireEvent.press(screen.getByText("Accept counter"));
   expect(reply.mock.calls[1]).toEqual(reply.mock.calls[0]);
   await waitFor(() => expect(screen.queryByText("Accept counter")).toBeNull());
   expect(read).toHaveBeenCalledTimes(2);
+  expect(screen.getByText("This counter is no longer current. Review the latest details.")).toBeTruthy();
+  expect(screen.queryByText(/tell Operations/)).toBeNull();
 });
 
 it.each([null, "unknown", "note"])("never accepts an absent or invalid counter ID (%s)", async (currentCounterId) => {
@@ -378,7 +383,10 @@ it("does not infer pay or allow acceptance when counter terms are missing", asyn
   request.deal.events = request.deal.events.map((event) => ({ ...event, shopPayMinor: null }));
   read.mockResolvedValue(request);
   await render(<PrintRequestScreen />);
-  await screen.findByText("Client counter");
+  await screen.findByText("The client suggests a new price");
+  expect(screen.getByText("Client total ₱1,000.00")).toBeTruthy();
+  expect(screen.getAllByText("Includes GRIDGO’s fee and any delivery charge.").length).toBeGreaterThan(0);
+  expect(screen.getByText("Send a price offer below.")).toBeTruthy();
   expect(screen.queryByText(/You get|Shop pay|Accept counter/)).toBeNull();
   expect(screen.getByText("Price")).toBeTruthy();
 });
@@ -413,4 +421,53 @@ it("does not promise a job is available to print immediately after checkout", as
   await screen.findByText("Order placed");
   expect(screen.getByText("Wait for it to appear in Jobs before printing.")).toBeTruthy();
   expect(screen.queryByText("Sample.pdf")).toBeNull();
+});
+
+it("shows a dropped acceptance beside the button before the job details", async () => {
+  read.mockResolvedValue(counter());
+  reply.mockRejectedValueOnce(new Error("Offline"));
+  await render(<PrintRequestScreen />);
+  await fireEvent.press(await screen.findByText("Accept counter"));
+  await screen.findByText(/Cannot reach GRIDGO/);
+  const [button, notice, title] = screen.getAllByText(/Accept counter|Cannot reach GRIDGO|^Flyers$/);
+  expect(button).toHaveTextContent("Accept counter");
+  expect(notice).toHaveTextContent(/Cannot reach GRIDGO/);
+  expect(title).toHaveTextContent("Flyers");
+  expect(screen.getByRole("button", { name: "Accept counter" })).toBeEnabled();
+});
+
+it("sends one acceptance when the owner taps twice before the answer arrives", async () => {
+  read.mockResolvedValue(counter());
+  let finish!: (deal: Deal) => void;
+  reply.mockImplementationOnce(() => new Promise((resolve) => { finish = resolve; }));
+  await render(<PrintRequestScreen />);
+  const accept = await screen.findByRole("button", { name: "Accept counter" });
+  await fireEvent.press(accept);
+  await fireEvent.press(accept);
+  expect(reply).toHaveBeenCalledTimes(1);
+  expect(accept).toBeDisabled();
+  await act(async () => { finish(counter({ version: 4, status: "agreed", currentCounterId: null }).deal); });
+  expect(screen.getByText("Agreed")).toBeTruthy();
+});
+
+it.each(["request_version_conflict", "counter_not_current"])("clears %s when a second owner already accepted", async (error) => {
+  read.mockResolvedValueOnce(counter()).mockResolvedValue(counter({
+    version: 4, status: "agreed", currentCounterId: null, shopPayMinor: 62800, readyAt: later(),
+  }));
+  reply.mockRejectedValueOnce(new api.ApiError(409, { error }));
+  await render(<PrintRequestScreen />);
+  await fireEvent.press(await screen.findByText("Accept counter"));
+  expect(await screen.findByText("Agreed")).toBeTruthy();
+  expect(screen.getByText("You get ₱628.00")).toBeTruthy();
+  expect(screen.queryByText(/before replying|no longer current|tell Operations/)).toBeNull();
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.queryByText("Accept counter")).toBeNull();
+});
+
+it("explains an older agreement total without offering a price change", async () => {
+  read.mockResolvedValue(detail({ status: "agreed", agreedMinor: 1700, readyAt: later() }));
+  await render(<PrintRequestScreen />);
+  expect(await screen.findByText("Client total ₱17.00")).toBeTruthy();
+  expect(screen.getByText("Includes GRIDGO’s fee and any delivery charge.")).toBeTruthy();
+  expect(screen.queryByText(/You get|Send a price offer/)).toBeNull();
 });

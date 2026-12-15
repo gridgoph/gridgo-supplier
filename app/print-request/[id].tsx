@@ -19,8 +19,8 @@ import { useServerNow } from "@/hooks/useNow";
 import { usePrintRequest } from "@/hooks/usePrintRequests";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { formatDueFull } from "@/lib/dates";
-import { formatPhpShort } from "@/lib/money";
-import { currentCounter, expiryLabel, hasShopPay, offerPrice, offerReply, priceUnit, requestDay, requestState } from "@/lib/printRequests";
+import { formatPhp } from "@/lib/money";
+import { currentCounter, expiryLabel, hasShopPay, offerPrice, offerReply, priceUnit, requestDay, requestState, unpricedCounter } from "@/lib/printRequests";
 import { specName } from "@/lib/productionSpecs";
 import { serverNow } from "@/lib/serverClock";
 
@@ -81,8 +81,8 @@ function Request({ id }: { id: string }) {
     control.options.find((option) => option.id === job.specs[control.key])?.label,
   );
   const reviewable = job.files.length > 0 && selections.length > 0 && selections.every(Boolean);
-  const counter = currentCounter(deal);
-  const canAccept = counter && reviewable && deal.fileChecked && hasShopPay(counter.shopPayMinor)
+  const counter = currentCounter(deal) ?? unpricedCounter(deal);
+  const canAccept = counter && counter.id === deal.currentCounterId && reviewable && deal.fileChecked && hasShopPay(counter.shopPayMinor)
     && counter.readyAt && Number.isFinite(Date.parse(counter.readyAt));
   const AcceptButton = quote || message.trim() ? SecondaryButton : PrimaryButton;
 
@@ -91,7 +91,7 @@ function Request({ id }: { id: string }) {
     const { reply } = offerReply(quote, price, ready, note, serverNow());
     if (!reply) return;
     const rate = reply.action === "schedule" ? (hasOffer ? "your last rate" : "your listed price")
-      : reply.action === "offer" && reply.unitMinor ? `${formatPhpShort(reply.unitMinor)} ${unit}` : "your listed price";
+      : reply.action === "offer" && reply.unitMinor ? `${formatPhp(reply.unitMinor)} ${unit}` : "your listed price";
     const sent = await send(reply, {
       question: quote === "offer" ? "Send this offer?" : "Send this schedule?",
       consequence: `Ready ${formatDueFull(ready.toISOString())} at ${rate}. GRIDGO calculates the client total.`,
@@ -109,7 +109,7 @@ function Request({ id }: { id: string }) {
     <View className="flex-1 bg-canvas" style={{ paddingBottom: insets.bottom }}>
       <FormScrollView contentClassName="gap-4 p-4" refreshControl={<RefreshControl {...pull} />}>
         {error ? <ErrorNotice message={error} onRetry={() => void refresh()} /> : null}
-        <View className="gap-1">
+        <View className="gap-3">
           <View className="flex-row flex-wrap items-center justify-between gap-2">
             <StatusChip
               inkLabel
@@ -121,11 +121,8 @@ function Request({ id }: { id: string }) {
           </View>
           {counter ? (
             <View className="gg-card gap-2">
-              <Text className="text-caption font-medium text-text-secondary">Client counter</Text>
-              <ShopPay amount={counter.shopPayMinor} />
-              {counter.counterMinor != null ? (
-                <Text className="text-body text-text-secondary">Client offers up to {formatPhpShort(counter.counterMinor)}</Text>
-              ) : null}
+              <Text className="text-body font-medium text-text-primary">The client suggests a new price</Text>
+              <ShopPay amount={counter.shopPayMinor} clientTotal={counter.counterMinor} />
               {counter.readyAt ? (
                 <Text className="text-body text-text-primary">Ready {formatDueFull(counter.readyAt)}</Text>
               ) : counter.date ? (
@@ -135,17 +132,21 @@ function Request({ id }: { id: string }) {
                 <AcceptButton label="Accept counter" disabled={busy} onPress={() => void send({
                   action: "accept_counter", counterId: counter.id,
                 })} />
+              ) : reviewable && deal.fileChecked ? (
+                <Text className="text-body text-text-secondary">Send a price offer below.</Text>
               ) : null}
             </View>
-          ) : !deal.currentCounterId ? <ShopPay amount={deal.shopPayMinor} /> : null}
-          <Text className="text-h2 font-bold text-text-primary" accessibilityRole="header">{job.service.name}</Text>
-          {!editable ? (
-            <View className="gg-card gap-1">
-              <Text className="text-body-lg font-bold text-text-primary">Ready {formatDueFull(deal.readyAt)}</Text>
-              {deal.agreedMinor != null ? <Text className="text-body text-text-secondary">Client total {formatPhpShort(deal.agreedMinor)}</Text> : null}
+          ) : !editable ? (
+            <View className="gg-card gap-2">
+              <ShopPay amount={deal.shopPayMinor} clientTotal={deal.agreedMinor} />
+              <Text className="text-body-lg font-medium text-text-primary">Ready {formatDueFull(deal.readyAt)}</Text>
               <Text className="text-body text-text-secondary">Waiting for the client to check out.</Text>
             </View>
-          ) : null}
+          ) : !deal.currentCounterId ? <ShopPay amount={deal.shopPayMinor} /> : null}
+          {editable && failure?.action === "accept_counter" ? <ErrorNotice message={failure.message} announce /> : null}
+        </View>
+        <View className="gap-1">
+          <Text className="text-h3 font-bold text-text-primary" accessibilityRole="header">{job.service.name}</Text>
           <Text className="text-body-lg font-medium text-text-primary">
             {job.quantity} {job.service.quantityUnit} · {fulfillmentMode === "pickup" ? "Pickup" : "Delivery"}
           </Text>
@@ -211,7 +212,7 @@ function Request({ id }: { id: string }) {
             )}
           </View>
         ) : null}
-        {failure ? <ErrorNotice message={failure} announce /> : null}
+        {failure && failure.action !== "accept_counter" ? <ErrorNotice message={failure.message} announce /> : null}
         {editable ? (
           <SecondaryButton label="Decline request" disabled={busy} onPress={() => void send({ action: "decline" }, {
             question: "Decline this request?", consequence: "This closes the request and withdraws any offer.",

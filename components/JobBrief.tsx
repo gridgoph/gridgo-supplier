@@ -20,7 +20,6 @@ import { SpecRow } from "@/components/SpecRow";
 import { StatusChip } from "@/components/StatusChip";
 import { motion } from "@/constants/theme";
 import { useThemeColors } from "@/hooks/useTheme";
-import { useOrderFlowEnabled } from "@/hooks/useOrderFlowEnabled";
 import { formatPhp, type Order } from "@/lib/api";
 import { formatDeadlineFull, formatTimelineAt } from "@/lib/dates";
 import { custodyForOrder } from "@/lib/handoff";
@@ -171,10 +170,6 @@ function SectionBody({
   dispatchClosed: boolean;
   onAddProof?: (code: string) => void;
 }) {
-  const orderFlow = useOrderFlowEnabled(id === "make" && Boolean(
-    order.jobDetails?.material?.includes("_") || order.productionItems?.some((item) =>
-      item.structuredSpec?.box || item.options?.some((option) => option.label?.includes("_"))),
-  ));
   switch (id) {
     case "make": {
       const items = orderProductionItems(order);
@@ -183,7 +178,7 @@ function SectionBody({
       return (
         <View className="gap-3">
           {items.map((item) => {
-            const rows = productionSpecRows(item, orderFlow);
+            const rows = productionSpecRows(item);
             // GRIDGO names the material even where the line's own spec did not;
             // a line with none says so rather than leaving the row out.
             const material =
@@ -208,7 +203,7 @@ function SectionBody({
                     muted={spec.value === NOT_SPECIFIED}
                   />
                 ))}
-                {material ? <SpecRow label="Material" value={orderFlow ? specName(material) : material} muted={material === NOT_SPECIFIED} /> : null}
+                {material ? <SpecRow label="Material" value={specName(material)} muted={material === NOT_SPECIFIED} /> : null}
                 <PrintLayoutSpec item={item} />
                 <CoverSpineSpec item={item} />
                 {colour

@@ -40,3 +40,10 @@ it("writes the card spec once, not as a code and then a name (UX review S-05)", 
   expect(orderSpecSummary({ id: "o1", title: "Cards", quantity: 1, size: "", material: "", productionItems: [card] }))
     .toBe("1 × Standard · matte 150gsm");
 });
+
+it("shows a coded option as words and keeps the box when there is no option name", () => {
+  const line = { ...item, structuredSpec: { box: "matte_150gsm" } };
+  expect(productionSpecRows({ ...line, options: [{ groupName: "Paper", label: "matte_150gsm" }] }))
+    .toContainEqual({ label: "Paper", value: "Matte 150gsm" });
+  expect(productionSpecRows({ ...line, options: [] })).toContainEqual({ label: "Box", value: "matte 150gsm" });
+});
