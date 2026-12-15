@@ -16,6 +16,7 @@ import * as api from "@/lib/api";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { canGiveBack, giveBackLine, giveBackWindow } from "@/lib/homePrinter";
 import { useHomePrinter } from "@/store/homePrinter";
+import { shopFailureRefund } from "@/lib/shopRecovery";
 import { askConfirm } from "@/store/sheets";
 
 const REASONS = [
@@ -30,7 +31,7 @@ type ReasonId = (typeof REASONS)[number]["value"];
 /**
  * Giving an accepted Express job back, for a home printer (gridgo-api#412 §9).
  *
- * GRIDGO sends it to the next printer at the same price. Inside the first
+ * Held payments are refunded. Other jobs go to the next printer. Inside the first
  * minutes after accepting it costs nothing, and the screen says until when;
  * after that it is a late give-back, said plainly and without blame. The
  * reason is required by GRIDGO. Nothing here is yellow until the printer
@@ -45,9 +46,11 @@ export default function GiveBackScreen() {
   const [reason, setReason] = useState<ReasonId | null>(null);
   const [detail, setDetail] = useState("");
   const [showErrors, setShowErrors] = useState(false);
+  const refund = shopFailureRefund(job);
+  const outcome = refund ?? "GRIDGO sends it to the next printer at the same price.";
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [done, setDone] = useState<{ free: boolean } | null>(null);
+  const [done, setDone] = useState<{ free: boolean; refund: string | null } | null>(null);
 
   const window = job ? giveBackWindow(job, now) : { free: false, freeUntil: null };
 
@@ -60,9 +63,7 @@ export default function GiveBackScreen() {
     const free = giveBackWindow(job).free;
     const ok = await askConfirm({
       question: `Give back ${job.title}?`,
-      consequence: free
-        ? "GRIDGO sends it to the next printer at the same price. This one is free."
-        : "GRIDGO sends it to the next printer at the same price. It counts as a late give-back this week.",
+      consequence: `${outcome} ${free ? "This one is free." : "It counts as a late give-back this week."}`,
       confirmLabel: "Give it back",
       cancelLabel: "Keep this job",
     });
@@ -72,7 +73,7 @@ export default function GiveBackScreen() {
     const label = REASONS.find((r) => r.value === reason)?.label ?? "Another reason";
     try {
       await api.giveBackExpress(job.id, detail.trim() ? `${label}: ${detail.trim()}` : label);
-      setDone({ free: giveBackWindow(job).free });
+      setDone({ free: giveBackWindow(job).free, refund });
       void useHomePrinter.getState().load();
     } catch (e) {
       setActionError(humanizeApiError(e, offlineMessage("give this job back")));
@@ -89,7 +90,7 @@ export default function GiveBackScreen() {
         onRetry={() => void reload()}
         title="Given back"
         subject={job?.title}
-        lede="GRIDGO is sending it to the next printer at the same price."
+        lede={done.refund ?? "GRIDGO is sending it to the next printer at the same price."}
         footer={<PrimaryButton label="Go to To do" onPress={() => router.navigate("/(tabs)/home")} />}
       >
         <View className="gg-panel gap-1">
@@ -112,7 +113,7 @@ export default function GiveBackScreen() {
       onRetry={() => void reload()}
       title="Give this job back"
       subject={job?.title}
-      lede="GRIDGO sends it to the next printer at the same price."
+      lede={outcome}
       actionError={actionError}
       footer={
         available ? (
