@@ -5,7 +5,7 @@ import * as Haptics from "expo-haptics";
 import { audio } from "@/constants/audio";
 import { playAlertSting } from "@/lib/brandSound";
 import { expressAlertHref } from "@/lib/expressAlert";
-import { liveGeneration, subscribeLive } from "@/lib/live";
+import { subscribeLiveGeneration } from "@/lib/live";
 import { useExpressAlert } from "@/store/expressAlert";
 import { useSetupNudge } from "@/store/setupNudge";
 import { useSession } from "@/store/session";
@@ -39,14 +39,7 @@ export function useExpressAlertScreen(enabled: boolean): void {
   }, [enabled, navigationReady, pending, open]);
 
   // Another account on this phone never inherits an offer.
-  useEffect(() => {
-    let generation = liveGeneration();
-    return subscribeLive(() => {
-      if (generation === liveGeneration()) return;
-      generation = liveGeneration();
-      useExpressAlert.getState().reset();
-    });
-  }, []);
+  useEffect(() => subscribeLiveGeneration(() => useExpressAlert.getState().reset()), []);
   useEffect(() => {
     if (!userId) useExpressAlert.getState().reset();
   }, [userId]);

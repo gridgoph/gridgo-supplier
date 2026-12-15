@@ -1,3 +1,4 @@
+import { liveGeneration } from "@/lib/live";
 import { create } from "zustand";
 
 import {
@@ -54,7 +55,7 @@ type GuidedSignupState = {
 // Screens and the steps all read on focus; one read in flight serves them all.
 let loading: Promise<Mode> | null = null;
 // The sample photos are finished quietly by whichever screen reads first.
-let addingPhotos = false;
+let addingPhotos: number | null = null;
 
 export const useGuidedSignup = create<GuidedSignupState>()((set, get) => ({
   mode: "unknown",
@@ -86,7 +87,9 @@ export const useGuidedSignup = create<GuidedSignupState>()((set, get) => ({
     return get().mode;
   },
   loadShop: async () => {
+    const generation = liveGeneration();
     const read = await loadShopSignup();
+    if (generation !== liveGeneration()) return null;
     if (read.status !== "ok") {
       set({ shopRead: true });
       return get().signup;
@@ -94,22 +97,23 @@ export const useGuidedSignup = create<GuidedSignupState>()((set, get) => ({
     set({ signup: read.signup, payoutStatus: read.payoutStatus, shopRead: true });
     // GRIDGO's last step is a sample photo on every generated listing. It is
     // the app's to do, not the shop's, so it runs on every read until done.
-    if (read.signup?.nextStep === "listing_photos" && !addingPhotos) {
-      addingPhotos = true;
+    if (read.signup?.nextStep === "listing_photos" && addingPhotos !== generation) {
+      addingPhotos = generation;
       void addSamplePhotos()
         .then(async (added) => {
-          if (!added) return;
+          if (!added || generation !== liveGeneration()) return;
           const again = await loadShopSignup();
-          if (again.status === "ok") set({ signup: again.signup, payoutStatus: again.payoutStatus });
+          if (generation === liveGeneration() && again.status === "ok") set({ signup: again.signup, payoutStatus: again.payoutStatus });
         })
         .finally(() => {
-          addingPhotos = false;
+          if (addingPhotos === generation) addingPhotos = null;
         });
     }
     // The consent wording and page rates live on the draft read, which the
     // signed-in shop can still make. Only fetched once.
     if (read.signup && !get().terms) {
       const terms = await loadGuidedSignup();
+      if (generation !== liveGeneration()) return null;
       if (terms.status === "ok") set({ terms: terms.terms, mode: "guided" });
     }
     return read.signup;

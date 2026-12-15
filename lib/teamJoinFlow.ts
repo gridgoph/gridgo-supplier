@@ -2,7 +2,7 @@ import { router, type Href } from "expo-router";
 
 import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
-import { STALE_CODE_ERRORS } from "@/lib/shopTeam";
+import { STALE_CODE_ERRORS, type ShopSummary } from "@/lib/shopTeam";
 import { useSession } from "@/store/session";
 import { useTeamJoin } from "@/store/teamJoin";
 
@@ -23,12 +23,18 @@ export function isStaleCode(error: unknown): boolean {
 }
 
 /** In: the team's jobs once active; an older invite waits for the owner. */
-export async function enterJoinedShop(): Promise<void> {
-  await useSession.getState().recheckTeam();
+export async function enterJoinedShop(shop: ShopSummary | null, afterSelection?: () => Promise<void>): Promise<void> {
+  if (shop?.status === "active") {
+    await useSession.getState().switchShop(shop.id);
+  } else {
+    await useSession.getState().recheckTeam();
+  }
   if (useSession.getState().identity.kind === "team_pending") router.replace("/team-waiting");
   else router.replace("/");
   // After leaving: the profile step reads the held code while it is on screen.
   useTeamJoin.getState().clear();
+  // The optional photo must never redirect someone already working in the shop.
+  if (shop?.status === "active") void afterSelection?.();
 }
 
 /** What reading a code found: a role QR (profile step opened), an older invite to confirm, or a refusal. */

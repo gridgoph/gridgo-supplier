@@ -3,6 +3,7 @@ import { Platform } from "react-native";
 
 import * as api from "@/lib/api";
 import { newUploadItem, uploadFile, type UploadItem } from "@/lib/files";
+import { liveGeneration } from "@/lib/live";
 import { normalizeListings } from "@/lib/listings";
 import type { PickedDocument } from "@/store/signupDraft";
 
@@ -40,6 +41,7 @@ async function sampleItem(key: string): Promise<UploadItem | null> {
 
 /** Give each listing without a photo GRIDGO's sample. Returns how many were given one. */
 export async function addSamplePhotos(): Promise<number> {
+  const generation = liveGeneration();
   let listings;
   try {
     listings = normalizeListings(await api.listCatalogItems({ limit: 50 }));
@@ -49,10 +51,12 @@ export async function addSamplePhotos(): Promise<number> {
   const bare = listings.filter((listing) => !listing.photos.length);
   let added = 0;
   for (const listing of bare) {
+    if (generation !== liveGeneration()) break;
     try {
       const item = await sampleItem(`sample-${listing.id}`);
-      if (!item) break;
+      if (!item || generation !== liveGeneration()) break;
       const uploaded = await uploadFile(item, "catalog_item_photo", () => {});
+      if (generation !== liveGeneration()) break;
       if (!uploaded.ok) continue;
       await api.attachCatalogItemPhoto(uploaded.fileId, listing.id, 0);
       added += 1;

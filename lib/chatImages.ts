@@ -1,5 +1,7 @@
 import { Platform } from "react-native";
 
+import { shopHeaders } from "@/lib/shopContext";
+import { assertLiveGeneration, liveGeneration } from "@/lib/live";
 import { withSystemPicker } from "@/lib/sharedDevice";
 import * as api from "@/lib/api";
 import { ApiError } from "@/lib/apiErrors";
@@ -26,17 +28,17 @@ export function validateChatImageAsset(asset: {
   return null;
 }
 
-export async function pickChatImages(): Promise<Array<{
+export async function pickChatImages(): Promise<{
   uri: string;
   name: string;
   mimeType: string;
   size: number | null;
-}>> {
+}[]> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const ImagePicker = require("expo-image-picker") as {
     launchImageLibraryAsync: (options: Record<string, unknown>) => Promise<{
       canceled: boolean;
-      assets?: Array<{ uri: string; fileName?: string | null; mimeType?: string | null; fileSize?: number | null }>;
+      assets?: { uri: string; fileName?: string | null; mimeType?: string | null; fileSize?: number | null }[];
     }>;
   };
   const picked = await withSystemPicker(() => ImagePicker.launchImageLibraryAsync({
@@ -54,18 +56,18 @@ export async function pickChatImages(): Promise<Array<{
 }
 
 /** One photo from the camera, or none when the shop backs out. */
-export async function takeChatPhoto(): Promise<Array<{
+export async function takeChatPhoto(): Promise<{
   uri: string;
   name: string;
   mimeType: string;
   size: number | null;
-}>> {
+}[]> {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
   const ImagePicker = require("expo-image-picker") as {
     requestCameraPermissionsAsync: () => Promise<{ granted: boolean }>;
     launchCameraAsync: (options: Record<string, unknown>) => Promise<{
       canceled: boolean;
-      assets?: Array<{ uri: string; fileName?: string | null; mimeType?: string | null; fileSize?: number | null }>;
+      assets?: { uri: string; fileName?: string | null; mimeType?: string | null; fileSize?: number | null }[];
     }>;
   };
   const permission = await ImagePicker.requestCameraPermissionsAsync();
@@ -97,6 +99,7 @@ async function postChatFile(
   noun: string,
   onProgress?: ChatUploadProgress,
 ): Promise<{ status: number; data: { file?: { fileId?: unknown }; error?: unknown } | null }> {
+  const generation = liveGeneration();
   // A big camera photo is made smaller first (`lib/photoPlan.ts`); a PDF is not.
   const shrunk = await preparePhoto({ ...asset, size: asset.size ?? null }, purpose);
   asset = { ...asset, uri: shrunk.uri, name: shrunk.name, mimeType: shrunk.mimeType ?? asset.mimeType };
@@ -115,6 +118,7 @@ async function postChatFile(
     } as unknown as Blob);
   }
   // The shop-phone turn this upload belongs to (report F315793B).
+  assertLiveGeneration(generation);
   const turn = api.currentWorkerToken();
   // Expo 57's fetch rejects React Native's URI form parts; XHR streams them.
   const response = await new Promise<{ status: number; text: string }>((resolve, reject) => {
@@ -124,9 +128,10 @@ async function postChatFile(
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     if (turn) xhr.setRequestHeader("X-GRIDGO-Worker-Token", turn);
     xhr.setRequestHeader("X-GRIDGO-Role", "supplier");
+    for (const [key, value] of Object.entries(shopHeaders())) xhr.setRequestHeader(key, value);
     if (onProgress && xhr.upload) {
       xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+        if (generation === liveGeneration() && event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
       };
     }
     xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
@@ -135,6 +140,7 @@ async function postChatFile(
     xhr.onabort = () => reject(new Error(`The ${noun} upload was cancelled. Try again.`));
     xhr.send(form);
   });
+  assertLiveGeneration(generation);
   let data: { file?: { fileId?: unknown }; error?: unknown } | null = null;
   try {
     data = JSON.parse(response.text) as typeof data;

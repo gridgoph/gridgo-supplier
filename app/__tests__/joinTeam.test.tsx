@@ -1,5 +1,16 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 
+import { router } from "expo-router";
+import AccountScreen from "@/app/account";
+import JoinProfileScreen from "@/app/join-profile";
+import JoinTeamScreen from "@/app/join-team";
+import TeamWaitingScreen from "@/app/team-waiting";
+import { JobTimeline } from "@/components/JobTimeline";
+import * as api from "@/lib/api";
+import { enterJoinedShop } from "@/lib/teamJoinFlow";
+import { useSession } from "@/store/session";
+import { useTeamJoin } from "@/store/teamJoin";
+
 let mockSignedIn = true;
 jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ isLoaded: true, isSignedIn: mockSignedIn }),
@@ -15,7 +26,7 @@ jest.mock("expo-camera", () => ({
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), replace: jest.fn(), back: jest.fn(), navigate: jest.fn() },
   useFocusEffect: (callback: () => void) => {
-    const { useEffect } = require("react");
+    const { useEffect } = jest.requireActual("react");
     useEffect(() => callback(), [callback]);
   },
 }));
@@ -27,20 +38,11 @@ jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   discoverShopInvites: jest.fn(),
   claimShopInvite: jest.fn(),
+  selectShop: jest.fn(),
   previewShopInvite: jest.fn(),
   updateTeamSelf: jest.fn(async () => undefined),
   me: jest.fn(),
 }));
-
-import { router } from "expo-router";
-import AccountScreen from "@/app/account";
-import JoinProfileScreen from "@/app/join-profile";
-import JoinTeamScreen from "@/app/join-team";
-import TeamWaitingScreen from "@/app/team-waiting";
-import { JobTimeline } from "@/components/JobTimeline";
-import * as api from "@/lib/api";
-import { useSession } from "@/store/session";
-import { useTeamJoin } from "@/store/teamJoin";
 
 const TOKEN = "tokenTOKENtoken_tokenTOKENtoken_tokenTOKEN1";
 const inTwoDays = () => new Date(Date.now() + 47.5 * 3_600_000).toISOString();
@@ -176,10 +178,30 @@ describe("step 3: the staff profile", () => {
       fireEvent.press(screen.getByText("Join the team"));
     });
     expect(api.claimShopInvite).toHaveBeenCalledWith({ token: TOKEN }, "Joan");
+    expect(api.selectShop).toHaveBeenCalledWith("supplier_123");
+    expect((api.selectShop as jest.Mock).mock.invocationCallOrder[0]).toBeLessThan((api.me as jest.Mock).mock.invocationCallOrder[0]);
     expect(api.updateTeamSelf).not.toHaveBeenCalled();
     expect(useSession.getState().identity.kind).toBe("supplier");
     expect(router.replace).toHaveBeenCalledWith("/");
     expect(useTeamJoin.getState().token).toBeNull();
+  });
+
+  it("opens the invited shop over the owner’s shop or a previous selection, retrying only selection", async () => {
+    useSession.getState().adoptClerkUser({ ...pendingBootstrap, shopId: "previous", shopRole: "owner", shopStatus: "active" });
+    (api.claimShopInvite as jest.Mock).mockResolvedValue({ id: "supplier_123", name: "Print Shop", role: "staff", status: "active" });
+    (api.selectShop as jest.Mock).mockRejectedValueOnce(new Error("offline"));
+    (api.me as jest.Mock).mockResolvedValue({ ...pendingBootstrap, shopStatus: "active" });
+    await render(<JoinProfileScreen />);
+    await act(async () => { fireEvent.press(screen.getByText("Join the team")); });
+    expect(screen.getByText(/You joined Print Shop/)).toBeTruthy();
+    expect(api.me).not.toHaveBeenCalled();
+    expect(router.replace).not.toHaveBeenCalled();
+    expect(useSession.getState().user?.shopId).toBe("previous");
+    await act(async () => { fireEvent.press(screen.getByText("Open shop")); });
+    expect(api.claimShopInvite).toHaveBeenCalledTimes(1);
+    expect(api.selectShop).toHaveBeenCalledTimes(2);
+    expect(api.me).toHaveBeenCalledWith({ shopId: "supplier_123" });
+    expect(useSession.getState().user).toMatchObject({ shopId: "supplier_123", shopRole: "staff" });
   });
 
   it("names a Manager's profile as a Manager's", async () => {
@@ -265,4 +287,21 @@ describe("a Staff member's account", () => {
       expect(screen.queryByText(ownerOnly)).toBeNull();
     }
   });
+});
+
+it("enters the shop before the optional photo sends and never redirects on completion", async () => {
+  (api.me as jest.Mock).mockResolvedValue({ ...pendingBootstrap, shopStatus: "active" });
+  useTeamJoin.getState().holdToken(TOKEN);
+  let finish!: () => void;
+  const upload = new Promise<void>((resolve) => { finish = resolve; });
+  let started!: () => void;
+  const uploading = new Promise<void>((resolve) => { started = resolve; });
+  const photo = () => { started(); return upload; };
+  const joining = enterJoinedShop({ id: "supplier_123", name: "Print Shop", role: "staff", status: "active" }, photo);
+  await uploading;
+  expect(router.replace).toHaveBeenCalledWith("/");
+  expect(useTeamJoin.getState().token).toBeNull();
+  finish();
+  await joining;
+  expect(router.replace).toHaveBeenCalledTimes(1);
 });

@@ -48,6 +48,7 @@ import { sheetScreenOptions, stackScreenOptions } from "@/lib/navigationOptions"
 import { resolveClerkPublishableKey } from "@/lib/clerk";
 import { bounceToIsolatedDevWebHost, GRIDGO_DEV_WEB_HOST } from "@/lib/devWebHost";
 import { launchedFromNotification } from "@/lib/expoNotifications";
+import { shopAccountKey } from "@/lib/shopContext";
 import { useAppUpdate } from "@/store/appUpdate";
 import { legalGateFor, useLegalConsent } from "@/store/legalConsent";
 import { usePushPrompt } from "@/store/pushPrompt";
@@ -210,7 +211,7 @@ function RootStack({ introDone }: { introDone: boolean }) {
   // Whether GRIDGO has terms waiting for this shop, on every sign-in and every
   // return to the app. Launch and the guards below read the answer.
   useLegalGate();
-  const legal = useLegalConsent((s) => legalGateFor(s, user?.id));
+  const legal = useLegalConsent((s) => legalGateFor(s, shopAccountKey(user)));
   const legalBlocked = signedIn && legal === "blocked";
   // The ordinary signed-in app: open unless terms are waiting.
   const floorOpen = signedIn && !legalBlocked;

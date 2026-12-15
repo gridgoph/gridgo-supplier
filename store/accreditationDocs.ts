@@ -1,5 +1,10 @@
-import { create } from "zustand";
+import { useSyncExternalStore } from "react";
+import { createStore, useStore } from "zustand";
 import { persist } from "zustand/middleware";
+
+import { liveGeneration, subscribeLiveGeneration } from "@/lib/live";
+import { shopAccountKey } from "@/lib/shopContext";
+import { useSession } from "@/store/session";
 
 import { uploadKeyFor } from "@/lib/files";
 import { createPersistStorage } from "@/lib/persistStorage";
@@ -56,11 +61,13 @@ function patchEntry(
   return { ...entries, [kind]: { ...current, ...next } };
 }
 
-let sending = false;
-const attempts = new Map<DocumentKind, AbortController>();
-
-export const useAccreditationDocs = create<AccreditationDocsState>()(
-  persist(
+// An older queue has no owner. Never send those papers under a guessed login.
+function createQueue(account: string | null) {
+  const generation = liveGeneration();
+  const current = () => account != null && generation === liveGeneration();
+  let sending = false;
+  const attempts = new Map<DocumentKind, AbortController>();
+  const store = createStore<AccreditationDocsState>()(persist(
     (set, get) => ({
       entries: {},
       hydrated: false,
@@ -90,10 +97,11 @@ export const useAccreditationDocs = create<AccreditationDocsState>()(
       send: async () => {
         // One pass at a time. A second caller (the screen refocusing while the
         // first pass runs) would otherwise upload the same permit twice.
-        if (sending) return;
+        if (sending || !current()) return;
         sending = true;
         try {
           for (const definition of VERIFICATION_DOCUMENTS) {
+            if (!current()) return;
             const kind = definition.kind;
             const entry = get().entries[kind];
             if (!entry || entry.stage === "sent" || entry.stage === "sending" || entry.needsReplacement) continue;
@@ -108,8 +116,9 @@ export const useAccreditationDocs = create<AccreditationDocsState>()(
             }));
             try {
               const outcome = await sendDocument(kind, picked, (progress) => {
-                set((s) => ({ entries: patchEntry(s.entries, kind, uploadKey, { progress }) }));
+                if (current()) set((s) => ({ entries: patchEntry(s.entries, kind, uploadKey, { progress }) }));
               }, { signal: attempt.signal });
+              if (!current()) return;
 
               set((s) => ({
                 entries: patchEntry(s.entries, kind, uploadKey, {
@@ -143,7 +152,8 @@ export const useAccreditationDocs = create<AccreditationDocsState>()(
       markHydrated: () => set({ hydrated: true }),
     }),
     {
-      name: "gridgo.supplier.accreditationDocs",
+      name: `gridgo.supplier.accreditationDocs.${account}`,
+      skipHydration: !account,
       storage: createPersistStorage<AccreditationDocsState>(),
       partialize: (state) =>
         ({
@@ -158,12 +168,33 @@ export const useAccreditationDocs = create<AccreditationDocsState>()(
             ]),
           ),
         }) as AccreditationDocsState,
-      onRehydrateStorage: () => () => {
-        useAccreditationDocs.getState().markHydrated();
+      onRehydrateStorage: (initial) => (state) => {
+        if (current()) (state ?? initial).markHydrated();
       },
     },
-  ),
-);
+  ));
+  return {
+    store,
+    abort: () => {
+      for (const attempt of attempts.values()) attempt.abort();
+    },
+  };
+}
+
+// Keep sending across screen changes, but stop immediately on a shop change.
+// Restoring the first shop reopens only its own saved queue.
+let queue = createQueue(shopAccountKey(useSession.getState().user));
+subscribeLiveGeneration(() => {
+  queue.abort();
+  queue = createQueue(shopAccountKey(useSession.getState().user));
+});
+
+const currentStore = () => queue.store;
+
+export function useAccreditationDocs<T>(select: (state: AccreditationDocsState) => T): T {
+  const store = useSyncExternalStore(subscribeLiveGeneration, currentStore, currentStore);
+  return useStore(store, select);
+}
 
 /** One line on where the whole queue stands, for the accreditation screen. */
 export function describeDocumentQueue(

@@ -39,6 +39,7 @@ import { loadBoard } from "@/lib/listingsApi";
 import { isTightBeforeAccepting } from "@/lib/scheduling";
 import { expressStalled, missedJobsPaused, statusPillLabel } from "@/lib/shopStatus";
 import { MissedJobsPaused } from "@/components/jobs/MissedJobsPaused";
+import { shopAccountKey } from "@/lib/shopContext";
 import { useAlertsStore } from "@/store/alerts";
 import { canRunShop, isMatchable, isShopOwner, isShopStaff, useSession } from "@/store/session";
 import { useSetupNudgeCheck } from "@/hooks/useSetupNudgeCheck";
@@ -327,7 +328,7 @@ export default function HomeScreen() {
   // an older shop gets one missing item at a time (report 2EBCAAF0).
   useSetupResume(canRunShop(user));
   // Not over an offer, and not while Home already says to set Documents prices: one message at a time.
-  useSetupNudgeCheck(readiness, user?.id ?? null, isShopOwner(user) && !setupPending && !offerPending && !askPriceBanner);
+  useSetupNudgeCheck(readiness, shopAccountKey(user), isShopOwner(user) && !setupPending && !offerPending && !askPriceBanner);
   useTourAutoStart(!setupPending && (waitingOnOps || (loaded && !error && jobs.length === 0)));
 
   const board = boardOpen ? boardPrompt(listings, services, !waitingOnOps) : null;

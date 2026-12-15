@@ -115,7 +115,9 @@ export const useCall = create<CallStore>((set, get) => {
 
     async start(orderId, riderFirstName) {
       if (live()) return;
+      const generation = liveGeneration();
       const mic = await get().readMic();
+      if (generation !== liveGeneration()) return;
       if (mic !== "granted") {
         // The screen explains and asks; nothing reaches GRIDGO until the shop says yes.
         session = null;
@@ -227,7 +229,7 @@ export const useCall = create<CallStore>((set, get) => {
     reset() {
       session?.dispose();
       session = null;
-      set({ snapshot: null, rung: [], presented: null });
+      set({ snapshot: null, rung: [], presented: null, screenOpen: false });
     },
   };
 });

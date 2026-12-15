@@ -11,7 +11,7 @@ import {
   isAlreadySignedInError,
   isExistingEmailError,
 } from "@/lib/clerk";
-import { clerkOffersPhoneNumbers } from "@/lib/clerkPhone";
+import { clerkOffersPhoneNumbers, PHONE_CHECK_FAILED } from "@/lib/clerkPhone";
 import { continuationAfterSignUp } from "@/lib/clerkSignUp";
 import { applyRoute } from "@/lib/onboardingSteps";
 import { resumeRoute } from "@/lib/shopOnboarding";
@@ -34,7 +34,7 @@ export function useApplyEntry() {
   const [entering, setEntering] = useState(false);
   const [entryError, setEntryError] = useState<string | null>(null);
 
-  const enter = useCallback(async (): Promise<boolean> => {
+  const enter = useCallback(async (phoneEnabled?: boolean): Promise<boolean> => {
     setEntering(true);
     setEntryError(null);
     try {
@@ -60,10 +60,17 @@ export function useApplyEntry() {
       // A home printer stays here either way: the older steps would open a print shop.
       const local0 = useSignupDraft.getState().draft.eligibility;
       const home = local0?.shopKind === "home_printer" || signup?.steps.eligibility?.shopKind === "home_printer";
-      if (!home && !signup?.steps.shop && (await clerkOffersPhoneNumbers(clerk.publishableKey)) === false) {
-        useGuidedSignup.setState({ mode: "legacy" });
-        router.replace(applyRoute(useSignupDraft.getState().draft, { clerkSession: true }));
-        return true;
+      if (!signup?.steps.shop && !signup?.supplierId) {
+        const enabled = phoneEnabled ?? await clerkOffersPhoneNumbers(clerk.publishableKey);
+        if (enabled === null) {
+          setEntryError(PHONE_CHECK_FAILED);
+          return false;
+        }
+        if (!enabled && !home) {
+          useGuidedSignup.setState({ mode: "legacy" });
+          router.replace(applyRoute(useSignupDraft.getState().draft, { clerkSession: true }));
+          return true;
+        }
       }
       // The straight line (report 2EBCAAF0): pick up at the first step
       // GRIDGO has not saved. The phone keeps the name and mobile until the

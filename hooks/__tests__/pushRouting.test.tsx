@@ -560,3 +560,14 @@ describe("printer_demand v3 (Clients waiting) vs older pushes", () => {
     expect(mockPush).toHaveBeenCalledWith("/clients-waiting");
   });
 });
+
+it("discards an offline tap when the same login opens another shop", async () => {
+  mockReady = true;
+  (api.listNotifications as jest.Mock).mockRejectedValueOnce(new Error("offline"));
+  await renderHook(() => usePushNotifications());
+  await act(async () => { jest.advanceTimersByTime(100); });
+  expect(mockPush).not.toHaveBeenCalled();
+  await act(async () => { useSession.setState({ user: { ...user, shopId: "other-shop" } }); });
+  await act(async () => { invalidate("*"); jest.advanceTimersByTime(100); });
+  expect(mockPush).not.toHaveBeenCalled();
+});
