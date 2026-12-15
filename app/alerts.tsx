@@ -41,7 +41,8 @@ import { isRefundAlert } from "@/lib/refund";
 import { isSampleAlert } from "@/lib/sampleFirst";
 import { SHOP_HOURS_NOTICE, SHOP_HOURS_ROUTE } from "@/lib/shopHours";
 import { isAlertUnread, useAlertsStore, visibleAlerts } from "@/store/alerts";
-import { isShopStaff, useSession } from "@/store/session";
+import { orderFlowOn } from "@/lib/printRequests";
+import { isMatchable, isShopOwner, isShopStaff, useSession } from "@/store/session";
 import { askConfirm } from "@/store/sheets";
 import { useViewing } from "@/store/toasts";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
@@ -107,6 +108,18 @@ export default function NotificationsScreen() {
       newAtLoad: visibleAlerts(cached, gone).filter((alert) => isAlertUnread(alert, cleared)).map((alert) => alert.id),
     };
   });
+  const owner = useSession((s) => isShopOwner(s.user) && isMatchable(s.user));
+  const hasRequests = owner && items.some((item) => item.type === "order_flow_update" && item.orderFlowRequestId);
+  const [requestsOn, setRequestsOn] = useState(false);
+  useFocusEffect(useCallback(() => {
+    setRequestsOn(false);
+    if (!hasRequests) return;
+    let current = true;
+    void api.getSettings().then((settings) => {
+      if (current) setRequestsOn(orderFlowOn(settings));
+    }).catch(() => undefined);
+    return () => { current = false; };
+  }, [hasRequests]));
   const [jobs, setJobs] = useState<api.Order[]>(() => useAlertsStore.getState().inboxJobs ?? []);
   const [loaded, setLoaded] = useState(() => useAlertsStore.getState().inbox !== null);
   const [loading, setLoading] = useState(true);
@@ -273,6 +286,7 @@ export default function NotificationsScreen() {
   const renderAlert = (alert: api.Notification) => {
     const job = alert.orderId ? jobs.find((candidate) => candidate.id === alert.orderId) : null;
     const listingHref = listingAlertHref(alert);
+    const requestId = owner && requestsOn && alert.type === "order_flow_update" && alert.orderFlowRequestId;
     // The inbox row names its support thread (the push does not).
     const supportThread = alert.threadId ?? undefined;
     // A Play or TestFlight release notice opens its store. The APK notice
@@ -301,6 +315,8 @@ export default function NotificationsScreen() {
               ? () => router.push(SHOP_HOURS_ROUTE)
               : alert.type === "shop_invite_claimed"
               ? () => router.push("/team" as Href)
+              : requestId
+              ? () => router.push({ pathname: "/print-request/[id]", params: { id: requestId } })
               : alert.type === KNOCK_TYPE
               ? () => router.push(knockTarget(alert) as Href)
               : isClientsWaitingNotice(alert) || alert.type === CLIENTS_WAITING_RECAP_TYPE

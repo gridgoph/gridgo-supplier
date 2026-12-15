@@ -1103,3 +1103,21 @@ export function knockAnswerError(
       };
   }
 }
+
+export function printRequestError(error: unknown) {
+  switch (apiErrorCode(error)) {
+    case "request_version_conflict": return "The request changed. Review the latest details before replying.";
+    case "request_closed": return "This request has ended.";
+    case "file_not_ready":
+    case "artwork_file_check_failed": return "A file is unavailable. Refresh to check again.";
+    case "file_review_required": return "Check the files before you continue.";
+    case "deadline_not_met":
+    case "invalid_ready_time": return "Choose a later ready time.";
+    case "shop_ineligible":
+    case "order_flow_changed": return "The listing or delivery details changed. Ask the client for a new request.";
+    case "payment_unavailable": return "Payment is unavailable for this request.";
+    case "invalid_shop_price": return "Enter a positive price for one listed unit.";
+    case "message_required": return "Write a message before sending.";
+    default: return humanizeApiError(error, offlineMessage("update the request"));
+  }
+}
