@@ -1,3 +1,4 @@
+import { isPrintLayoutCode, PRINT_LAYOUT_LABEL } from "@/lib/printLayout";
 import type { Notification, Settings } from "@/lib/api";
 import { formatDueFull } from "@/lib/dates";
 import type { Deal, PrintJob, RequestSummary } from "@/lib/printRequests";
@@ -72,6 +73,11 @@ export function jobDetails(job: NewJob) {
     const label = control.options.find((option) => option.id === selected)?.label;
     if (!label) {
       if (!control.optional || selected != null) complete = false;
+    } else if (control.key === "box" && control.label === "Product") {
+      // Sized listings name the family on the service and the actual product on the box.
+      rows[0] = ["Product", label];
+    } else if (control.key === "layout" && isPrintLayoutCode(selected)) {
+      rows.push([control.label, PRINT_LAYOUT_LABEL[selected]]);
     } else if (control.optional) finishing.push(label);
     else rows.push([control.label, label]);
   }

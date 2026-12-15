@@ -54,7 +54,7 @@ type Props = Pick<ReturnType<typeof useNewOrder>, "busy" | "send"> & {
 export function PriceTalk({ data, now, draft, busy, send, open, canOffer, canCommit }: Props) {
   const { deal, request: { job, date } } = data;
   const { message, price, note, ready, mode } = draft;
-  const unit = priceUnit(job);
+  const unit = job.service.measureUnit ? `per sq ${job.service.measureUnit}` : priceUnit(job);
   const amount = parseMoney(price);
   const rate = amount.ok ? amount.minor : null;
   const last = Date.parse(date + "T23:59:59.999+08:00");

@@ -216,3 +216,18 @@ it("does not erase a newer message while the previous one is in flight", async (
   expect(reply).toHaveBeenCalledWith("one", 1, { action: "message", text: "First" }, expect.any(String));
   expect(screen.getByDisplayValue("Second")).toBeTruthy();
 });
+
+it("uses the selected product and area unit for a sized catalogue service", async () => {
+  const data = order();
+  const job = data.request.job;
+  job.service.rates = [];
+  job.service.controls.unshift({ key: "box", label: "Product", options: [{ id: "sku", label: "Banner 10 oz" }] });
+  job.specs.box = "sku";
+  read.mockResolvedValue(data);
+  await render(<NewOrderScreen />);
+  expect(screen.getByText("Banner 10 oz")).toBeTruthy();
+  expect(screen.getAllByText("Product")).toHaveLength(1);
+  await fireEvent.press(screen.getByText("Discuss price with client"));
+  await fireEvent.press(screen.getByText("Offer price"));
+  expect(screen.getByText("Your price per sq ft")).toBeTruthy();
+});
