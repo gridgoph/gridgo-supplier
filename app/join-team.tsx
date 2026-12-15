@@ -17,7 +17,7 @@ import { TeamQr } from "@/components/team/TeamQr";
 import { useThemeColors, useThemeName } from "@/hooks/useTheme";
 import { colors as palette } from "@/constants/theme";
 import * as api from "@/lib/api";
-import { inviteTimeLeft, tokenFromLink, type TeamInvite } from "@/lib/shopTeam";
+import { inviteTimeLeft, tokenFromLink, type ShopSummary, type TeamInvite } from "@/lib/shopTeam";
 import { enterJoinedShop, joinProblem, openTeamCode } from "@/lib/teamJoinFlow";
 import { useSession } from "@/store/session";
 import { useTeamJoin } from "@/store/teamJoin";
@@ -50,6 +50,7 @@ export default function JoinTeamScreen() {
   const [invites, setInvites] = useState<TeamInvite[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [joined, setJoined] = useState<ShopSummary | null>(null);
   const [legacyReady, setLegacyReady] = useState(false);
   const opened = useRef<string | null>(null);
 
@@ -91,12 +92,16 @@ export default function JoinTeamScreen() {
     }, [loadInvites]),
   );
 
-  async function claimInvite(claimWith: { inviteId: string } | { token: string }) {
+  async function claimInvite(claimWith?: { inviteId: string } | { token: string }) {
     setBusy(true);
     setProblem(null);
     try {
-      await api.claimShopInvite(claimWith, useTeamJoin.getState().name ?? undefined);
-      await enterJoinedShop();
+      const shop = claimWith ? await api.claimShopInvite(claimWith, useTeamJoin.getState().name ?? undefined) : joined;
+      if (shop?.status === "active") {
+        setJoined(shop);
+        useTeamJoin.getState().dropToken();
+      }
+      await enterJoinedShop(shop);
     } catch (error) {
       setProblem(joinProblem(error));
     } finally {
@@ -144,6 +149,16 @@ export default function JoinTeamScreen() {
           <SecondaryButton label="Sign in with my mobile" onPress={() => router.push("/(auth)/phone-sign-in")} />
           <SecondaryButton label="Sign in with email" onPress={() => router.push("/(auth)/login")} />
         </View>
+      </View>
+    );
+  }
+
+  if (joined) {
+    return (
+      <View className="gg-screen gg-page justify-center gap-5">
+        <Text className="text-h2 text-text-primary">You joined {joined.name}</Text>
+        {problem ? <ErrorNotice message="We couldn’t open the shop. Try again." /> : null}
+        <PrimaryButton label={busy ? "Opening…" : "Open shop"} disabled={busy} onPress={() => void claimInvite()} />
       </View>
     );
   }

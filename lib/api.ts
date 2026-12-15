@@ -1,3 +1,4 @@
+import { shopHeaders } from "@/lib/shopContext";
 import type { Deal, PrintRequest, RequestSummary, ShopReply } from "@/lib/printRequests";
 import { withDeadline } from "@/lib/withDeadline";
 import { ApiError, apiErrorCode, isUnmappedIdentity } from "@/lib/apiErrors";
@@ -1222,6 +1223,8 @@ type RequestOptions = RequestInit & {
    */
   ignoreUnauthorized?: boolean;
   artworkRedirect?: boolean;
+  /** A shop being opened. Refusals here do not end access to the current one. */
+  targetShopId?: string;
 };
 
 /** GRIDGO must fail an apply rather than spin until the shop force-closes. */
@@ -1229,7 +1232,7 @@ export const API_REQUEST_MS = 20_000;
 
 async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const generation = liveGeneration();
-  const { ignoreUnauthorized, artworkRedirect, signal, ...fetchInit } = init;
+  const { ignoreUnauthorized, artworkRedirect, targetShopId, signal, ...fetchInit } = init;
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...(fetchInit.headers as Record<string, string> | undefined),
@@ -1261,7 +1264,11 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
     token = await Promise.race([getAuthToken(), aborted]);
     assertLiveGeneration(generation);
     for (let attempt = 0; ; attempt += 1) {
-      if (token) { headers.Authorization = `Bearer ${token}`; headers["X-GRIDGO-Role"] = "supplier"; }
+      if (token) {
+        headers.Authorization = `Bearer ${token}`;
+        headers["X-GRIDGO-Role"] = "supplier";
+        Object.assign(headers, shopHeaders(targetShopId));
+      }
       sentWorker = token ? (namedWorker ?? workerToken) : null;
       if (sentWorker) headers["X-GRIDGO-Worker-Token"] = sentWorker;
       else delete headers["X-GRIDGO-Worker-Token"];
@@ -1316,7 +1323,7 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
       setToken(null);
       unauthorizedHandler?.();
     }
-    const shopCode = token ? shopAccessCode(res.status, data) : null;
+    const shopCode = token && !targetShopId ? shopAccessCode(res.status, data) : null;
     if (shopCode) shopAccessHandler?.(shopCode);
     const failure = new ApiError(res.status, data);
     if (token) noteWorkerRefusal(failure, sentWorker);
@@ -1674,13 +1681,14 @@ export async function unregisterDevice(token: string): Promise<void> {
   });
 }
 
-export async function me(options: { ignoreUnauthorized?: boolean } = {}): Promise<User> {
+export async function me(options: { ignoreUnauthorized?: boolean; shopId?: string } = {}): Promise<User> {
   const result = await request<{
     user: User;
     shop?: unknown;
     memberships?: { role?: string }[];
     approvalCases?: { kind?: string; status?: string }[];
   }>("/auth/me", {
+    targetShopId: options.shopId,
     ignoreUnauthorized: options.ignoreUnauthorized,
   });
   const shop = readShopSummary(result.shop);
@@ -1745,11 +1753,11 @@ export function rememberVerification(userId: string, verification: ShopVerificat
  */
 async function verificationForSession(
   userId: string,
-  options: { ignoreUnauthorized?: boolean },
+  options: { ignoreUnauthorized?: boolean; shopId?: string },
 ): Promise<Pick<User, "verification" | "verificationUnreachable">> {
   try {
     const read = await withDeadline(
-      getSupplierVerification({ ignoreUnauthorized: options.ignoreUnauthorized }),
+      getSupplierVerification(options),
       VERIFICATION_READ_DEADLINE_MS,
     );
     const verification = read?.verification ?? null;
@@ -1770,10 +1778,11 @@ const VERIFICATION_READ_DEADLINE_MS = 8000;
  * nothing new is drawn.
  */
 export async function getSupplierVerification(
-  options: { ignoreUnauthorized?: boolean } = {},
+  options: { ignoreUnauthorized?: boolean; shopId?: string } = {},
 ): Promise<ShopVerificationRead | null> {
   try {
     const body = await request<unknown>("/me/supplier-verification", {
+      targetShopId: options.shopId,
       ignoreUnauthorized: options.ignoreUnauthorized,
     });
     return readShopVerification(body);
@@ -2000,7 +2009,23 @@ export async function discoverShopInvites(): Promise<TeamInvite[]> {
   return Array.isArray(result.invites) ? result.invites : [];
 }
 
-/** Claim an invite by its link token or a discovered invite's id. The person is then pending. */
+export async function activeShops(): Promise<ShopSummary[]> {
+  const result = await request<{ shops?: unknown[] }>("/me/shop-memberships");
+  return (result.shops ?? []).map(readShopSummary).filter(
+    (shop): shop is ShopSummary => shop?.status === "active",
+  );
+}
+
+export async function selectShop(shopId: string): Promise<void> {
+  const result = await request<{ lastUsedShopId?: string }>("/me/shop-memberships/selected", {
+    targetShopId: shopId,
+    method: "PATCH",
+    body: JSON.stringify({ shopId }),
+  });
+  if (result.lastUsedShopId !== shopId) throw new Error("The shop selection was not saved.");
+}
+
+/** A role QR gives active access. Older invitations may need approval. */
 export async function claimShopInvite(
   claim: { token: string } | { inviteId: string },
   name?: string,

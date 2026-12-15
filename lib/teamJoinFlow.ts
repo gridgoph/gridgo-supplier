@@ -2,7 +2,7 @@ import { router, type Href } from "expo-router";
 
 import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
-import { STALE_CODE_ERRORS } from "@/lib/shopTeam";
+import { STALE_CODE_ERRORS, type ShopSummary } from "@/lib/shopTeam";
 import { useSession } from "@/store/session";
 import { useTeamJoin } from "@/store/teamJoin";
 
@@ -23,8 +23,13 @@ export function isStaleCode(error: unknown): boolean {
 }
 
 /** In: the team's jobs once active; an older invite waits for the owner. */
-export async function enterJoinedShop(): Promise<void> {
-  await useSession.getState().recheckTeam();
+export async function enterJoinedShop(shop: ShopSummary | null, afterSelection?: () => Promise<void>): Promise<void> {
+  if (shop?.status === "active") {
+    await useSession.getState().switchShop(shop.id);
+    await afterSelection?.();
+  } else {
+    await useSession.getState().recheckTeam();
+  }
   if (useSession.getState().identity.kind === "team_pending") router.replace("/team-waiting");
   else router.replace("/");
   // After leaving: the profile step reads the held code while it is on screen.

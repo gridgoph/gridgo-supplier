@@ -15,6 +15,7 @@ import { useApplyEntry, useClerkSignUpFlow } from "@/hooks/useApplyEntry";
 import {
   clerkOffersPhoneNumbers,
   confirmPhoneCode,
+  PHONE_CHECK_FAILED,
   resendPhoneCode,
   startPhoneConfirm,
   type ClerkPhoneNumber,
@@ -86,7 +87,7 @@ export default function SignupAccountStep() {
       const started = await startPhoneConfirm(clerkUser, mobile);
       texting.current = false;
       if (started.status === "verified") {
-        await enter();
+        if (!(await enter(true))) setPhase({ kind: "form" });
       } else if (started.status === "code_sent") {
         setCode("");
         setResendIn(RESEND_SECONDS);
@@ -100,25 +101,33 @@ export default function SignupAccountStep() {
 
   /** Signed in: text the mobile, or carry on in the older steps where Clerk keeps no mobiles. */
   async function afterSignIn() {
-    if ((await clerkOffersPhoneNumbers(clerk.publishableKey)) === false) {
-      await enter();
+    const enabled = await clerkOffersPhoneNumbers(clerk.publishableKey);
+    if (enabled === null) {
+      setPhase({ kind: "form" });
+      setError(PHONE_CHECK_FAILED);
+      return;
+    }
+    if (!enabled) {
+      setPhase({ kind: "form" });
+      await enter(false);
       return;
     }
     setPhase({ kind: "texting" });
   }
 
   async function sendCode() {
+    if (working) return;
     setError(null);
     if (Object.values(problems).some(Boolean)) {
       setShowProblems(true);
       return;
     }
-    if (isSignedIn) {
-      await afterSignIn();
-      return;
-    }
     setBusy(true);
     try {
+      if (isSignedIn) {
+        await afterSignIn();
+        return;
+      }
       const outcome = await flow.create({ email: draft.email, password: draft.password });
       if (outcome === "email_code") {
         setCode("");
@@ -150,7 +159,7 @@ export default function SignupAccountStep() {
           setError(problem);
           return;
         }
-        await enter();
+        if (!(await enter(true))) setPhase({ kind: "form" });
       }
     } finally {
       setBusy(false);
@@ -234,8 +243,7 @@ export default function SignupAccountStep() {
         <>
           {shownError ? <ErrorNotice message={shownError} /> : null}
           <PrimaryButton
-            label="Send code"
-            hint="Ipadala ang code"
+            label={shownError === PHONE_CHECK_FAILED ? "Try again" : "Continue"}
             disabled={working}
             onPress={() => void sendCode()}
             testID="account-send-code"
@@ -252,7 +260,7 @@ export default function SignupAccountStep() {
           accessibilityLabel="Your name"
         />
       </FieldShell>
-      <FieldShell label="Mobile number" hint="We'll text you a code" error={shown("phone")}>
+      <FieldShell label="Mobile number" error={shown("phone")}>
         <TextField
           value={draft.phone}
           onChange={(phone) => patch({ phone })}

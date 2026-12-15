@@ -1,3 +1,4 @@
+import { setCurrentShop } from "@/lib/shopContext";
 import { useAlertsStore } from "@/store/alerts";
 import { useToasts } from "@/store/toasts";
 import { useAccountDeletion } from "@/store/accountDeletion";
@@ -204,6 +205,7 @@ type SessionState = {
    * claim, while waiting for the Owner, and when a request was refused for it.
    */
   recheckTeam: () => Promise<void>;
+  switchShop: (shopId: string) => Promise<void>;
   /**
    * GRIDGO refused a request, or the live stream said so: the Owner removed
    * this person. Ends this app's Clerk session (only this one — the person's
@@ -363,6 +365,24 @@ export const useSession = create<SessionState>((set, get) => ({
       // anything else leaves the account as last known rather than signing a
       // shop out because one request did not land.
     }
+  },
+  switchShop: async (shopId) => {
+    const generation = liveGeneration();
+    if (get().authSource !== "clerk" || isSharedDevice()) throw new Error("Use your own sign-in.");
+    await api.selectShop(shopId);
+    const user = await api.me({ shopId });
+    // The owner's own projection uses the person's id and omits shopId.
+    if (
+      generation !== liveGeneration() ||
+      get().authSource !== "clerk" ||
+      user.role !== APP_ROLE ||
+      (user.shopId ?? user.id) !== shopId ||
+      (user.shopStatus && user.shopStatus !== "active")
+    ) {
+      throw new Error("The shop could not be confirmed.");
+    }
+    ++refreshVersion;
+    get().adoptClerkUser(user);
   },
   recheckTeam: async () => {
     if (get().authSource !== "clerk") return;
@@ -589,12 +609,17 @@ export function actingContextKey(state: Pick<SessionState, "user" | "identity">)
 
 useSession.subscribe((state, previous) => {
   const key = actingContextKey(state);
-  if (key !== actingContextKey(previous)) setLiveOwner(key);
+  if (key !== actingContextKey(previous)) {
+    setCurrentShop(state.user?.shopId ?? state.user?.id ?? null);
+    setLiveOwner(key);
+  }
 });
 
 useSession.subscribe((state, previous) => {
   const next = state.user?.id ?? null;
-  if (next === (previous.user?.id ?? null)) return;
+  const sameLogin = next === (previous.user?.id ?? null);
+  if (sameLogin && (state.user?.shopId ?? next) === (previous.user?.shopId ?? next)) return;
+  if (sameLogin) useAlertsStore.getState().bindOwner(null);
   useAlertsStore.getState().bindOwner(next);
   useToasts.getState().clear();
   // One shop's privacy requests are never drawn for the next one on this phone.

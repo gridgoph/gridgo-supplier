@@ -1,3 +1,5 @@
+import { getClerkInstance } from "@clerk/expo";
+
 import { clerkErrorMessage } from "@/lib/clerk";
 
 /**
@@ -94,20 +96,29 @@ export function frontendApiHost(publishableKey: string | null | undefined): stri
   }
 }
 
+export const PHONE_CHECK_FAILED = "We couldn’t check if phone codes are available. Try again.";
+
 /**
- * Whether this Clerk instance lets a sign-in hold a mobile number at all.
- *
- * Guided sign-up cannot get past "Your shop" without one — GRIDGO checks the
- * number on Clerk's record — so a GRIDGO that offers the guided flow on a
- * Clerk that has phone numbers switched off would trap a shop on its first
- * step. `false` sends apply back to the older steps; `null` (could not tell)
- * leaves the decision to GRIDGO, which says so on the step itself.
+ * Clerk already fetched this setting with its own browser credentials.
+ * The loaded environment is not part of the typed public surface, so check
+ * its shape and fall back to the public read if the SDK changes.
  */
 export async function clerkOffersPhoneNumbers(publishableKey: string | null | undefined): Promise<boolean | null> {
+  try {
+    const clerk = getClerkInstance() as {
+      environment?: { userSettings?: { attributes?: { phone_number?: { enabled?: unknown } } } };
+    };
+    const enabled = clerk?.environment?.userSettings?.attributes?.phone_number?.enabled;
+    if (typeof enabled === "boolean") return enabled;
+  } catch {
+    // The singleton may not be available yet.
+  }
   const host = frontendApiHost(publishableKey);
   if (!host) return null;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 10000);
   try {
-    const response = await fetch(`https://${host}/v1/environment`);
+    const response = await fetch(`https://${host}/v1/environment`, { signal: controller.signal });
     if (!response.ok) return null;
     const body = (await response.json()) as {
       user_settings?: { attributes?: { phone_number?: { enabled?: unknown } } };
@@ -116,5 +127,7 @@ export async function clerkOffersPhoneNumbers(publishableKey: string | null | un
     return typeof enabled === "boolean" ? enabled : null;
   } catch {
     return null;
+  } finally {
+    clearTimeout(timer);
   }
 }

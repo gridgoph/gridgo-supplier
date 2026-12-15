@@ -77,5 +77,6 @@ export function rootStackKey(user: User | null): string {
   // A new person picking themselves on the shop's phone is a new floor: every
   // screen the last one had open goes with them.
   if (user?.worker) return `${user.id}:${user.worker.pinStaffId}`;
+  if (user?.shopId && user.shopId !== user.id) return `${user.id}:${user.shopId}`;
   return user?.id ?? "signed-out";
 }

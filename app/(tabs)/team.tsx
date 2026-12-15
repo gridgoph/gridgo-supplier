@@ -11,6 +11,7 @@ import { ScreenHeader } from "@/components/ScreenHeader";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { SkeletonList } from "@/components/Skeleton";
 import { StatusChip } from "@/components/StatusChip";
+import { ShopSwitcher } from "@/components/team/ShopSwitcher";
 import { TeamFace } from "@/components/team/TeamFace";
 import { useShopTeam, useTeamViewer } from "@/hooks/useShopTeam";
 import { useThemeColors } from "@/hooks/useTheme";
@@ -115,6 +116,8 @@ export default function TeamTab() {
             </View>
           }
         />
+
+        {user && !sharedWorker ? <ShopSwitcher currentId={user.shopId ?? user.id} /> : null}
 
         {!team && !error ? <SkeletonList label="Loading your team" count={2} /> : null}
         {error && !team ? (

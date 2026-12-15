@@ -20,6 +20,7 @@ import * as api from "@/lib/api";
 import { newUploadItem, uploadFile, type UploadItem } from "@/lib/files";
 import { withSystemPicker } from "@/lib/sharedDevice";
 import { enterJoinedShop, isStaleCode, joinProblem } from "@/lib/teamJoinFlow";
+import type { ShopSummary } from "@/lib/shopTeam";
 import { pinNameProblem } from "@/lib/teamRoster";
 import { canPickOnWeb, pickFileOnWeb } from "@/lib/webFilePick";
 import { useTeamJoin } from "@/store/teamJoin";
@@ -50,6 +51,7 @@ export default function JoinProfileScreen() {
   const [tried, setTried] = useState(false);
   const [busy, setBusy] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
+  const [joined, setJoined] = useState<ShopSummary | null>(null);
   const [stale, setStale] = useState(false);
 
   if (!preview) return <Redirect href="/join-team" />;
@@ -93,30 +95,37 @@ export default function JoinProfileScreen() {
     );
   }
 
+  async function sendPhoto() {
+    if (!photo) return;
+    try {
+      const sent = await uploadFile(photo, "shop_team_photo", () => undefined);
+      if (sent.ok) await api.updateTeamSelf({ photoFileId: sent.fileId });
+    } catch {
+      // They can add it later from their card on Team.
+    }
+  }
+
   async function join() {
     setTried(true);
-    if (nameProblem || !token) return;
-    useTeamJoin.getState().holdName(name);
+    if (busy || nameProblem || (!token && !joined)) return;
     setBusy(true);
     setProblem(null);
+    let shop = joined;
     try {
-      await api.claimShopInvite({ token }, name.trim());
-    } catch (error) {
-      setBusy(false);
-      setStale(isStaleCode(error));
-      setProblem(joinProblem(error));
-      return;
-    }
-    // A member now: the photo can be bound. Optional, so a failure is quiet.
-    if (photo) {
-      try {
-        const sent = await uploadFile(photo, "shop_team_photo", () => undefined);
-        if (sent.ok) await api.updateTeamSelf({ photoFileId: sent.fileId });
-      } catch {
-        // They can add it later from their card on Team.
+      if (!shop && token) {
+        useTeamJoin.getState().holdName(name);
+        shop = await api.claimShopInvite({ token }, name.trim());
+        setJoined(shop);
+        useTeamJoin.getState().dropToken();
       }
+      // A used QR cannot be claimed twice. Retry only opening the shop.
+      await enterJoinedShop(shop, sendPhoto);
+    } catch (error) {
+      setStale(!shop && isStaleCode(error));
+      setProblem(shop ? `You joined ${shop.name}. We couldn’t open it. Try again.` : joinProblem(error));
+    } finally {
+      setBusy(false);
     }
-    await enterJoinedShop();
   }
 
   return (
@@ -138,7 +147,7 @@ export default function JoinProfileScreen() {
         >
           <Check size={18} color={colors.success} strokeWidth={2.5} aria-hidden />
           <Text className="min-w-0 flex-1 text-body-lg" style={{ color: colors.success }}>
-            Joining{" "}
+            {joined ? "Joined " : "Joining "}
             <Text className="font-bold">
               {preview.shopName ?? "the shop"} · as {roleName}
             </Text>
@@ -147,7 +156,7 @@ export default function JoinProfileScreen() {
 
         <Pressable
           onPress={() => void pickPhoto()}
-          disabled={busy}
+          disabled={busy || !!joined}
           accessibilityRole="button"
           accessibilityLabel={photo ? "Change the photo" : "Add a photo, optional"}
           className="flex-row items-center gap-4"
@@ -175,7 +184,7 @@ export default function JoinProfileScreen() {
         </Pressable>
 
         <FieldShell label="Your name" error={tried ? nameProblem : null}>
-          <TextField value={name} onChange={setName} kind="name" placeholder="Your name" accessibilityLabel="Your name" />
+          <TextField editable={!joined && !busy} value={name} onChange={setName} kind="name" placeholder="Your name" accessibilityLabel="Your name" />
         </FieldShell>
 
         <View className="flex-1" />
@@ -185,8 +194,8 @@ export default function JoinProfileScreen() {
           <PrimaryButton label="Scan the new code" onPress={() => router.replace("/scan-team")} />
         ) : (
           <PrimaryButton
-            label={busy ? "Joining…" : "Join the team"}
-            hint="Moapil sa team"
+            label={busy ? "Joining…" : joined ? "Open shop" : "Join the team"}
+            hint={joined ? undefined : "Moapil sa team"}
             disabled={busy}
             onPress={() => void join()}
           />

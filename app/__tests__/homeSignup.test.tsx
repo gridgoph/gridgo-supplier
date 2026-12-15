@@ -5,8 +5,16 @@ import type { GuidedSignup } from "@/lib/guidedSignup";
 import { useGuidedSignup } from "@/store/guidedSignup";
 import { EMPTY_SIGNUP_DRAFT, useSignupDraft } from "@/store/signupDraft";
 
+import SignupAccountStep from "@/app/(auth)/signup/account";
+import SignupPickupStep from "@/app/(auth)/signup/pickup";
+import SignupPinStep from "@/app/(auth)/signup/pin";
+import SignupPrintsStep from "@/app/(auth)/signup/prints";
+import SignupStartStep from "@/app/(auth)/signup/start";
+
 let mockSignedIn = false;
 const mockGetToken = async () => "token";
+const mockPhoneSetting = jest.fn();
+const mockCreatePhone = jest.fn();
 
 jest.mock("expo-router", () => {
   const { useEffect } = jest.requireActual("react");
@@ -23,13 +31,14 @@ jest.mock("expo-router", () => {
 
 jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ isSignedIn: mockSignedIn, getToken: mockGetToken }),
-  useUser: () => ({ user: null }),
+  useUser: () => ({ user: { phoneNumbers: [], createPhoneNumber: mockCreatePhone } }),
+  getClerkInstance: () => ({ environment: { userSettings: { attributes: { phone_number: { enabled: mockPhoneSetting() } } } } }),
   useClerk: () => ({ publishableKey: "", setActive: jest.fn() }),
   useSignUp: () => ({ signUp: null }),
 }));
 
 jest.mock("react-native-safe-area-context", () => {
-  const { View } = require("react-native");
+  const { View } = jest.requireActual("react-native");
   return {
     useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
     SafeAreaView: ({ children }: { children: React.ReactNode }) => <View>{children}</View>,
@@ -40,7 +49,7 @@ jest.mock("@/components/onboarding/PinMap", () => ({ PinMap: () => null }));
 
 // The map is a WebView: a tap here stands in for a tap on it.
 jest.mock("@/components/ShopLocationPicker", () => {
-  const { Pressable, Text } = require("react-native");
+  const { Pressable, Text } = jest.requireActual("react-native");
   return {
     ShopLocationPicker: ({ onChange }: { onChange: (pin: { lat: number; lng: number; label: string }) => void }) => (
       <Pressable onPress={() => onChange({ lat: 7.07, lng: 125.61, label: "Pinned street" })}>
@@ -60,11 +69,6 @@ jest.mock("@/lib/api", () => {
     getHomePrinterOffered: jest.fn(),
   };
 });
-
-import SignupPickupStep from "@/app/(auth)/signup/pickup";
-import SignupPinStep from "@/app/(auth)/signup/pin";
-import SignupPrintsStep from "@/app/(auth)/signup/prints";
-import SignupStartStep from "@/app/(auth)/signup/start";
 
 const mocked = api as jest.Mocked<typeof api>;
 const mockRouter = jest.requireMock("expo-router").router as { push: jest.Mock; back: jest.Mock };
@@ -120,6 +124,21 @@ describe("step 1", () => {
     expect(mockRouter.push).toHaveBeenCalledWith("/(auth)/signup/account");
     expect(useSignupDraft.getState().draft.eligibility?.shopKind).toBe("home_printer");
   });
+});
+
+it("offers retry when the phone setting is unknown and uses the older steps when it is off", async () => {
+  mockSignedIn = true;
+  givenSignup(signup({}));
+  useSignupDraft.getState().patch({ contactName: "Sam", phone: "09175550123" });
+  mockPhoneSetting.mockReturnValueOnce(undefined).mockReturnValueOnce(false);
+  await render(<SignupAccountStep />);
+  await fireEvent.press(screen.getByTestId("account-send-code"));
+  expect(await screen.findByText("Try again")).toBeTruthy();
+  expect(screen.queryByText(/Sent to|Resend code/)).toBeNull();
+  await fireEvent.press(screen.getByTestId("account-send-code"));
+  await waitFor(() => expect(useGuidedSignup.getState().mode).toBe("legacy"));
+  expect(mockCreatePhone).not.toHaveBeenCalled();
+  expect(mockPhoneSetting).toHaveBeenCalledTimes(2);
 });
 
 describe("the home pin", () => {
