@@ -50,10 +50,11 @@ function TalkEvent({ event, current }: { event: RequestEvent; current: boolean }
 
 type Props = Pick<ReturnType<typeof useNewOrder>, "busy" | "send"> & {
   data: NewOrder; now: Date; draft: ReturnType<typeof useTalkDraft>;
+  offerTime?: string; clearFailure: () => void;
   open: boolean; canOffer: boolean; canCommit: boolean;
 };
 
-export function PriceTalk({ data, now, draft, busy, send, open, canOffer, canCommit }: Props) {
+export function PriceTalk({ data, now, draft, busy, send, open, canOffer, canCommit, offerTime, clearFailure }: Props) {
   const { deal, request: { job, date } } = data;
   const { message, price, note, ready, mode } = draft;
   const unit = job.service.measureUnit ? `per sq ${job.service.measureUnit}` : priceUnit(job);
@@ -66,7 +67,14 @@ export function PriceTalk({ data, now, draft, busy, send, open, canOffer, canCom
   const counterReady = counter?.readyAt;
   const editingPrice = open && canOffer && mode === "price";
   const readyAt = editingPrice && canCommit && validTime ? ready.toISOString() : null;
-  const preview = useOfferPreview(deal.id, deal.version, rate, readyAt);
+  const preview = useOfferPreview(deal.id, deal.version, rate, offerTime ? null : readyAt);
+  const earliest = offerTime ?? preview.earliestReadyAt;
+  const suggested = earliest ? new Date(earliest) : null;
+  const usable = suggested && suggested > now && suggested.getTime() <= last && (!ready || suggested > ready);
+  function changeReady(value: Date | null) {
+    clearFailure();
+    draft.setReady(value);
+  }
   const total = hasShopPay(preview.pay) ? `You earn ${formatPhpShort(preview.pay)} for this job` : null;
   const accepting = canOffer && !editingPrice && canCommit && deal.fileChecked && counter
     && hasShopPay(counterPay) && counterReady && Date.parse(counterReady) > now.getTime();
@@ -127,11 +135,14 @@ export function PriceTalk({ data, now, draft, busy, send, open, canOffer, canCom
       {hasShopPay(deal.shopPayMinor) ? (
         <Text className="text-caption text-text-secondary">Current shop pay for this job {formatPhpShort(deal.shopPayMinor)}</Text>
       ) : null}
-      <RequestReadyTime minimumDate={now} disabled={busy} value={ready} onChange={draft.setReady} />
+      <RequestReadyTime minimumDate={now} disabled={busy} value={ready} onChange={changeReady} />
       {ready && !validTime ? <Text className="text-body text-error">Choose a future time by the requested day in Manila.</Text> : null}
       <NoteField value={note} onChange={draft.setNote} placeholder="Add a note (optional)" accessibilityLabel="Offer note" maxLength={300} />
       {!canCommit ? <Text className="text-body text-error">Refresh the order to check the job details first.</Text> : null}
-      {preview.error ? <ErrorNotice message={preview.error} onRetry={preview.retry} announce /> : (
+      {suggested && earliest ? (
+        <ErrorNotice announce message={`Earliest ready time is ${formatDueFull(earliest)}.${suggested.getTime() > last ? " That’s after the requested date." : ""}`}
+          retryLabel="Use this time" onRetry={usable && !busy ? () => changeReady(suggested) : undefined} />
+      ) : preview.error ? <ErrorNotice message={preview.error} onRetry={preview.retry} announce /> : (
         <View accessibilityLiveRegion="polite" className="gg-card gap-1">
           <Text className="text-body font-bold text-text-primary">
             {total ?? (preview.loading ? "Checking shop pay…" : "Enter a price and ready time to see what you earn.")}

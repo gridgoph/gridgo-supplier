@@ -1106,6 +1106,13 @@ export function knockAnswerError(
 
 export const REQUEST_CHANGED = "The request changed. Review the latest details before replying.";
 
+/** A new time is actionable only when GRIDGO names the instant. */
+export function earliestOfferTime(error: unknown): string | undefined {
+  if (apiErrorCode(error) !== "deadline_not_met" || !(error instanceof ApiError)) return;
+  const at = (error.body as { earliestReadyAt?: unknown }).earliestReadyAt;
+  if (typeof at === "string" && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(at) && Number.isFinite(Date.parse(at))) return at;
+}
+
 export function printRequestError(error: unknown, accepting?: "fixed" | "negotiable") {
   switch (apiErrorCode(error)) {
     case "counter_not_current":

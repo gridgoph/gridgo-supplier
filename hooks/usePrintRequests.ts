@@ -6,10 +6,11 @@ import { AppState } from "react-native";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useReadVersion } from "@/hooks/useReadVersion";
 import * as api from "@/lib/api";
-import { printRequestError, REQUEST_CHANGED } from "@/lib/apiErrors";
-import { liveGeneration } from "@/lib/live";
+import { earliestOfferTime, humanizeApiError, offlineMessage, printRequestError, REQUEST_CHANGED } from "@/lib/apiErrors";
+import { jobAvailableAfterCheckout } from "@/lib/jobState";
+import { liveGeneration, type LiveResource } from "@/lib/live";
 import { orderFlowOn, requestState, type Deal, type ShopReply } from "@/lib/printRequests";
-import { oneOrderFlowOn, type NewReply } from "@/lib/newOrders";
+import { oneOrderFlowOn, type NewOrder, type NewReply } from "@/lib/newOrders";
 import { serverNow } from "@/lib/serverClock";
 import { askConfirm, type ConfirmRequest } from "@/store/sheets";
 
@@ -19,7 +20,10 @@ function unavailable(error: unknown) {
 
 // Home has already read the switch for this focus. Direct links, foreground
 // refreshes and live hints must make their own fresh check.
-export function useRequestRead<T>(read: () => Promise<T>, home = false, enabledFor: (settings: api.Settings) => boolean = orderFlowOn) {
+export function useRequestRead<T>(
+  read: () => Promise<T>, home = false, enabledFor: (settings: api.Settings) => boolean = orderFlowOn,
+  extraResources: LiveResource[] = [],
+) {
   const [data, setData] = useState<T | null>(null);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +61,7 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false, enabledF
     });
     return () => sub.remove();
   }, [home, reload, refresh]));
-  useLiveRefresh(["notifications", "settings"], refresh);
+  useLiveRefresh(["notifications", "settings", ...extraResources], refresh);
 
   function applyReply(update: (prior: T) => T) {
     if (needsFullRead.current) {
@@ -78,17 +82,34 @@ export function usePrintRequest(id: string) {
 }
 
 export function useNewOrder(id: string) {
-  const read = useCallback(() => api.getNewOrder(id), [id]);
-  return useRequestDetail(id, read, api.replyToNewOrder, oneOrderFlowOn);
+  const read = useCallback(async (): Promise<NewOrder & { availableJobId?: string; jobError?: string }> => {
+    const generation = liveGeneration();
+    const data = await api.getNewOrder(id);
+    const orderId = data.deal.orderId;
+    if (!orderId || generation !== liveGeneration()) return data;
+    // Checkout creates an order before it is visible to the shop. Only a
+    // supplier read can confirm that this job is ready for the workspace.
+    try {
+      const job = await api.getOrder(orderId);
+      if (job.id === orderId && jobAvailableAfterCheckout(job)) return { ...data, availableJobId: orderId };
+    } catch (error) {
+      // Preserve checkout even if the second read is offline. Never reopen
+      // the request or offer another answer because the job read failed.
+      if (!unavailable(error)) return { ...data, jobError: humanizeApiError(error, offlineMessage("open the job")) };
+    }
+    return data;
+  }, [id]);
+  return useRequestDetail(id, read, api.replyToNewOrder, oneOrderFlowOn, ["orders", "jobs"]);
 }
 
 function useRequestDetail<T extends { deal: Deal }, R extends ShopReply | NewReply>(
   id: string, read: () => Promise<T>,
   post: (id: string, version: number, reply: R, key: string) => Promise<T["deal"]>,
   enabledFor: (settings: api.Settings) => boolean,
+  extraResources?: LiveResource[],
 ) {
-  const { data, missing, error, refresh: reload, applyReply } = useRequestRead(read, false, enabledFor);
-  const [failure, setFailure] = useState<{ action: ShopReply["action"]; message: string } | null>(null);
+  const { data, missing, error, refresh: reload, applyReply } = useRequestRead(read, false, enabledFor, extraResources);
+  const [failure, setFailure] = useState<{ action: ShopReply["action"]; message: string; earliestReadyAt?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
   const revision = useRef(data?.deal.version);
@@ -140,7 +161,10 @@ function useRequestDetail<T extends { deal: Deal }, R extends ShopReply | NewRep
         if (reply.action === "accept_counter" && latest?.deal.status === "agreed") return false;
       }
       const accepting = reply.action === "accept" ? deal.priceMode : undefined;
-      setFailure({ action: reply.action, message: printRequestError(e, accepting) });
+      setFailure({
+        action: reply.action, message: printRequestError(e, accepting),
+        earliestReadyAt: reply.action === "offer" ? earliestOfferTime(e) : undefined,
+      });
       return false;
     } finally {
       sending.current = false;
@@ -148,5 +172,5 @@ function useRequestDetail<T extends { deal: Deal }, R extends ShopReply | NewRep
     }
   }
 
-  return { data, missing, error, refresh, send, busy, failure };
+  return { data, missing, error, refresh, send, busy, failure, clearFailure: () => setFailure(null) };
 }

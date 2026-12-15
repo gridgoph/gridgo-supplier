@@ -1,4 +1,5 @@
 import type { Order } from "@/lib/api";
+import { shopDayKey } from "@/lib/dates";
 import { manilaClock, timeLabel } from "@/lib/shopHours";
 
 /**
@@ -43,12 +44,14 @@ export function isTightBeforeAccepting(order: SchedulingOrder | null | undefined
 
 /**
  * "Same-day job · ready by 3:00 PM" for a same-day job still waiting for an
- * answer, read from the shop's own `readyBy` in Manila time. Null otherwise,
- * or when that time is missing.
+ * answer. A same-day production speed can still finish on a later day
+ * after closures or a queue. Compare the order and due dates in Manila.
  */
-export function sameDayReadyLine(order: SchedulingOrder | null | undefined): string | null {
+export function sameDayReadyLine(order: (SchedulingOrder & Pick<Order, "createdAt">) | null | undefined): string | null {
   if (!order || !awaitingAnswer(order) || order.scheduling?.sameDay !== true) return null;
   const at = order.readyBy ? new Date(order.readyBy) : null;
-  if (!at || Number.isNaN(at.getTime())) return null;
+  const placed = new Date(order.createdAt);
+  if (!at || !Number.isFinite(at.getTime()) || !Number.isFinite(placed.getTime())) return null;
+  if (shopDayKey(placed) !== shopDayKey(at)) return null;
   return `Same-day job · ready by ${timeLabel(manilaClock(at).minute)}`;
 }
