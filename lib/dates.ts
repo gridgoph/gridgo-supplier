@@ -38,7 +38,7 @@ const SHOP_TIME_ZONE = "Asia/Manila";
 const SHOP_OFFSET_MS = 8 * 3_600_000;
 
 /** The Manila calendar day an instant falls on, whatever zone the phone is set to. */
-function shopDayKey(at: Date): string {
+export function shopDayKey(at: Date): string {
   return new Date(at.getTime() + SHOP_OFFSET_MS).toISOString().slice(0, 10);
 }
 

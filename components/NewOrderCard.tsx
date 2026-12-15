@@ -3,7 +3,7 @@ import { RushTag } from "@/components/NewOrders";
 import { RequestFiles } from "@/components/PrintRequestDetails";
 import { formatDueFull } from "@/lib/dates";
 import { formatPhpShort } from "@/lib/money";
-import { answerTime, jobDetails, neededByLabel, usualTimeLabel, type NewOrder } from "@/lib/newOrders";
+import { answerTime, jobDetails, requestTiming, usualTimeLabel, type NewOrder } from "@/lib/newOrders";
 import { hasShopPay } from "@/lib/printRequests";
 
 function Row({ label, value }: { label: string; value: string }) {
@@ -19,6 +19,7 @@ export function NewOrderCard({ data, now, refresh }: {
   data: NewOrder; now: Date; refresh: () => Promise<unknown>;
 }) {
   const { deal, request: { job } } = data;
+  const timing = deal.mode === "dated" ? requestTiming(data) : null;
   const usual = usualTimeLabel(data);
   const { rows, complete } = jobDetails(job);
   const agreed = deal.status === "agreed";
@@ -34,9 +35,17 @@ export function NewOrderCard({ data, now, refresh }: {
         <Text className="ml-auto text-caption font-bold tabular-nums text-order-highlight">{answerTime(deal, now)}</Text>
       </View>
       <Text className="text-caption text-text-secondary">{agreed ? "Ready by" : "Needed by"}</Text>
-      <Text className="text-body-lg font-bold text-text-primary">
-        {deal.mode === "dated" ? neededByLabel(data) : agreed ? formatDueFull(deal.readyAt) : "Print now"}
-      </Text>
+      <View accessible accessibilityLabel={timing?.estimateLabel} className="flex-row flex-wrap items-baseline gap-x-1">
+        <Text className="shrink text-body-lg font-bold text-text-primary">
+          {timing?.label ?? (agreed ? formatDueFull(deal.readyAt) : "Print now")}
+        </Text>
+        {timing?.estimateLabel ? (
+          <Text className="text-caption text-text-secondary">(estimated)</Text>
+        ) : null}
+      </View>
+      {timing?.separateEstimate ? (
+        <Text className="text-caption text-text-secondary">Estimated ready {timing.separateEstimate}</Text>
+      ) : null}
       {usual && deal.mode === "dated" && !agreed ? (
         <Text className={deal.rush ? "text-caption text-rush-text" : "text-caption text-text-secondary"}>
           {usual}

@@ -1,6 +1,7 @@
+import { isPrintLayoutCode, PRINT_LAYOUT_LABEL } from "@/lib/printLayout";
 import type { Notification, Settings } from "@/lib/api";
-import { formatDueFull } from "@/lib/dates";
-import { readUsualProductionTime, timeLabel } from "@/lib/productionDays";
+import { formatDueFull, shopDayKey } from "@/lib/dates";
+import { readUsualProductionTime, shopClockLabel, timeLabel } from "@/lib/productionDays";
 import type { Deal, PrintJob, RequestSummary } from "@/lib/printRequests";
 
 export function oneOrderFlowOn(settings?: Pick<Settings, "oneOrderFlow"> | null) {
@@ -29,6 +30,7 @@ export type NewDeal = Deal & Timing & {
   usualProductionDays?: number | null;
   usualProductionHours?: number | null;
   neededBy?: string | null;
+  estimatedReadyAt?: string | null;
   anotherShopOffered?: boolean;
 };
 
@@ -56,20 +58,23 @@ export type NewReply =
   | { action: "decline"; reason?: "too_rush" }
   | { action: "message"; text: string };
 
-// A printer estimate is not a client deadline. Before agreement a dated
-// request can have just the requested calendar day in Manila.
-export function neededByLabel({ deal, request: { date } }: NewOrder) {
+// Only the original listing has this estimate. A later offer has its own
+// ready time, and an agreement replaces the estimate with a firm deadline.
+export function requestTiming({ deal, request: { date } }: NewOrder) {
   const neededBy = deal.neededBy ?? (deal.status === "agreed" ? deal.readyAt : null);
-  const hasTime = !!neededBy && Number.isFinite(Date.parse(neededBy));
-  const at = new Date(hasTime ? neededBy : `${date}T00:00:00+08:00`);
+  const confirmed = !!neededBy && Number.isFinite(Date.parse(neededBy));
+  const at = new Date(confirmed ? neededBy : `${date}T00:00:00+08:00`);
   const day = at.toLocaleDateString("en-US", {
     timeZone: "Asia/Manila", weekday: "short", month: "short", day: "numeric",
   });
-  if (!hasTime) return day;
-  const time = at.toLocaleTimeString("en-US", {
-    timeZone: "Asia/Manila", hour: "numeric", minute: "2-digit", hour12: true,
-  });
-  return `${day} · ${time}`;
+  if (confirmed) return { label: `${day} · ${shopClockLabel(at)}` };
+
+  const estimate = deal.estimatedReadyAt;
+  if (deal.status !== "waiting" || !estimate || !Number.isFinite(Date.parse(estimate))) return { label: day };
+  const ready = new Date(estimate);
+  if (shopDayKey(ready) !== date) return { label: day, separateEstimate: formatDueFull(estimate) };
+  const time = shopClockLabel(ready);
+  return { label: `${day} · ${time}`, estimateLabel: `${day}, estimated ready time ${time}` };
 }
 
 export function usualTimeLabel({ deal, request: { usualReadyAt } }: NewOrder) {
@@ -117,6 +122,11 @@ export function jobDetails(job: NewJob) {
     const label = control.options.find((option) => option.id === selected)?.label;
     if (!label) {
       if (!control.optional || selected != null) complete = false;
+    } else if (control.key === "box" && control.label === "Product") {
+      // Sized listings name the family on the service and the actual product on the box.
+      rows[0] = ["Product", label];
+    } else if (control.key === "layout" && isPrintLayoutCode(selected)) {
+      rows.push([control.label, PRINT_LAYOUT_LABEL[selected]]);
     } else if (control.optional) finishing.push(label);
     else rows.push([control.label, label]);
   }
