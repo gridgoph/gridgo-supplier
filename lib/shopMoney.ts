@@ -36,7 +36,7 @@ export type ClientPayment = {
   settlement: "daily" | "staged" | null;
 };
 
-/** A job's launch-week bonus, as GRIDGO snapshotted it when the job was taken. */
+/** A job's launch-week bonus, including any price adjustment GRIDGO has made. */
 export type LaunchBonus = {
   amountMinor: number;
   firstOrderAt: string | null;
@@ -246,6 +246,14 @@ export function readShopMoney(body: unknown): ShopMoneyRead | null {
         .map(readEntry)
         .filter((entry): entry is ShopMoneyEntry => entry != null)
     : [];
+  // Older servers keep the award on the job even after voiding it. Newer
+  // snapshots already include price adjustments. A payout still counts as earned.
+  const voided = new Set(
+    history.filter((entry) => entry.kind === "bonus_void").map((entry) => entry.orderId),
+  );
+  for (const job of jobs) {
+    if (voided.has(job.orderId)) job.bonus = null;
+  }
   const earningsByDay = isObject(body.earningsByDay)
     ? Object.entries(body.earningsByDay)
         .filter(([day, amount]) => /^\d{4}-\d\d-\d\d$/.test(day) && int(amount) != null)
