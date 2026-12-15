@@ -50,6 +50,7 @@ import {
   type ClientChatThread,
 } from "@/lib/clientChat";
 import { chatTimeLabel, typingLine, TYPING_RENEW_MS } from "@/lib/expressChat";
+import { isFixedPriceExpress } from "@/lib/expressOrder";
 import { canSendPrice, discussionOpeningLine, isPriceSettled, type PriceDiscussion } from "@/lib/priceDiscussion";
 import { loweredLine, lowerPriceWindow } from "@/lib/priceLowering";
 import { firstNameOf } from "@/lib/shopInbox";
@@ -286,7 +287,11 @@ export function ExpressChatConversation({
   const circles = [...new Set(teamNames.length ? teamNames : [me])].slice(0, 5);
   const typing = typingLine(chat?.typing ?? []);
   const canSend = open && !sending && Boolean(draft.trim());
-  const discussion = chat?.priceDiscussion ?? null;
+  const fixed = isFixedPriceExpress(job);
+  const discussion = fixed ? null : (chat?.priceDiscussion ?? null);
+  const visibleMessages = fixed
+    ? messages.filter(({ systemEvent }) => systemEvent !== "price_offer" && systemEvent !== "price_discussion_started")
+    : messages;
   const now = useServerNow(discussion?.deadlineAt ? 1000 : null);
   const unpaid = job?.state === "awaiting_initial_payment";
   const switchOn = usePriceLoweringSwitch(!staff && job != null);
@@ -367,10 +372,10 @@ export function ExpressChatConversation({
                   <SkeletonBlock className="h-14 w-2/3 rounded-card" />
                   <SkeletonBlock className="h-14 w-1/2 self-end rounded-card" />
                 </View>
-              ) : messages.length === 0 ? (
+              ) : visibleMessages.length === 0 ? (
                 <Text className="text-center text-body text-text-muted">No messages yet.</Text>
               ) : (
-                messages.map((message) => (
+                visibleMessages.map((message) => (
                   <ChatLine
                     key={message.id}
                     message={message}

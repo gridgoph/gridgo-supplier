@@ -37,7 +37,7 @@ import {
 } from "@/lib/expressAlert";
 import { EXTRAS_NOTE, acceptTotalMinor, canEditExtras, extraCountLine, nextExtras, shopExtrasOf } from "@/lib/expressExtras";
 import { orderDesignLinks } from "@/lib/designLink";
-import { expressView, isAcceptFirstExpress, unpaidReplacementOutcome } from "@/lib/expressOrder";
+import { expressView, isAcceptFirstExpress, isFixedPriceExpress, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { formatPhp, formatPhpShort } from "@/lib/money";
 import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
 import {
@@ -236,9 +236,11 @@ export default function ExpressOfferScreen() {
   const acceptFirst = job ? isAcceptFirstExpress(job) : false;
   const colors = useThemeColors();
   // Extras agreed in chat (report 2F969819 screen 2.0.3): accept-first jobs, before answering.
+  const fixed = isFixedPriceExpress(job);
   const extrasOpen = canEditExtras(job) && !outcome;
+  const chatOpen = extrasOpen || (fixed && pending && !outcome);
   const extras = shopExtrasOf(job);
-  const { candidates } = useChatAgreement(orderId || undefined, extrasOpen);
+  const { candidates } = useChatAgreement(orderId || undefined, chatOpen);
   const known = useExtraAgreements((s) => s.byOrder[orderId]) ?? NO_AGREEMENTS;
   // An extra added in the panel over this card: read the job again for the new total.
   const edits = useExtraAgreements((s) => s.edits[orderId] ?? 0);
@@ -421,7 +423,7 @@ export default function ExpressOfferScreen() {
               {price != null ? (
                 <View className="min-w-0 flex-1 rounded-card bg-surface px-4 py-3" testID="express-alert-earn">
                   <Text className="text-body text-text-secondary" style={CARD_LINE}>
-                    You earn
+                    {fixed && pending ? "Your listed price" : "You earn"}
                   </Text>
                   <Text className="text-h1 font-bold text-text-primary" style={CARD_FIGURE} numberOfLines={1}>
                     {formatPhp(price)}
@@ -547,19 +549,21 @@ export default function ExpressOfferScreen() {
               <Text className="text-body-lg font-medium text-text-primary">+ Add extra (staple, binding, lamination…)</Text>
             </Pressable>
             <Text className="text-body text-text-muted">{EXTRAS_NOTE}</Text>
-            <Pressable
-              onPress={openChat}
-              accessibilityRole="button"
-              accessibilityLabel={latest ? `Chat with the client. Last message: ${latest.body}` : "Chat with the client"}
-              className="gg-touch flex-row items-center gap-3 rounded-card bg-surface-variant px-4 py-3"
-              testID="express-alert-chat"
-            >
-              <MessageSquare size={18} color={colors.textPrimary} strokeWidth={2} aria-hidden />
-              <Text className="min-w-0 flex-1 text-body-lg text-text-primary" numberOfLines={1}>
-                {latest ? `Chat with the client · “${latest.body}”` : "Chat with the client"}
-              </Text>
-            </Pressable>
           </View>
+        ) : null}
+        {chatOpen && !withheld ? (
+          <Pressable
+            onPress={openChat}
+            accessibilityRole="button"
+            accessibilityLabel={latest ? `Chat with the client. Last message: ${latest.body}` : "Chat with the client"}
+            className="gg-touch flex-row items-center gap-3 rounded-card bg-surface-variant px-4 py-3"
+            testID="express-alert-chat"
+          >
+            <MessageSquare size={18} color={colors.textPrimary} strokeWidth={2} aria-hidden />
+            <Text className="min-w-0 flex-1 text-body-lg text-text-primary" numberOfLines={1}>
+              {latest ? `Chat with the client · “${latest.body}”` : "Chat with the client"}
+            </Text>
+          </Pressable>
         ) : null}
 
         {job && needsTick && !outcome && !withheld ? (

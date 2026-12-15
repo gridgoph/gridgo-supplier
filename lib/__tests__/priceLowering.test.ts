@@ -1,6 +1,6 @@
 import type { Order } from "@/lib/api";
 import { ApiError } from "@/lib/api";
-import { locksPrice, priceDiscussionError } from "@/lib/apiErrors";
+import { expressExtrasError, locksPrice, priceDiscussionError } from "@/lib/apiErrors";
 import { discussionResult, parsePriceDiscussion, priceChangeLine, readPriceDraft } from "@/lib/priceDiscussion";
 import {
   lastLowered,
@@ -39,6 +39,12 @@ const job = (overrides: Record<string, unknown> = {}, express: Record<string, un
 
 const on = { switchOn: true, staff: false, now, clockKnown: true };
 
+it("explains a fixed-price refusal if a stale offer or extra reaches GRIDGO", () => {
+  const refusal = new ApiError(409, { error: "express_fixed_price" });
+  expect(priceDiscussionError(refusal, "send")).toMatch(/listed price/);
+  expect(expressExtrasError(refusal)).toMatch(/can't add extras/);
+});
+
 describe("the switch", () => {
   it("is on only when GRIDGO says true; missing (an older GRIDGO) or false is off", () => {
     expect(priceLoweringSwitchedOn({ expressPriceLoweringEnabled: true })).toBe(true);
@@ -49,6 +55,17 @@ describe("the switch", () => {
 });
 
 describe("where a lower price can apply", () => {
+  it("only lowers fixed prices after acceptance, even if chat still advertises a discussion", () => {
+    const fixed = { priceMode: "fixed" };
+    const stale = parsePriceDiscussion(discussion("discussing"));
+    expect(lowerPriceWindow(job({ state: "supplier_assigned" }, fixed), { ...on, discussion: stale })).toBeNull();
+    expect(lowerPriceWindow(job({}, fixed), { ...on, discussion: stale })).toBe("payment");
+    expect(lowerPriceWindow(job({}, fixed), { ...on, staff: true })).toBeNull();
+    expect(lowerPriceWindow(job({}, fixed), { ...on, switchOn: false })).toBeNull();
+    expect(lowerPriceWindow(job({}, { ...fixed, payBy: later(-1) }), on)).toBeNull();
+    expect(lowerPriceWindow(job({ state: "initial_payment_review" }, fixed), on)).toBeNull();
+  });
+
   it("in the unpaid Pay window, before payBy", () => {
     expect(lowerPriceWindow(job(), on)).toBe("payment");
   });

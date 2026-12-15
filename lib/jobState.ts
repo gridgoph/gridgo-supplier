@@ -7,7 +7,7 @@ import { CURRENT_PAYOUT_PLAN, milestoneDefinition, nextShopProof } from "@/lib/m
 import { counterCheck, presentCheckCodes } from "@/lib/pickupCheck";
 import { needsPackingPhoto } from "@/lib/packingPhoto";
 import { expressReadyNow, packagingCheck, packagingHeld } from "@/lib/packagingReadiness";
-import { clientPaymentStanding, paysInFull, unconfirmedPaymentLabel } from "@/lib/payment";
+import { clientPaymentStanding, heldPaymentView, paysInFull, unconfirmedPaymentLabel } from "@/lib/payment";
 import { needsProductionPhoto } from "@/lib/productionPhoto";
 import { owesReceiptScan } from "@/lib/receiptScan";
 import { presentRefundTimelineNote, refundStanding, refundStatus } from "@/lib/refund";
@@ -171,10 +171,13 @@ export function presentJobStatus(
     | "handoverFlow"
     | "shopHandover"
   > &
-    Partial<Pick<Order, "supplierId" | "riderId" | "payments" | "downpaymentPercent" | "balanceMinor" | "orderType" | "expressOrder" | "fulfillmentMode" | "transitionReadiness">>,
+    Partial<Pick<Order, "supplierId" | "riderId" | "heldPayment" | "payments" | "downpaymentPercent" | "balanceMinor" | "orderType" | "expressOrder" | "fulfillmentMode" | "transitionReadiness">>,
 ): StatePresentation {
   const refund = refundStatus(order);
   if (refund) return refund;
+  if (order.state === "issue_window_open" && heldPaymentView(order)?.status === "disputed") {
+    return { label: "Problem reported", tone: "warning", icon: "triangle-alert" };
+  }
   // A job the shop let go keeps its old state until the client chooses.
   const released = shopRelease(order);
   if (released) return released.chip;
@@ -773,9 +776,15 @@ function riderPacksWaiting(state: string): { title: string; body: string } | nul
  */
 export function waitingOnJob(
   order: Pick<Order, "state" | "handoverFlow" | "shopHandover" | "pickupChecklist"> &
-    Partial<Pick<Order, "supplierId" | "riderId">>,
+    Partial<Pick<Order, "supplierId" | "riderId" | "heldPayment">>,
   plan: PayoutPlanVersion = CURRENT_PAYOUT_PLAN,
 ): { title: string; body: string } {
+  if (order.state === "issue_window_open" && heldPaymentView(order)?.status === "disputed") {
+    return {
+      title: "Waiting for Operations",
+      body: "The client reported a problem. Operations will contact your shop if they need more information.",
+    };
+  }
   const counter = riderPacking(order);
   if (counter?.step === "pack") {
     return {

@@ -1,5 +1,5 @@
 import { readTemplateFacts } from "@/lib/productTemplates";
-import { Package } from "lucide-react-native";
+import { Package, Shirt } from "lucide-react-native";
 
 import { iconForSymbol } from "@/components/addProducts/AddProductsSymbol";
 import * as api from "@/lib/api";
@@ -56,9 +56,12 @@ describe("normalizeAddProducts (B1 server contract: id/version wire shape)", () 
       ["corporate_event_merch", "Corporate & Event Merchandise", 1, "open"],
       ["recognition_awards_signage", "Recognition, Awards & Signage", 0, "soon"],
     ]);
-    expect(catalogue.services).toHaveLength(13);
+    expect(catalogue.services).toHaveLength(14);
     expect(catalogue.readyTimes).toHaveLength(4);
 
+    const merch = servicesIn(catalogue, "corporate_event_merch");
+    expect(merch.map((service) => [service.id, service.status])).toEqual([["ap_shirts", "open"], ["ap_jackets", "soon"]]);
+    expect(iconForSymbol(merch[1].symbol)).toBe(Shirt);
     const marketing = servicesIn(catalogue, "marketing_collateral");
     expect(marketing.map((s) => [s.id, s.version, s.name, s.status])).toEqual([
       ["ap_flyers", 1, "Flyers", "open"],
@@ -263,7 +266,7 @@ describe("loadAddProducts", () => {
     expect(result.status).toBe("ok");
     if (result.status === "ok") {
       expect(result.value.categories).toHaveLength(5);
-      expect(result.value.services).toHaveLength(13);
+      expect(result.value.services).toHaveLength(14);
     }
   });
 

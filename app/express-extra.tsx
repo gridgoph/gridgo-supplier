@@ -15,6 +15,7 @@ import { useChatAgreement } from "@/hooks/useChatAgreement";
 import { useJob } from "@/hooks/useJob";
 import * as api from "@/lib/api";
 import { expressExtrasError } from "@/lib/apiErrors";
+import { isFixedPriceExpress } from "@/lib/expressOrder";
 import {
   EXTRA_LABEL_MAX,
   EXTRA_PRESETS,
@@ -40,7 +41,7 @@ export default function AddExtraSheet() {
   const orderId = typeof params.orderId === "string" ? params.orderId : "";
   const { job } = useJob(orderId || undefined);
   const editable = canEditExtras(job);
-  const { candidates, loaded } = useChatAgreement(orderId, Boolean(orderId));
+  const { candidates, loaded } = useChatAgreement(orderId, editable);
   const remember = useExtraAgreements((s) => s.remember);
   const known = useExtraAgreements((s) => s.byOrder[orderId]) ?? NO_AGREEMENTS;
 
@@ -73,6 +74,14 @@ export default function AddExtraSheet() {
     } finally {
       setBusy(false);
     }
+  }
+
+  if (isFixedPriceExpress(job)) {
+    return (
+      <SheetSurface title="Listed price" footer={<SecondaryButton label="Close" onPress={() => router.back()} />}>
+        <Text className="text-body text-text-secondary">This job uses your listed price. You can&apos;t add extras.</Text>
+      </SheetSurface>
+    );
   }
 
   return (

@@ -1,4 +1,50 @@
 import type { Order } from "@/lib/api";
+import { formatDueFull } from "@/lib/dates";
+
+/** Only the order snapshot can report release. A deadline alone never pays the shop. */
+export function heldPaymentView(order: Partial<Pick<Order, "heldPayment" | "payments" | "paymentMethod">>) {
+  const raw = order.heldPayment;
+  if (!raw || typeof raw !== "object") return null;
+  const { status, releaseDueAt, releasedBy, simulated } = raw as Record<string, unknown>;
+  const prefix = simulated === true ? "Test order · " : "";
+  switch (status) {
+    case "held": {
+      const method = order.payments?.initial?.method;
+      if ([order.paymentMethod, method].some((value) => value === "counter_cash" || value === "cash")) return null;
+      const standing = clientPaymentStanding(order);
+      if (standing && standing !== "confirmed") return null;
+      const balance = order.payments?.final_online ?? order.payments?.balance;
+      const partial = balance?.status === "not_submitted" || balance?.status === "pending_confirmation";
+      const due = typeof releaseDueAt === "string" && Number.isFinite(Date.parse(releaseDueAt)) ? releaseDueAt : null;
+      return {
+        status,
+        label: prefix + (partial ? "Downpayment held by GRIDGO" : "Paid and held by GRIDGO"),
+        // Only job details need a formatted timestamp. List rows use the label alone.
+        get detail() {
+          return due
+            ? `The hold ends when the client confirms receipt or on ${formatDueFull(due)}, unless they report a problem.`
+            : "The hold ends when the client confirms receipt or 24 hours after pickup or delivery, unless they report a problem.";
+        },
+      };
+    }
+    case "disputed":
+      return { status, label: prefix + "Payment disputed", detail: "Your shop’s share is on hold while Operations reviews the report." };
+    case "released":
+      return {
+        status,
+        label: prefix + "Client payment released",
+        detail: releasedBy === "client"
+          ? "The client confirmed receipt. Your shop’s payout follows its own schedule."
+          : "The payment hold ended. Your shop’s payout follows its own schedule.",
+      };
+    case "refund_pending":
+      return { status, label: prefix + "Client refund pending", detail: null };
+    case "refunded":
+      return { status, label: prefix + "Client refunded", detail: null };
+    default:
+      return null;
+  }
+}
 
 /**
  * Whether the client paid this job in one transfer, with no balance to come.

@@ -16,6 +16,7 @@ import { useServerNow } from "@/hooks/useNow";
 import { usePriceLoweringSwitch } from "@/hooks/usePriceLoweringSwitch";
 import * as api from "@/lib/api";
 import { locksPrice, priceDiscussionError } from "@/lib/apiErrors";
+import { isFixedPriceExpress } from "@/lib/expressOrder";
 import { formatPhp, moneyInputValue } from "@/lib/money";
 import { hasSpecialInstructions, itemInstructions } from "@/lib/orderChanges";
 import {
@@ -151,7 +152,7 @@ export default function SendPriceSheet() {
 
   return (
     <SheetSurface
-      title={lowerWindow === "payment" ? "Lower the price" : "Send agreed price"}
+      title={lowerWindow === "payment" ? "Lower the price" : isFixedPriceExpress(job) ? "Listed price" : "Send agreed price"}
       titleSize="large"
       body={
         staff

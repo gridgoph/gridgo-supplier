@@ -252,6 +252,11 @@ export function isAcceptFirstExpress(order: Partial<Pick<Order, "orderType" | "e
   return obj(order?.expressOrder)?.acceptFlow === 2;
 }
 
+/** GRIDGO snapshots the mode at checkout. A missing mode keeps the original discussion rules. */
+export function isFixedPriceExpress(order: { expressOrder?: unknown } | null | undefined): boolean {
+  return obj(order?.expressOrder)?.priceMode === "fixed";
+}
+
 /** Reasons a shop gives in one tap. GRIDGO takes free text; these are only words. */
 export const EXPRESS_DECLINE_REASONS = [
   "Printer is down",

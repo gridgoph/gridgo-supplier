@@ -829,6 +829,8 @@ export function priceDiscussionError(error: unknown, action: "start" | "send" | 
     if (lower) return lower;
   }
   switch (code) {
+    case "express_fixed_price":
+      return "This job uses your listed price. You can't send a price offer.";
     case "express_price_discussion_used":
       return "You already discussed the price on this job.";
     case "express_price_offer_used":
@@ -978,6 +980,8 @@ export function expressExtrasError(error: unknown): string {
   switch (apiErrorCode(error)) {
     case "express_extras_stale":
       return "Someone on your team changed the extras just now. Check the list and try again.";
+    case "express_fixed_price":
+      return "This job uses your listed price. You can't add extras.";
     case "express_extra_agreement_required":
       return "Pick the client's message in chat that agreed to this extra.";
     case "express_extras_not_pending":
