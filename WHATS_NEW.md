@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.754 (Fix)
+
+- Use your existing GRIDGO client account to open a shop or join a shop’s team.
+
 ## 1.0.746 (Improvement)
 
 - Fixes and improvements.
