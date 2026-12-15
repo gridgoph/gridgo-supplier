@@ -139,7 +139,8 @@ function useRequestDetail<T extends { deal: Deal }, R extends ShopReply | NewRep
         // Another owner may have accepted first. The agreement is the result.
         if (reply.action === "accept_counter" && latest?.deal.status === "agreed") return false;
       }
-      setFailure({ action: reply.action, message: printRequestError(e) });
+      const accepting = reply.action === "accept" ? deal.priceMode : undefined;
+      setFailure({ action: reply.action, message: printRequestError(e, accepting) });
       return false;
     } finally {
       sending.current = false;

@@ -186,6 +186,26 @@ it("keeps Print now on its own deadline and fixed price", async () => {
   expect(screen.getByText("Accept order")).toBeTruthy();
 });
 
+it("suggests an offer or decline when a dated request can no longer be accepted", async () => {
+  reply.mockRejectedValueOnce(new api.ApiError(409, { error: "deadline_not_met" }));
+  await render(<NewOrderScreen />);
+  await fireEvent.press(screen.getByText("Accept rush order"));
+  expect(screen.getByText("You can no longer meet this date. Offer another price or ready time, or decline.")).toBeTruthy();
+  expect(screen.getByText("Discuss price with client")).toBeTruthy();
+  expect(screen.getByText("Decline: too rush")).toBeTruthy();
+});
+
+it("only suggests declining when a fixed request misses its deadline", async () => {
+  const data = order();
+  Object.assign(data.deal, { mode: "now", rush: false, priceMode: "fixed" });
+  read.mockResolvedValue(data);
+  reply.mockRejectedValueOnce(new api.ApiError(409, { error: "deadline_not_met" }));
+  await render(<NewOrderScreen />);
+  await fireEvent.press(screen.getByText("Accept order"));
+  expect(screen.getByText("You can no longer meet this time. Decline the request.")).toBeTruthy();
+  expect(screen.getByText("Decline order")).toBeTruthy();
+});
+
 it("retries an offline decline with the same key and reason", async () => {
   reply.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ...order().deal, status: "declined", version: 2 });
   await render(<NewOrderScreen />);
@@ -262,6 +282,13 @@ async function editOffer() {
   await fireEvent.press(screen.getByLabelText("Ready time"));
   return data;
 }
+
+it("keeps ready-time guidance where the shop can edit the offer", async () => {
+  preview.mockRejectedValueOnce(new api.ApiError(409, { error: "deadline_not_met" }));
+  await editOffer();
+  expect(await screen.findByText(/Choose a later ready time/)).toBeTruthy();
+  expect(screen.getByLabelText("Ready time")).toBeTruthy();
+});
 
 it("withdraws stale totals immediately on rate and version changes", async () => {
   jest.useFakeTimers();
