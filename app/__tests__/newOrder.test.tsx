@@ -296,6 +296,8 @@ it("retains the draft offline and never substitutes client totals for shop pay",
   const tick = async () => act(async () => { jest.advanceTimersByTime(400); });
   await tick();
   expect(screen.getByDisplayValue("295")).toBeTruthy();
+  expect(screen.getByText(/Couldn’t check your shop pay/)).toBeTruthy();
+  expect(screen.getByRole("button", { name: "Send offer" })).toBeDisabled();
   await fireEvent.press(screen.getByText("Send offer"));
   expect(askConfirm).not.toHaveBeenCalled();
   await fireEvent.press(screen.getByText("Try again"));

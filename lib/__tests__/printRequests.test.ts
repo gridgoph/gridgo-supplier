@@ -65,3 +65,21 @@ it("uses only scoped supplier request routes, with a version and an idempotency 
     api.setToken(null);
   }
 });
+
+it("previews shop earnings for one supplier request without posting a reply", async () => {
+  const mock = jest.spyOn(global, "fetch").mockResolvedValueOnce(new Response('{"shopPayMinor":39150}'));
+  const input = { expectedVersion: 3, unitMinor: 1250, readyAt: ready.toISOString() };
+  api.setToken("fixture");
+  try {
+    expect(await api.previewNewOrderOffer("a/b", input, new AbortController().signal)).toEqual({ shopPayMinor: 39150 });
+    expect(mock).toHaveBeenCalledTimes(1);
+    const [url, init] = mock.mock.calls[0];
+    expect(new URL(String(url)).pathname).toBe("/supplier/one-order-flow/requests/a%2Fb/offer-preview");
+    expect(init).toMatchObject({
+      headers: { "X-GRIDGO-Role": "supplier" }, method: "POST", body: JSON.stringify(input),
+    });
+  } finally {
+    mock.mockRestore();
+    api.setToken(null);
+  }
+});
