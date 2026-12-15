@@ -131,7 +131,7 @@ async function postChatFile(
     for (const [key, value] of Object.entries(shopHeaders())) xhr.setRequestHeader(key, value);
     if (onProgress && xhr.upload) {
       xhr.upload.onprogress = (event) => {
-        if (event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
+        if (generation === liveGeneration() && event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
       };
     }
     xhr.onload = () => resolve({ status: xhr.status, text: xhr.responseText });
@@ -140,6 +140,7 @@ async function postChatFile(
     xhr.onabort = () => reject(new Error(`The ${noun} upload was cancelled. Try again.`));
     xhr.send(form);
   });
+  assertLiveGeneration(generation);
   let data: { file?: { fileId?: unknown }; error?: unknown } | null = null;
   try {
     data = JSON.parse(response.text) as typeof data;

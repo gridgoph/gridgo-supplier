@@ -93,6 +93,7 @@ describe("reading what the shop still has to agree to", () => {
   it("starts a different account from nothing", async () => {
     pendingRead.mockResolvedValueOnce({ blocking: true, pending: agreement, notices: [] });
     await useLegalConsent.getState().load("u1");
+    jest.useFakeTimers();
     pendingRead.mockReturnValueOnce(new Promise(() => {}));
     void useLegalConsent.getState().load("u2");
     expect(useLegalConsent.getState()).toMatchObject({ userId: "u2", status: "unknown", pending: [] });
@@ -144,4 +145,16 @@ describe("agreeing", () => {
     expect(useLegalConsent.getState()).toMatchObject({ status: "blocked", accepting: false });
     expect(useLegalConsent.getState().error).toMatch(/did not reach GRIDGO/);
   });
+});
+
+it("ignores a delayed answer after leaving and returning to the first shop", async () => {
+  let finish!: (answer: unknown) => void;
+  pendingRead.mockReturnValueOnce(new Promise((resolve) => { finish = resolve; }));
+  const old = useLegalConsent.getState().load("A");
+  useLegalConsent.getState().reset();
+  pendingRead.mockResolvedValueOnce({ blocking: true, pending: agreement, notices: [] });
+  await useLegalConsent.getState().load("A");
+  finish({ blocking: false, pending: [], notices: [] });
+  await old;
+  expect(useLegalConsent.getState().status).toBe("blocked");
 });

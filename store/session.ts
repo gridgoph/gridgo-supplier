@@ -1,4 +1,11 @@
-import { setCurrentShop } from "@/lib/shopContext";
+import { useExtraAgreements } from "@/store/expressExtras";
+import { usePriceLock } from "@/store/priceLock";
+import { useShopInboxStore } from "@/store/shopInbox";
+import { useSupportChatStore } from "@/store/supportChat";
+import { useLegalConsent } from "@/store/legalConsent";
+import { useListingWizard } from "@/store/listingWizard";
+import { useSetupNudge } from "@/store/setupNudge";
+import { activeShopId, setCurrentShop, shopAccountKey } from "@/lib/shopContext";
 import { useAlertsStore } from "@/store/alerts";
 import { useToasts } from "@/store/toasts";
 import { useAccountDeletion } from "@/store/accountDeletion";
@@ -610,17 +617,25 @@ export function actingContextKey(state: Pick<SessionState, "user" | "identity">)
 useSession.subscribe((state, previous) => {
   const key = actingContextKey(state);
   if (key !== actingContextKey(previous)) {
-    setCurrentShop(state.user?.shopId ?? state.user?.id ?? null);
+    setCurrentShop(activeShopId(state.user));
     setLiveOwner(key);
   }
 });
 
 useSession.subscribe((state, previous) => {
   const next = state.user?.id ?? null;
-  const sameLogin = next === (previous.user?.id ?? null);
-  if (sameLogin && (state.user?.shopId ?? next) === (previous.user?.shopId ?? next)) return;
-  if (sameLogin) useAlertsStore.getState().bindOwner(null);
-  useAlertsStore.getState().bindOwner(next);
+  const account = shopAccountKey(state.user);
+  if (account === shopAccountKey(previous.user)) return;
+  // A released job can be offered to another shop under the same order id.
+  useJobDrafts.setState({ account });
+  useExtraAgreements.setState({ byOrder: {}, edits: {} });
+  usePriceLock.setState({ locked: {} });
+  useShopInboxStore.setState({ unreadCount: 0, changedAt: 0 });
+  useSupportChatStore.getState().setUnreadCount(0);
+  useLegalConsent.getState().reset();
+  useListingWizard.getState().clear();
+  useSetupNudge.setState({ item: null, remaining: 0, sheetOpen: false });
+  useAlertsStore.getState().bindOwner(account);
   useToasts.getState().clear();
   // One shop's privacy requests are never drawn for the next one on this phone.
   usePrivacyRequests.getState().reset();
@@ -642,7 +657,7 @@ useSession.subscribe((state, previous) => {
   // signed in, and the next shop claims only what is left unclaimed.
   afterShopPlanLoads(() => {
     if (previous.user) useShopPlan.getState().clearBlackouts();
-    if (next) useShopPlan.getState().claimBlackouts(next);
+    if (account) useShopPlan.getState().claimBlackouts(account);
   });
 });
 

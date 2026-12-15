@@ -32,7 +32,7 @@ jest.mock("expo-router", () => {
 jest.mock("@clerk/expo", () => ({
   useAuth: () => ({ isSignedIn: mockSignedIn, getToken: mockGetToken }),
   useUser: () => ({ user: { phoneNumbers: [], createPhoneNumber: mockCreatePhone } }),
-  getClerkInstance: () => ({ environment: { userSettings: { attributes: { phone_number: { enabled: mockPhoneSetting() } } } } }),
+  getClerkInstance: () => ({ loaded: true, environment: { userSettings: { attributes: { phone_number: { enabled: mockPhoneSetting() } } } } }),
   useClerk: () => ({ publishableKey: "", setActive: jest.fn() }),
   useSignUp: () => ({ signUp: null }),
 }));

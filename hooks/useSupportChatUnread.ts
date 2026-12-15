@@ -3,7 +3,8 @@ import { useEffect } from "react";
 import { accountHold } from "@/lib/accountHold";
 import { getSupportChatMe } from "@/lib/api";
 import { openSupportChatStream } from "@/lib/supportChatStream";
-import { useSession } from "@/store/session";
+import { liveGeneration } from "@/lib/live";
+import { actingContextKey, useSession } from "@/store/session";
 import { useSupportChatStore } from "@/store/supportChat";
 
 function unreadFromMe(me: {
@@ -18,20 +19,19 @@ function unreadFromMe(me: {
 
 /** Keeps the header badge honest across every Operations conversation. */
 export function useSupportChatUnread(enabled = true): void {
-  const owner = useSession((s) => s.user?.id ?? null);
+  const acting = useSession(actingContextKey);
   const held = useSession((s) => accountHold(s.user) != null);
   const setUnreadCount = useSupportChatStore((s) => s.setUnreadCount);
 
   useEffect(() => {
-    if (!enabled || !owner || held) {
-      setUnreadCount(0);
-      return;
-    }
+    setUnreadCount(0);
+    if (!enabled || !acting || held) return;
+    const generation = liveGeneration();
     let cancelled = false;
     const pull = () => {
       void getSupportChatMe()
         .then((me) => {
-          if (!cancelled) setUnreadCount(unreadFromMe(me));
+          if (!cancelled && generation === liveGeneration()) setUnreadCount(unreadFromMe(me));
         })
         .catch(() => {});
     };
@@ -43,5 +43,5 @@ export function useSupportChatUnread(enabled = true): void {
       cancelled = true;
       stream.close();
     };
-  }, [enabled, owner, held, setUnreadCount]);
+  }, [enabled, acting, held, setUnreadCount]);
 }

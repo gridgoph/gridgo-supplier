@@ -5,6 +5,17 @@
  */
 let currentShop: string | null = null;
 
+/** An owner's own projection can omit shopId. */
+export function activeShopId(user: { id: string; shopId?: string } | null): string | null {
+  return user?.shopId ?? user?.id ?? null;
+}
+
+/** Local decisions belong to both the login and the shop it is working for. */
+export function shopAccountKey(user: { id: string; shopId?: string } | null): string | null {
+  if (!user) return null;
+  return user.shopId && user.shopId !== user.id ? `${user.id}:${user.shopId}` : user.id;
+}
+
 export function setCurrentShop(id: string | null) {
   currentShop = id;
 }

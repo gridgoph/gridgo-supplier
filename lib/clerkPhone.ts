@@ -106,10 +106,13 @@ export const PHONE_CHECK_FAILED = "We couldn’t check if phone codes are availa
 export async function clerkOffersPhoneNumbers(publishableKey: string | null | undefined): Promise<boolean | null> {
   try {
     const clerk = getClerkInstance() as {
+      loaded?: boolean;
       environment?: { userSettings?: { attributes?: { phone_number?: { enabled?: unknown } } } };
     };
-    const enabled = clerk?.environment?.userSettings?.attributes?.phone_number?.enabled;
-    if (typeof enabled === "boolean") return enabled;
+    if (clerk?.loaded === true) {
+      const enabled = clerk.environment?.userSettings?.attributes?.phone_number?.enabled;
+      if (typeof enabled === "boolean") return enabled;
+    }
   } catch {
     // The singleton may not be available yet.
   }

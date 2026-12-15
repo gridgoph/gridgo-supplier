@@ -1,5 +1,8 @@
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import ChangePasswordScreen from "@/app/change-password";
+import { PasswordCheckForm } from "@/components/PasswordCheckForm";
+
+let mockLoaded = true;
 
 const mockUpdate = jest.fn();
 const mockSession = {
@@ -11,7 +14,7 @@ const mockSession = {
 };
 jest.mock("@clerk/expo", () => ({
   useUser: () => ({ isLoaded: true, user: { passwordEnabled: true, updatePassword: mockUpdate } }),
-  useSession: () => ({ session: mockSession }),
+  useSession: () => ({ isLoaded: mockLoaded, session: mockLoaded ? { ...mockSession } : undefined }),
 }));
 jest.mock("expo-router", () => ({ router: { back: jest.fn() } }));
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
@@ -31,6 +34,7 @@ async function type(label: string, value: string) {
 
 beforeEach(async () => {
   jest.clearAllMocks();
+  mockLoaded = true;
   mockUpdate.mockRejectedValueOnce(challenge).mockResolvedValue(undefined);
   mockSession.startVerification.mockResolvedValue({
     status: "needs_first_factor",
@@ -90,4 +94,22 @@ it("waits for a second factor before retrying the change", async () => {
   await press("Verify and continue");
   expect(mockSession.attemptSecondFactorVerification).toHaveBeenCalledWith({ strategy: "totp", code: "987654" });
   expect(screen.getByText("Password changed")).toBeTruthy();
+});
+
+it("waits for Clerk and completes just once across session and callback refreshes", async () => {
+  await screen.unmount();
+  mockSession.startVerification.mockReset().mockResolvedValue({ status: "complete" });
+  mockLoaded = false;
+  const verified = jest.fn();
+  const stopped = jest.fn();
+  const form = () => <PasswordCheckForm currentPassword="Old-pass" onVerified={() => verified()} onStop={() => stopped()} />;
+  const view = await render(form());
+  expect(stopped).not.toHaveBeenCalled();
+  expect(mockSession.startVerification).not.toHaveBeenCalled();
+  mockLoaded = true;
+  await view.rerender(form());
+  await view.rerender(form());
+  expect(mockSession.startVerification).toHaveBeenCalledTimes(1);
+  expect(verified).toHaveBeenCalledTimes(1);
+  expect(stopped).not.toHaveBeenCalled();
 });

@@ -7,6 +7,7 @@ import JoinTeamScreen from "@/app/join-team";
 import TeamWaitingScreen from "@/app/team-waiting";
 import { JobTimeline } from "@/components/JobTimeline";
 import * as api from "@/lib/api";
+import { enterJoinedShop } from "@/lib/teamJoinFlow";
 import { useSession } from "@/store/session";
 import { useTeamJoin } from "@/store/teamJoin";
 
@@ -286,4 +287,21 @@ describe("a Staff member's account", () => {
       expect(screen.queryByText(ownerOnly)).toBeNull();
     }
   });
+});
+
+it("enters the shop before the optional photo sends and never redirects on completion", async () => {
+  (api.me as jest.Mock).mockResolvedValue({ ...pendingBootstrap, shopStatus: "active" });
+  useTeamJoin.getState().holdToken(TOKEN);
+  let finish!: () => void;
+  const upload = new Promise<void>((resolve) => { finish = resolve; });
+  let started!: () => void;
+  const uploading = new Promise<void>((resolve) => { started = resolve; });
+  const photo = () => { started(); return upload; };
+  const joining = enterJoinedShop({ id: "supplier_123", name: "Print Shop", role: "staff", status: "active" }, photo);
+  await uploading;
+  expect(router.replace).toHaveBeenCalledWith("/");
+  expect(useTeamJoin.getState().token).toBeNull();
+  finish();
+  await joining;
+  expect(router.replace).toHaveBeenCalledTimes(1);
 });

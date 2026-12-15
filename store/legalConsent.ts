@@ -50,6 +50,8 @@ const initial = {
   error: null,
 };
 
+// A late read or acceptance from A must still be ignored after A → B → A.
+let epoch = 0;
 let inflight: { userId: string; promise: Promise<void> } | null = null;
 
 /**
@@ -65,14 +67,19 @@ export const useLegalConsent = create<LegalConsentState>((set, get) => ({
     if (inflight?.userId === userId) return inflight.promise;
     // A different account starts from nothing: another person's answer must
     // never open, or close, this one's app.
-    if (get().userId !== userId) set({ ...initial, userId });
+    if (get().userId !== userId) {
+      epoch++;
+      set({ ...initial, userId });
+    }
+    const mine = epoch;
+    const current = () => mine === epoch && get().userId === userId;
     const failOpen = setTimeout(() => {
-      if (get().userId === userId && get().status === "unknown") set({ status: "clear" });
+      if (current() && get().status === "unknown") set({ status: "clear" });
     }, LEGAL_FIRST_READ_MS);
     const promise = (async () => {
       try {
         const answer = await api.getLegalPending();
-        if (get().userId !== userId) return;
+        if (!current()) return;
         const pending = answer.pending ?? [];
         set({
           status: answer.blocking && pending.length ? "blocked" : "clear",
@@ -80,7 +87,7 @@ export const useLegalConsent = create<LegalConsentState>((set, get) => ({
           notices: answer.notices ?? [],
         });
       } catch (error) {
-        if (get().userId !== userId) return;
+        if (!current()) return;
         if (isLegalUnsupported(error)) {
           set({ status: "clear", pending: [], notices: [] });
           return;
@@ -89,7 +96,7 @@ export const useLegalConsent = create<LegalConsentState>((set, get) => ({
         if (get().status === "unknown") set({ status: "clear" });
       } finally {
         clearTimeout(failOpen);
-        if (inflight?.userId === userId) inflight = null;
+        if (mine === epoch && inflight?.userId === userId) inflight = null;
       }
     })();
     inflight = { userId, promise };
@@ -103,10 +110,14 @@ export const useLegalConsent = create<LegalConsentState>((set, get) => ({
     // screen draws the box again unticked rather than agreeing to the new one.
     const onScreen = pending.map((doc) => doc.id);
     if (versionIds.join("|") !== onScreen.join("|")) return false;
+    const mine = epoch;
+    const current = () => mine === epoch && get().userId === userId;
     set({ accepting: true, error: null });
     try {
-      const answer = await api.acceptLegalVersions(versionIds, await legalContext());
-      if (get().userId !== userId) return false;
+      const context = await legalContext();
+      if (!current()) return false;
+      const answer = await api.acceptLegalVersions(versionIds, context);
+      if (!current()) return false;
       const left = answer.pending ?? [];
       set({
         status: answer.blocking && left.length ? "blocked" : "clear",
@@ -115,6 +126,7 @@ export const useLegalConsent = create<LegalConsentState>((set, get) => ({
       });
       return left.length === 0;
     } catch (error) {
+      if (!current()) return false;
       if (isLegalVersionChanged(error)) {
         // Fetch the new text and ask again; never agree on the shop's behalf.
         set({ error: LEGAL_VERSION_CHANGED });
@@ -127,11 +139,12 @@ export const useLegalConsent = create<LegalConsentState>((set, get) => ({
       });
       return false;
     } finally {
-      set({ accepting: false });
+      if (mine === epoch) set({ accepting: false });
     }
   },
 
   reset: () => {
+    epoch++;
     inflight = null;
     set(initial);
   },

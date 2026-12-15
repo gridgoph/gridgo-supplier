@@ -1,6 +1,6 @@
 import { useSession } from "@clerk/expo";
 import { usePreventRemove } from "expo-router/react-navigation";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 
 import { DigitBoxes } from "@/components/DigitBoxes";
@@ -23,46 +23,58 @@ type Props = {
 };
 
 export function PasswordCheckForm({ currentPassword, onVerified, onStop }: Props) {
-  const { session } = useSession();
+  const { isLoaded, session } = useSession();
   const [check, setCheck] = useState<PasswordCheck | null>(null);
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const pending = useRef(false);
-  const stopped = useRef(false);
-  const start = useRef<Promise<PasswordCheck> | null>(null);
+  const finished = useRef(false);
+  const mounted = useRef(false);
+  const started = useRef(false);
+  const callbacks = useRef({ onStop, onVerified });
 
-  function stop(message: string) {
-    stopped.current = true;
-    onStop(message);
-  }
+  useLayoutEffect(() => {
+    callbacks.current = { onStop, onVerified };
+  }, [onStop, onVerified]);
 
-  usePreventRemove(true, () => stop(STOPPED));
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
+
+  const finish = useCallback((problem?: string) => {
+    if (!mounted.current || finished.current) return;
+    finished.current = true;
+    if (problem) callbacks.current.onStop(problem);
+    else callbacks.current.onVerified();
+  }, []);
+
+  usePreventRemove(true, () => finish(STOPPED));
 
   useEffect(() => {
+    if (!isLoaded || started.current || finished.current) return;
     if (!session) {
-      onStop(FAILED);
+      finish(FAILED);
       return;
     }
-    stopped.current = false;
-    // One challenge even if Clerk refreshes the user while preparing a code.
-    start.current ??= session.startVerification({
+    // Clerk may refresh the session object while preparing the first factor.
+    started.current = true;
+    void session.startVerification({
       level: session.user.twoFactorEnabled ? "multi_factor" : "first_factor",
-    }).then((step) => prepareCheck(session, step));
-    void start.current.then(
+    }).then((step) => prepareCheck(session, step)).then(
       (next) => {
-        if (stopped.current || pending.current) return;
-        if (next.kind === "complete") onVerified();
-        else if (next.kind === "unsupported") onStop(FAILED);
-        else setCheck((current) => current ?? next);
+        if (!mounted.current || finished.current) return;
+        if (next.kind === "complete") finish();
+        else if (next.kind === "unsupported") finish(FAILED);
+        else setCheck(next);
       },
-      () => { if (!stopped.current) onStop(FAILED); },
+      () => finish(FAILED),
     );
-    return () => { stopped.current = true; };
-  }, [session, onStop, onVerified]);
+  }, [isLoaded, session, finish]);
 
   async function submit(resend = false) {
-    if (!session || !check || pending.current) return;
+    if (!session || !check || pending.current || finished.current) return;
     pending.current = true;
     setBusy(true);
     setError(null);
@@ -73,20 +85,20 @@ export function PasswordCheckForm({ currentPassword, onVerified, onStop }: Props
         return;
       }
       const next = await attemptCheck(session, check, check.kind === "password" ? currentPassword : code.trim());
-      if (stopped.current) return;
+      if (!mounted.current || finished.current) return;
       if (next.kind === "complete") {
-        onVerified();
+        finish();
         return;
       }
       if (next.kind === "unsupported") {
-        onStop(FAILED);
+        finish(FAILED);
         return;
       }
       setCheck(next);
       setCode("");
     } catch (e) {
-      if (stopped.current) return;
-      if (check.kind === "password") onStop(`${STOPPED} Check your current password and try again.`);
+      if (!mounted.current || finished.current) return;
+      if (check.kind === "password") finish(`${STOPPED} Check your current password and try again.`);
       else if (resend) setError("Couldn’t send a code. Try again.");
       else if (clerkErrorCode(e) === "verification_expired") setError("That code expired. Use a new one.");
       else setError("Couldn’t verify that code. Check it and try again.");
@@ -132,7 +144,7 @@ export function PasswordCheckForm({ currentPassword, onVerified, onStop }: Props
             />
           </View>
         ) : <Text className="text-body text-text-primary">Starting your check…</Text>}
-        <SecondaryButton label="Cancel" disabled={busy} onPress={() => stop(STOPPED)} />
+        <SecondaryButton label="Cancel" disabled={busy} onPress={() => finish(STOPPED)} />
       </FormScrollView>
     </View>
   );

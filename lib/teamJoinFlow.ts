@@ -26,7 +26,6 @@ export function isStaleCode(error: unknown): boolean {
 export async function enterJoinedShop(shop: ShopSummary | null, afterSelection?: () => Promise<void>): Promise<void> {
   if (shop?.status === "active") {
     await useSession.getState().switchShop(shop.id);
-    await afterSelection?.();
   } else {
     await useSession.getState().recheckTeam();
   }
@@ -34,6 +33,8 @@ export async function enterJoinedShop(shop: ShopSummary | null, afterSelection?:
   else router.replace("/");
   // After leaving: the profile step reads the held code while it is on screen.
   useTeamJoin.getState().clear();
+  // The optional photo must never redirect someone already working in the shop.
+  if (shop?.status === "active") void afterSelection?.();
 }
 
 /** What reading a code found: a role QR (profile step opened), an older invite to confirm, or a refusal. */

@@ -13,6 +13,7 @@ import { CheckboxRow } from "@/components/controls/CheckboxRow";
 import { LegalDocumentRow } from "@/components/legal/LegalDocumentRow";
 import { useThemeColors } from "@/hooks/useTheme";
 import { gateBody, gateHeading, joinTitles, libraryOrder, penaltyNote } from "@/lib/legal";
+import { shopAccountKey } from "@/lib/shopContext";
 import { useLegalConsent } from "@/store/legalConsent";
 import { useLegalNotices } from "@/store/legalNotices";
 import { useSession } from "@/store/session";
@@ -37,7 +38,7 @@ const PRIVACY = "/privacy" as Href;
 export default function LegalReviewScreen() {
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
-  const userId = useSession((state) => state.user?.id ?? null);
+  const userId = useSession((state) => shopAccountKey(state.user));
   const logout = useSession((state) => state.logout);
   const pending = useLegalConsent((state) => state.pending);
   const notices = useLegalConsent((state) => state.notices);

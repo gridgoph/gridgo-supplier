@@ -9,6 +9,7 @@ import { PrimaryButton } from "@/components/PrimaryButton";
 import { spacing } from "@/constants/theme";
 import { useThemeColors } from "@/hooks/useTheme";
 import { nextItemCount } from "@/lib/shopOnboarding";
+import { shopAccountKey } from "@/lib/shopContext";
 import { closeSetupNudge, remindLater, useSetupNudge } from "@/store/setupNudge";
 import { useSession } from "@/store/session";
 
@@ -31,7 +32,7 @@ export default function SetupNextSheet() {
   const colors = useThemeColors();
   const item = useSetupNudge((s) => s.item);
   const remaining = useSetupNudge((s) => s.remaining);
-  const accountId = useSession((s) => s.user?.id ?? null);
+  const accountId = useSession((s) => shopAccountKey(s.user));
 
   useEffect(() => closeSetupNudge, []);
 
