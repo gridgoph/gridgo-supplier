@@ -592,6 +592,8 @@ function RootStack({ introDone }: { introDone: boolean }) {
         Managers never see the shop's money, so a price is not theirs to set.
       */}
       <Stack.Protected guard={matchable && !legalBlocked && owner}>
+        <Stack.Screen name="print-requests" options={{ title: "Print requests", headerBackButtonDisplayMode: "minimal" }} />
+        <Stack.Screen name="print-request/[id]" options={{ title: "Print request", headerBackButtonDisplayMode: "minimal" }} />
         <Stack.Screen name="express-price" options={sheetScreenOptions(scheme)} />
       </Stack.Protected>
 

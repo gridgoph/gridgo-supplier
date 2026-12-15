@@ -97,6 +97,13 @@ describe("Staff reach only the work", () => {
     expect(undeclared).toEqual([]);
   });
 
+  it.each(["print-requests", "print-request/[id]"])("only opens %s for an eligible Owner", (name) => {
+    expect(reachable(OWNER)).toContain(name);
+    for (const flags of [STAFF, MANAGER, LOCKED, { ...OWNER, matchable: false }, { ...OWNER, legalBlocked: true }]) {
+      expect(reachable(flags)).not.toContain(name);
+    }
+  });
+
   it("opens exactly the order floor to a signed-in Staff member", () => {
     const staffOnly = reachable(STAFF).filter(
       (name) =>

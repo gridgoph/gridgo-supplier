@@ -1,0 +1,97 @@
+import { ExternalLink, FileText } from "lucide-react-native";
+import { useState } from "react";
+import { Linking, Text, View } from "react-native";
+
+import { DesignLinks } from "@/components/DesignLinks";
+import { ErrorNotice } from "@/components/ErrorNotice";
+import { Pressable } from "@/components/Pressable";
+import { useThemeColors } from "@/hooks/useTheme";
+import { formatDueFull } from "@/lib/dates";
+import { toDesignLink } from "@/lib/designLink";
+import { formatPhpShort } from "@/lib/money";
+import { requestDay, type PrintRequest, type RequestEvent } from "@/lib/printRequests";
+
+export function RequestFiles({ data, refresh }: {
+  data: PrintRequest;
+  refresh: () => Promise<PrintRequest | null | undefined>;
+}) {
+  const { job } = data.request;
+  const colors = useThemeColors();
+  const [failed, setFailed] = useState(false);
+  const links = job.links.map((link) => toDesignLink(link)).filter((link) => link !== null);
+
+  // Request files are short-lived grants. Only the live request can issue
+  // a fresh URL. Never fall back to the order artwork endpoint.
+  async function open(fileId: string) {
+    setFailed(false);
+    const current = await refresh();
+    if (!current) return;
+    const url = current.request.job.files.find(({ file }) => file.fileId === fileId)?.file.downloadUrl;
+    try {
+      if (!url || !toDesignLink({ url })) throw new Error();
+      await Linking.openURL(url);
+    } catch {
+      setFailed(true);
+    }
+  }
+
+  return (
+    <View className="gap-2">
+      <View className="gg-card-flush">
+        {job.files.map(({ file }, index) => (
+          <Pressable
+            key={file.fileId}
+            onPress={() => void open(file.fileId)}
+            accessibilityRole="link"
+            className={index ? "border-t border-outline-subtle" : ""}
+          >
+            <View className="min-h-14 flex-row items-center gap-3 px-4 py-3">
+              <FileText size={20} color={colors.textSecondary} aria-hidden />
+              <View className="min-w-0 flex-1">
+                <Text className="text-body font-medium text-text-primary">{file.originalFilename}</Text>
+                {file.detected?.pageCount ? (
+                  <Text className="text-caption text-text-secondary">
+                    {file.detected.pageCount} {file.detected.pageCount === 1 ? "page" : "pages"}
+                  </Text>
+                ) : null}
+              </View>
+              <ExternalLink size={16} color={colors.textMuted} aria-hidden />
+            </View>
+          </Pressable>
+        ))}
+      </View>
+      <DesignLinks links={links} />
+      {failed ? <ErrorNotice message="Could not open the file. Tap the file to try again." /> : null}
+    </View>
+  );
+}
+
+export function Discussion({ events }: { events: RequestEvent[] }) {
+  return events.map((event) => {
+    if (event.kind === "message") {
+      const counter = event.counterMinor != null && event.date
+        ? `${formatPhpShort(event.counterMinor)} total · ${requestDay(event.date)}` : null;
+      return (
+        <View key={event.id} className={event.mine ? "gg-card max-w-full self-end gap-1" : "gg-card max-w-full self-start gap-1"}>
+          <Text className="text-caption font-medium text-text-secondary">
+            {counter ? "Client counter" : event.mine ? "You" : "Client"}
+          </Text>
+          <Text selectable className="text-body text-text-primary">
+            {counter ?? event.text}
+          </Text>
+        </View>
+      );
+    }
+    const status = event.status === "open" ? "Waiting for client" : event.status === "accepted" ? "Accepted" : "Replaced";
+    return (
+      <View key={event.id} className="gg-card gap-1">
+        <Text className="text-caption font-medium text-text-secondary">
+          {event.kind === "schedule" ? "New schedule" : "Your offer"} · {status}
+        </Text>
+        <Text className="text-body-lg font-bold text-text-primary">Client total {formatPhpShort(event.totalMinor)}</Text>
+        <Text className="text-body text-text-secondary">Ready {formatDueFull(event.readyAt)}</Text>
+        {event.note ? <Text className="text-body text-text-primary">{event.note}</Text> : null}
+      </View>
+    );
+  });
+}

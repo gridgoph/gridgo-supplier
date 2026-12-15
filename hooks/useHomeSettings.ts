@@ -1,6 +1,7 @@
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
 
+import { orderFlowOn } from "@/lib/printRequests";
 import * as api from "@/lib/api";
 import { addProductsSwitchedOn, hasSavedAddProducts } from "@/lib/addProducts";
 import { loadAddProducts } from "@/lib/addProductsApi";
@@ -26,7 +27,8 @@ import { askPriceSwitchedOn, noPricesYet } from "@/lib/askPrice";
  * earlier visit shows nothing while the new read is out. Owner only: a failed
  * or refused read is no banner and no entry.
  */
-export function useHomeSettings(askPrice: boolean, addProducts: boolean): { noPricesYet: boolean; addProductsOn: boolean } {
+export function useHomeSettings(askPrice: boolean, addProducts: boolean) {
+  const [requestsOn, setRequestsOn] = useState(false);
   const [missing, setMissing] = useState(false);
   const [switchOn, setSwitchOn] = useState(false);
   // Whether to read at all: an approved Owner's read is the Ask price one, so the entry never adds another.
@@ -34,13 +36,16 @@ export function useHomeSettings(askPrice: boolean, addProducts: boolean): { noPr
   useFocusEffect(
     useCallback(() => {
       setSwitchOn(false);
+      setRequestsOn(false);
       if (!askPrice) setMissing(false);
       if (!read) return;
       let current = true;
       const platform = api.getSettings();
       platform
         .then((settings) => {
-          if (current) setSwitchOn(addProductsSwitchedOn(settings));
+          if (!current) return;
+          setSwitchOn(addProductsSwitchedOn(settings));
+          setRequestsOn(askPrice && orderFlowOn(settings));
         })
         .catch(() => undefined);
       if (!askPrice) {
@@ -60,7 +65,7 @@ export function useHomeSettings(askPrice: boolean, addProducts: boolean): { noPr
       };
     }, [read, askPrice]),
   );
-  return { noPricesYet: missing, addProductsOn: addProducts && switchOn };
+  return { requestsOn: askPrice && requestsOn, noPricesYet: missing, addProductsOn: addProducts && switchOn };
 }
 
 /**

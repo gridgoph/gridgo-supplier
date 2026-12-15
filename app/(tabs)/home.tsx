@@ -52,6 +52,7 @@ import { useVerifyOffer } from "@/store/verifyOffer";
 import { HomeSwitchCard } from "@/components/home/HomeSwitchCard";
 import { MoreOrdersCard } from "@/components/home/MoreOrdersCard";
 import { AskPriceBanner } from "@/components/home/AskPriceBanner";
+import { PrintRequestsEntry } from "@/components/PrintRequestsEntry";
 import { useHomeSettings, useSavedAddProducts } from "@/hooks/useHomeSettings";
 import { ADD_PRODUCTS_COPY, savedAddProductsOnBoard } from "@/lib/addProducts";
 import { documentsSetupHref } from "@/lib/askPrice";
@@ -307,7 +308,7 @@ export default function HomeScreen() {
   */
   const savedOnBoard = boardOpen ? savedAddProductsOnBoard(listings, boardTotal) : boardRead.error ? null : false;
   // No live Documents price yet (gridgo-api#530): the Owner is invited to set them.
-  const { noPricesYet: askPriceBanner, addProductsOn } = useHomeSettings(
+  const { noPricesYet: askPriceBanner, addProductsOn, requestsOn } = useHomeSettings(
     isShopOwner(user) && !waitingOnOps,
     // A page that cannot tell (a longer board, or a failed read) asks once, for a shop with Operations too:
     // its first saved table can sit beyond the page Home reads, and Review promised it this entry.
@@ -463,6 +464,7 @@ export default function HomeScreen() {
           with one tap; it draws nothing once seen on this phone.
         */}
         <LegalNoticeCard className="mb-4" />
+        {requestsOn && !staff ? <PrintRequestsEntry /> : null}
 
         {/* Printing from home: the switch is the floor's first question (gridgo-api#412),
             unless an Express job is on the clock — then the job comes first. */}

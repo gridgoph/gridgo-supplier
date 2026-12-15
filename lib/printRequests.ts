@@ -1,0 +1,113 @@
+import type { Settings } from "@/lib/api";
+import { formatDueFull } from "@/lib/dates";
+import { parseMoney } from "@/lib/money";
+import { serverClockKnown } from "@/lib/serverClock";
+
+export function orderFlowOn(settings?: Pick<Settings, "newOrderFlow"> | null) {
+  return settings?.newOrderFlow?.enabled === true;
+}
+
+export type RequestSummary = {
+  id: string;
+  version: number;
+  summary: string;
+  date: string;
+  expiresAt: string;
+};
+
+export type RequestEvent =
+  | { id: string; kind: "message"; mine: boolean; text: string; sentAt: string; counterMinor?: number; date?: string }
+  | {
+      id: string;
+      kind: "price" | "schedule";
+      status: "open" | "superseded" | "accepted";
+      totalMinor: number;
+      readyAt: string;
+      note?: string | null;
+    };
+
+export type Deal = {
+  id: string;
+  version: number;
+  status: "waiting" | "discussing" | "agreed" | "declined" | "expired";
+  priceMode: "fixed" | "negotiable";
+  fileChecked: boolean;
+  expiresAt: string;
+  readyAt: string | null;
+  agreedMinor: number | null;
+  events: RequestEvent[];
+  orderId?: string;
+};
+
+export type PrintJob = {
+  service: {
+    name: string;
+    quantityUnit: string;
+    controls: { key: string; label: string; options: { id: string; label: string }[] }[];
+    rates: { unit: string }[];
+  };
+  specs: Record<string, string>;
+  quantity: number;
+  files: { file: { fileId: string; originalFilename: string; detected?: { pageCount?: number }; downloadUrl?: string } }[];
+  links: unknown[];
+};
+
+export type PrintRequest = {
+  deal: Deal;
+  request: { job: PrintJob; date: string; fulfillmentMode: "pickup" | "delivery" };
+};
+
+export type ShopReply =
+  | { action: "check" | "decline" }
+  | { action: "accept"; fileChecked: true }
+  | { action: "message"; text: string }
+  | { action: "offer"; readyAt: string; unitMinor?: number; note?: string }
+  | { action: "schedule"; readyAt: string; note?: string };
+
+export function requestDay(date: string) {
+  return new Date(date + "T00:00:00+08:00").toLocaleDateString("en-PH", {
+    timeZone: "Asia/Manila", month: "short", day: "numeric", year: "numeric",
+  });
+}
+
+export function expiryLabel(expiresAt: string, now: Date) {
+  const seconds = Math.ceil((Date.parse(expiresAt) - now.getTime()) / 1000);
+  if (seconds > 0 && seconds <= 300) {
+    return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")} left`;
+  }
+  return `Expires ${formatDueFull(expiresAt)}`;
+}
+
+export function requestExpired(expiresAt: string, now: Date) {
+  return serverClockKnown() && Date.parse(expiresAt) <= now.getTime();
+}
+
+export function requestState(deal: Deal, now: Date) {
+  // Checkout projects as agreed with an orderId. An agreement alone is never a paid job.
+  if (deal.orderId) return "ordered";
+  if (deal.status === "declined") return "closed";
+  if (deal.status === "expired" || requestExpired(deal.expiresAt, now)) return "expired";
+  if (deal.status === "agreed") return "agreed";
+  if (deal.status !== "waiting" && deal.status !== "discussing") return "closed";
+  if (deal.priceMode === "fixed") return "express";
+  return deal.priceMode === "negotiable" ? "regular" : "closed";
+}
+
+// The rates are anonymous client minima, never the shop's cost. Only a
+// common unit can be named without guessing which listing GRIDGO matched.
+export function priceUnit(job: PrintJob) {
+  const units = job.service.rates;
+  return units?.length === 1 ? units[0].unit : "per listed unit";
+}
+
+export function offerReply(
+  mode: "offer" | "schedule", price: string, ready: Date | null, note: string, now: Date,
+): { reply: ShopReply; error?: never } | { error: string; reply?: never } {
+  if (!ready || !(ready.getTime() > now.getTime())) return { error: "Choose a ready time in the future." };
+  const when = { readyAt: ready.toISOString(), ...(note.trim() ? { note: note.trim() } : {}) };
+  if (mode === "schedule") return { reply: { action: "schedule", ...when } };
+  const amount = parseMoney(price);
+  if (!amount.ok) return { error: amount.error };
+  if (amount.minor === 0) return { error: "Enter a positive price or leave it blank for your listed price." };
+  return { reply: { action: "offer", ...when, ...(amount.minor === null ? {} : { unitMinor: amount.minor }) } };
+}
