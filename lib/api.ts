@@ -2416,6 +2416,14 @@ export function getNewOrder(id: string) {
   return request<NewOrder>(`${newOrdersPath}/${encodeURIComponent(id)}`);
 }
 
+export function previewNewOrderOffer(
+  id: string, input: { expectedVersion: number; unitMinor: number; readyAt: string }, signal: AbortSignal,
+) {
+  return request<{ shopPayMinor: number }>(`${newOrdersPath}/${encodeURIComponent(id)}/offer-preview`, {
+    method: "POST", body: JSON.stringify(input), signal,
+  });
+}
+
 export async function replyToNewOrder(id: string, expectedVersion: number, reply: NewReply, key: string) {
   const result = await request<{ deal: NewDeal }>(`${newOrdersPath}/${encodeURIComponent(id)}/reply`, {
     method: "POST",

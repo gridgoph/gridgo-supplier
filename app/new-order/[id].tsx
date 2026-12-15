@@ -64,7 +64,7 @@ function Review({ id }: { id: string }) {
               onPress={() => router.dismissTo("/(tabs)/home")} />
           </> : <>
             {!talking ? <NewOrderCard data={data} now={now} refresh={refresh} /> : null}
-            {failure ? <ErrorNotice message={failure.message} /> : null}
+            {failure ? <ErrorNotice message={failure.message} announce /> : null}
             {deal.status === "waiting" && !chat ? (
               <OrderAction label={accept} kind="accept" disabled={busy || !checked}
                 onPress={() => void send({ action: "accept", fileChecked: true }, {

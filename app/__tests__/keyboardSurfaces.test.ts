@@ -48,6 +48,7 @@ const CONTROLS = "components/controls";
  */
 const HANDLED_BY_ITS_CALLERS = [
   "components/ConversationDetails.tsx",
+  "components/PriceTalk.tsx",
   "components/ShopLocationPicker.tsx",
   "components/home/HomePinFields.tsx",
   "components/JobTicketCode.tsx",
@@ -85,6 +86,7 @@ const CALLER_CHECKS: { component: string; users: RegExp; least: number }[] = [
   // Search replaces the transcript inside the chat's keyboard-aware column.
   // SupportChatConversation-search.test.tsx also checks the rendered ancestry.
   { component: "ConversationDetails", users: /<ConversationDetails\b/, least: 1 },
+  { component: "PriceTalk", users: /<PriceTalk\b/, least: 1 },
   // Shop pin from Settings, and the public apply location step.
   { component: "ShopLocationPicker", users: /<ShopLocationPicker\b/, least: 2 },
   // A home printer's private pin: the sign-up pin step and Move my pin.
