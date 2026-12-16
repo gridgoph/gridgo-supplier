@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { pagePadding } from "@/constants/theme";
 
 /**
  * Expo Router runs a screen's focus effect every time it comes back into view.
@@ -94,6 +95,17 @@ describe("the shop's account", () => {
       authSource: "none",
       identity: { kind: "signed_out" },
     });
+  });
+
+  it.each(["owner", "manager", "staff"] as const)("keeps the %s header gap outside the scroll area", async (shopRole) => {
+    const acting = { ...shop, shopRole };
+    useSession.setState({ user: acting });
+    (me as jest.Mock).mockResolvedValue(acting);
+    view = await render(<AccountScreen />);
+
+    const scroll = screen.getByTestId("my-shop-scroll");
+    expect(scroll.parent).toHaveStyle({ paddingTop: pagePadding });
+    expect(scroll.props.contentContainerStyle).toMatchObject({ paddingHorizontal: pagePadding });
   });
 
   it("leads with the shop and the person", async () => {

@@ -5,6 +5,7 @@ import { useShopContact } from "@/store/shopContact";
 import { useGuidedSignup } from "@/store/guidedSignup";
 import { useHomePrinter } from "@/store/homePrinter";
 import { useShopHours } from "@/store/shopHours";
+import { statementMoney, useEarnings } from "@/store/money";
 import { useShopStatus } from "@/store/shopStatus";
 import { useExpressReach } from "@/store/expressReach";
 import { afterShopPlanLoads, useShopPlan } from "@/store/shopPlan";
@@ -587,9 +588,20 @@ export function actingContextKey(state: Pick<SessionState, "user" | "identity">)
   return [user.id, locked, user.shopId ?? "", user.shopRole ?? "", user.worker?.pinStaffId ?? ""].join("|");
 }
 
+/** Only the acting Owner can populate or read the in-memory statement. */
+export function moneyOwnerKey(state: Pick<SessionState, "user" | "identity">): string | null {
+  return isShopOwner(state.user) && !state.user?.worker && state.identity.kind !== "device_locked"
+    ? actingContextKey(state)
+    : null;
+}
+
 useSession.subscribe((state, previous) => {
   const key = actingContextKey(state);
-  if (key !== actingContextKey(previous)) setLiveOwner(key);
+  if (key !== actingContextKey(previous)) {
+    statementMoney.getState().reset();
+    useEarnings.getState().reset();
+    setLiveOwner(key);
+  }
 });
 
 useSession.subscribe((state, previous) => {

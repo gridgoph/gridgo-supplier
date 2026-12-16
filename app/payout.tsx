@@ -1,9 +1,10 @@
-import { useReadVersion } from "@/hooks/useReadVersion";
+import { moneyOwnerKey, useSession } from "@/store/session";
+import { useEarnings } from "@/store/money";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useCallback, useMemo, useState, type ReactNode } from "react";
 import { RefreshControl, ScrollView, Text, View } from "react-native";
 import { Pressable } from "@/components/Pressable";
-import { ChevronRight } from "lucide-react-native";
+import { ChevronDown, ChevronRight } from "lucide-react-native";
 import { router, useFocusEffect } from "expo-router";
 
 import { EmptyState } from "@/components/EmptyState";
@@ -11,7 +12,7 @@ import { LATE_PRODUCTION_HREF } from "@/components/LatenessPanel";
 import { MilestoneList } from "@/components/MilestoneList";
 import { SettlementPayoutList } from "@/components/SettlementPayoutList";
 import { PayoutReceipt } from "@/components/PayoutReceipt";
-import { SkeletonList } from "@/components/Skeleton";
+import { SkeletonBlock } from "@/components/Skeleton";
 import { StatusChip } from "@/components/StatusChip";
 import { SegmentedControl } from "@/components/controls/SegmentedControl";
 import * as api from "@/lib/api";
@@ -48,6 +49,7 @@ import { useThemeColors } from "@/hooks/useTheme";
  * A statement is for checking what arrived, not for auditing a year. Past these
  * the phone is scrolling records a shop would open a job to read anyway.
  */
+const NO_JOBS: api.Order[] = [];
 const MONTHS_SHOWN = 6;
 const LINES_SHOWN = 20;
 
@@ -71,31 +73,27 @@ export default function PayoutScreen() {
  * The statement itself, shared by this pushed screen and the Money tab
  * (gridgo-supplier#269), which draws its own masthead above it.
  */
-export function PayoutView({ header }: { header?: ReactNode }) {
+export function PayoutView({
+  masthead,
+  header,
+  refreshMoney,
+  moneyFailed,
+}: {
+  masthead?: ReactNode;
+  header?: ReactNode;
+  refreshMoney?: () => Promise<void>;
+  moneyFailed?: boolean;
+}) {
   const colors = useThemeColors();
-  const [jobs, setJobs] = useState<api.Order[]>([]);
+  const owner = useSession(moneyOwnerKey);
+  const { jobs: cached, error, load } = useEarnings();
+  const jobs = owner && cached ? cached : NO_JOBS;
+  const loaded = cached !== null;
   const [filter, setFilter] = useState<PayoutFilter>("unsettled");
-  const [loaded, setLoaded] = useState(false);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
-
-  const beginRead = useReadVersion();
+  const [explained, setExplained] = useState(false);
   const reload = useCallback(async () => {
-    const current = beginRead();
-    setLoading(true);
-    try {
-      const list = await api.listJobs();
-      if (!current()) return;
-      setJobs(list);
-      setError(null);
-      setLoaded(true);
-    } catch (e) {
-      if (!current()) return;
-      setError(humanizeApiError(e, offlineMessage("load your earnings")));
-    } finally {
-      if (current()) setLoading(false);
-    }
-  }, [beginRead]);
+    if (owner) await load().catch(() => undefined);
+  }, [owner, load]);
 
   useLiveRefresh(["payouts", "jobs", "orders", "claims"], reload);
 
@@ -110,13 +108,14 @@ export function PayoutView({ header }: { header?: ReactNode }) {
     () => allRows.filter((row) => matchesPayoutFilter(row, filter)),
     [allRows, filter],
   );
-  const { refreshing, onRefresh } = usePullToRefresh(reload);
+  const { refreshing, onRefresh } = usePullToRefresh(() => Promise.all([reload(), refreshMoney?.()]));
 
   const total = useMemo(() => addSplits(allRows.map((row) => row.split)), [allRows]);
   const lines = useMemo(() => statementLines(jobs), [jobs]);
   const months = useMemo(() => statementMonths(lines), [lines]);
   const outstanding = unreleasedMinor(total);
-  const firstLoad = loading && !loaded;
+  const firstLoad = !error && !loaded;
+  if (!owner) return null;
 
   return (
     <View className="gg-screen">
@@ -132,18 +131,43 @@ export function PayoutView({ header }: { header?: ReactNode }) {
           />
         }
       >
+        {masthead}
+        {moneyFailed || (error && loaded) ? (
+          <Text className="mb-4 text-body text-text-secondary" accessibilityLiveRegion="polite">
+            Couldn’t refresh Money. Figures may be out of date. Pull down to retry.
+          </Text>
+        ) : null}
         {header}
         <View className="gap-2">
           <Text className="text-overline text-text-muted">STILL TO REACH YOU</Text>
-          <Text className="text-display text-text-primary">
-            {api.formatPhp(outstanding)}
-          </Text>
-          <Text className="text-body text-text-secondary">
-            What you earn adds up as your jobs move. For Regular jobs, each part can be paid
-            once its evidence is in or the client’s window to report a problem has closed.
-            GRIDGO sends what is ready from Express and Regular jobs to your payout QR in one
-            transfer. Money shows when your next payout is.
-          </Text>
+          {loaded ? (
+            <Text testID="payout-outstanding" selectable className="text-display text-text-primary">
+              {api.formatPhp(outstanding)}
+            </Text>
+          ) : firstLoad ? (
+            <SkeletonBlock className="h-9 w-2/5" />
+          ) : null}
+          <Pressable
+            accessibilityRole="button"
+            accessibilityState={{ expanded: explained }}
+            onPress={() => setExplained(!explained)}
+            className="gg-touch flex-row items-center gap-2 self-start"
+          >
+            <Text className="text-body font-medium text-text-secondary">How payouts work</Text>
+            {explained ? (
+              <ChevronDown size={18} color={colors.textSecondary} aria-hidden />
+            ) : (
+              <ChevronRight size={18} color={colors.textSecondary} aria-hidden />
+            )}
+          </Pressable>
+          {explained ? (
+            <Text className="text-body text-text-secondary">
+              What you earn adds up as your jobs move. For Regular jobs, each part can be paid
+              once its evidence is in or the client’s window to report a problem has closed.
+              GRIDGO sends what is ready from Express and Regular jobs to your payout QR in one
+              transfer. Money shows when your next payout is.
+            </Text>
+          ) : null}
         </View>
 
         {outstanding > 0 ? (
@@ -319,8 +343,20 @@ export function PayoutView({ header }: { header?: ReactNode }) {
         </View>
 
         {firstLoad ? (
-          <View className="mt-6">
-            <SkeletonList label="Loading your earnings" count={3} />
+          <View className="mt-6 gap-3" accessible accessibilityLabel="Loading your earnings">
+            {[0, 1].map((key) => (
+              <View key={key} className="gg-card gap-3">
+                <SkeletonBlock className="h-5 w-1/2" />
+                <SkeletonBlock className="h-3 w-2/3" />
+                <View className="gg-divider" />
+                {[0, 1, 2].map((stage) => (
+                  <View key={stage} className="flex-row items-center justify-between">
+                    <SkeletonBlock className="h-4 w-1/2" />
+                    <SkeletonBlock className="h-4 w-16" />
+                  </View>
+                ))}
+              </View>
+            ))}
           </View>
         ) : null}
 
@@ -328,7 +364,7 @@ export function PayoutView({ header }: { header?: ReactNode }) {
           <View className="mt-6">
             <EmptyState
               title="Your earnings are not reachable"
-              body={error}
+              body={humanizeApiError(error, offlineMessage("load your earnings"))}
               actionLabel="Try again"
               onAction={() => void reload()}
             />
@@ -397,13 +433,6 @@ export function PayoutView({ header }: { header?: ReactNode }) {
             </Pressable>
           ))}
         </View>
-
-        {error && loaded ? (
-          <Text className="mt-4 text-caption text-text-muted">
-            Last refresh did not reach GRIDGO, so these figures may be behind. Pull down to try
-            again.
-          </Text>
-        ) : null}
       </ScrollView>
     </View>
   );
