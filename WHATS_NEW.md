@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.791 (Fix)
+
+- Money opens right away as your figures load. My shop keeps a gap below the header as you scroll.
+
 ## 1.0.764 (Fix)
 
 - Money now leaves cancelled jobs out of your launch bonus total and job count.
