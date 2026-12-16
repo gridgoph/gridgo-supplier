@@ -21,6 +21,10 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.799 (Fix)
+
+- Invites open the right shop. Switch shops from Team and finish password checks without leaving the app.
+
 ## 1.0.791 (Fix)
 
 - Money opens right away as your figures load. My shop keeps a gap below the header as you scroll.
