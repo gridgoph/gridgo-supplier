@@ -91,7 +91,7 @@ export function usualTimeLabel({ deal, request: { usualReadyAt } }: NewOrder) {
 // Expiry alone does not mean GRIDGO found a replacement. Only an actual
 // order enters performance tracking, even if the client had agreed to a price.
 export function closedRequestBody(deal: NewDeal) {
-  if (deal.orderId || deal.status === "ordered") return "Wait for the job to appear in Jobs before printing.";
+  if (deal.orderId || deal.status === "ordered") return "The job will open here when GRIDGO clears it for printing. You can also find it in Jobs.";
   if (deal.status === "cancelled") return "The client cancelled before placing the order. There’s nothing to print. This does not count against you.";
   if (deal.anotherShopOffered === true) return "The client was offered another shop. This does not count against you.";
   if (deal.status === "declined") return "The client can choose another shop or a later date. This does not count against you.";

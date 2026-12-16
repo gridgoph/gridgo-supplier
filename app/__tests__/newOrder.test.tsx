@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { router } from "expo-router";
+import { Redirect, router } from "expo-router";
 import { Linking } from "react-native";
 import NewOrderScreen from "@/app/new-order/[id]";
 import * as api from "@/lib/api";
@@ -10,13 +10,13 @@ import { askConfirm, askDate } from "@/store/sheets";
 
 jest.mock("expo-router", () => ({
   useLocalSearchParams: () => ({ id: "one" }),
-  Redirect: () => null,
+  Redirect: jest.fn(() => null),
   router: { dismissTo: jest.fn() },
   useFocusEffect: (callback: () => void) => jest.requireActual("react").useEffect(callback, [callback]),
 }));
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
-  getSettings: jest.fn(), getNewOrder: jest.fn(), replyToNewOrder: jest.fn(), previewNewOrderOffer: jest.fn(),
+  getSettings: jest.fn(), getOrder: jest.fn(), getNewOrder: jest.fn(), replyToNewOrder: jest.fn(), previewNewOrderOffer: jest.fn(),
 }));
 jest.mock("@/store/sheets", () => ({ askConfirm: jest.fn(), askDate: jest.fn() }));
 jest.mock("expo-crypto", () => ({ randomUUID: () => Math.random().toString() }));
@@ -52,6 +52,7 @@ function order(): NewOrder {
 beforeEach(() => {
   jest.clearAllMocks();
   reply.mockReset();
+  jest.mocked(api.getOrder).mockReset();
   preview.mockReset().mockResolvedValue({ shopPayMinor: 39000 });
   resetServerClock();
   settings.mockResolvedValue({ oneOrderFlow: { enabled: true } });
@@ -421,4 +422,103 @@ it("uses the selected product and area unit for a sized catalogue service", asyn
   await fireEvent.press(screen.getByText("Discuss price with client"));
   await fireEvent.press(screen.getByText("Offer price"));
   expect(screen.getByText("Your price per sq ft")).toBeTruthy();
+});
+
+it("follows a live checkout only when the shop can open the job without another decision", async () => {
+  jest.useFakeTimers();
+  const data = order();
+  data.deal.status = "agreed";
+  read.mockResolvedValue(data);
+  await render(<NewOrderScreen />);
+  expect(screen.getByText("Waiting for the client to place the order")).toBeTruthy();
+  expect(api.getOrder).not.toHaveBeenCalled();
+  read.mockResolvedValue({ ...data, deal: { ...data.deal, status: "ordered", orderId: "placed", version: 2 } });
+  const job = jest.mocked(api.getOrder);
+  job.mockRejectedValueOnce(new Error("offline"))
+    .mockRejectedValueOnce(new api.ApiError(404, {}))
+    .mockResolvedValueOnce({ id: "placed", state: "initial_payment_review" } as api.Order)
+    .mockResolvedValueOnce({ id: "placed", state: "supplier_assigned" } as api.Order)
+    .mockResolvedValue({ id: "placed", state: "payment_authorized" } as api.Order);
+  const hint = async () => act(async () => { invalidate("jobs"); jest.advanceTimersByTime(100); });
+  await hint();
+  expect(screen.getByText("Order placed")).toBeTruthy();
+  expect(job).toHaveBeenCalledWith("placed");
+  expect(screen.getByText("Try again")).toBeTruthy();
+  await hint();
+  expect(screen.queryByText("Try again")).toBeNull();
+  await hint();
+  await hint();
+  expect(Redirect).not.toHaveBeenCalled();
+  expect(screen.queryByText(/Accept/)).toBeNull();
+  await hint();
+  expect(jest.mocked(Redirect).mock.calls[0][0].href).toEqual({ pathname: "/job/[id]", params: { id: "placed" } });
+  expect(reply).not.toHaveBeenCalled();
+});
+
+it("rechecks an agreement without live events, recovers offline and stops after payment", async () => {
+  jest.useFakeTimers();
+  const data = order();
+  data.deal.status = "agreed";
+  read.mockResolvedValueOnce(data).mockRejectedValueOnce(new Error("offline"))
+    .mockResolvedValue({ ...data, deal: { ...data.deal, status: "ordered", orderId: "paid" } });
+  jest.mocked(api.getOrder).mockResolvedValue({ id: "paid", state: "production" } as api.Order);
+  await render(<NewOrderScreen />);
+  const poll = async () => act(async () => { jest.advanceTimersByTime(10000); });
+  await poll();
+  expect(screen.getByText("Try again")).toBeTruthy();
+  await poll();
+  expect(jest.mocked(Redirect).mock.calls[0][0].href).toEqual({ pathname: "/job/[id]", params: { id: "paid" } });
+  await poll();
+  expect(read).toHaveBeenCalledTimes(3);
+  expect(api.getOrder).toHaveBeenCalledTimes(1);
+});
+
+it.each(["preview", "send"])("uses the earliest time from %s and checks shop pay again before sending", async phase => {
+  jest.useFakeTimers();
+  const earliestReadyAt = later(90000000);
+  const refusal = new api.ApiError(409, { error: "deadline_not_met", earliestReadyAt });
+  if (phase === "preview") preview.mockRejectedValueOnce(refusal);
+  else reply.mockRejectedValueOnce(refusal);
+  await editOffer();
+  await fireEvent.changeText(screen.getByLabelText("Offer note"), "Keep the rope");
+  const tick = async () => act(async () => { jest.advanceTimersByTime(400); });
+  await tick();
+  const send = () => screen.getByRole("button", { name: "Send offer" });
+  if (phase === "send") await fireEvent.press(send());
+  expect(screen.getByText(/^Earliest ready time is /)).toBeTruthy();
+  expect(send()).toBeDisabled();
+  await fireEvent.press(screen.getByText("Use this time"));
+  expect(screen.queryByText(/^Earliest ready time is /)).toBeNull();
+  expect(screen.getByDisplayValue("Keep the rope")).toBeTruthy();
+  expect(screen.getByDisplayValue("295")).toBeTruthy();
+  expect(send()).toBeDisabled();
+  await tick();
+  expect(preview).toHaveBeenLastCalledWith("one", expect.objectContaining({ readyAt: earliestReadyAt }), expect.anything());
+  expect(send()).not.toBeDisabled();
+  expect(reply).toHaveBeenCalledTimes(phase === "send" ? 1 : 0);
+});
+
+it("does not offer to fill an earliest time after the client's requested day", async () => {
+  jest.useFakeTimers();
+  preview.mockRejectedValueOnce(new api.ApiError(409, { error: "deadline_not_met", earliestReadyAt: later(5 * 86400000) }));
+  await editOffer();
+  await act(async () => { jest.advanceTimersByTime(400); });
+  expect(screen.getByText(/after the requested date/)).toBeTruthy();
+  expect(screen.queryByText("Use this time")).toBeNull();
+  expect(screen.getByRole("button", { name: "Send offer" })).toBeDisabled();
+});
+
+it("stops watching an agreement when the server switches the feature off", async () => {
+  jest.useFakeTimers();
+  const data = order();
+  data.deal.status = "agreed";
+  read.mockResolvedValue(data);
+  await render(<NewOrderScreen />);
+  settings.mockResolvedValue({ oneOrderFlow: { enabled: false } });
+  await act(async () => { invalidate("settings"); jest.advanceTimersByTime(100); });
+  expect(jest.mocked(Redirect).mock.calls[0][0].href).toBe("/(tabs)/home");
+  await act(async () => { jest.advanceTimersByTime(20000); });
+  expect(read).toHaveBeenCalledTimes(1);
+  expect(api.getOrder).not.toHaveBeenCalled();
+  expect(settings).toHaveBeenCalledTimes(2);
 });

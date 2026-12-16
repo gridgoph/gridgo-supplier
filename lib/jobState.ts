@@ -617,6 +617,12 @@ export function isFulfilmentFinished(order: Pick<Order, "state" | "refundDisposi
   ].includes(order.state);
 }
 
+/** A pre-agreed job skips the decision screen. Wait for authorization even
+ * when checkout has already issued an order id. */
+export function jobAvailableAfterCheckout(order: Pick<Order, "state">): boolean {
+  return journeyIndex(order.state) >= journeyIndex("payment_authorized");
+}
+
 /** Jobs the shop is actively producing (downpayment in, through packing). */
 export function isInProductionPipeline(order: Pick<Order, "state">): boolean {
   return (
