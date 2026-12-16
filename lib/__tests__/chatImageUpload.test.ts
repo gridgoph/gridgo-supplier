@@ -2,6 +2,7 @@ import { Platform } from "react-native";
 
 import * as api from "@/lib/api";
 import { uploadChatImage } from "@/lib/chatImages";
+import { setLiveOwner } from "@/lib/live";
 
 const photo = { uri: "file:///cache/photo.jpg", name: "photo.jpg", mimeType: "image/jpeg" };
 
@@ -149,5 +150,26 @@ it("sends the turn's token over XHR and goes back to the picker when GRIDGO ende
   } finally {
     api.setWorkerToken(null);
     api.setWorkerLostHandler(null);
+  }
+});
+
+it.each([201, 403])("drops a chat upload response from a previous shop (%s)", async (status) => {
+  const refused = jest.spyOn(api, "noteWorkerRefusal");
+  api.setWorkerToken("old-turn");
+  jest.spyOn(global, "XMLHttpRequest").mockImplementation(() => {
+    const xhr = new UploadRequest();
+    xhr.status = status;
+    xhr.send.mockImplementation(() => {
+      setLiveOwner("shop-b");
+      xhr.onload?.();
+    });
+    return xhr as unknown as XMLHttpRequest;
+  });
+  try {
+    await expect(uploadChatImage(photo)).rejects.toThrow("The account changed");
+    expect(refused).not.toHaveBeenCalled();
+  } finally {
+    api.setWorkerToken(null);
+    setLiveOwner(null);
   }
 });

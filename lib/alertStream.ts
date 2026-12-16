@@ -1,3 +1,4 @@
+import { shopHeaders } from "@/lib/shopContext";
 import * as api from "@/lib/api";
 import { parseSseChunk, reconnectDelayMs, type SseEvent } from "@/lib/eventStream";
 import { readInvalidation, type Invalidation } from "@/lib/live";
@@ -69,6 +70,7 @@ export function openAlertStream(handlers: AlertStreamHandlers): AlertStreamHandl
     xhr.open("GET", `${api.getApiBase()}/notifications/stream?role=supplier`);
     xhr.setRequestHeader("Accept", "text/event-stream");
     xhr.setRequestHeader("X-GRIDGO-Role", "supplier");
+    for (const [key, value] of Object.entries(shopHeaders())) xhr.setRequestHeader(key, value);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     if (cursor) xhr.setRequestHeader("Last-Event-ID", cursor);
     const fail = () => { if (!closed && request === xhr && ticket === sequence) retry(); };

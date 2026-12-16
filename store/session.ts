@@ -1,3 +1,11 @@
+import { useExtraAgreements } from "@/store/expressExtras";
+import { usePriceLock } from "@/store/priceLock";
+import { useShopInboxStore } from "@/store/shopInbox";
+import { useSupportChatStore } from "@/store/supportChat";
+import { useLegalConsent } from "@/store/legalConsent";
+import { useListingWizard } from "@/store/listingWizard";
+import { useSetupNudge } from "@/store/setupNudge";
+import { activeShopId, setCurrentShop, shopAccountKey } from "@/lib/shopContext";
 import { useAlertsStore } from "@/store/alerts";
 import { useToasts } from "@/store/toasts";
 import { useAccountDeletion } from "@/store/accountDeletion";
@@ -205,6 +213,7 @@ type SessionState = {
    * claim, while waiting for the Owner, and when a request was refused for it.
    */
   recheckTeam: () => Promise<void>;
+  switchShop: (shopId: string) => Promise<void>;
   /**
    * GRIDGO refused a request, or the live stream said so: the Owner removed
    * this person. Ends this app's Clerk session (only this one — the person's
@@ -364,6 +373,24 @@ export const useSession = create<SessionState>((set, get) => ({
       // anything else leaves the account as last known rather than signing a
       // shop out because one request did not land.
     }
+  },
+  switchShop: async (shopId) => {
+    const generation = liveGeneration();
+    if (get().authSource !== "clerk" || isSharedDevice()) throw new Error("Use your own sign-in.");
+    await api.selectShop(shopId);
+    const user = await api.me({ shopId });
+    // The owner's own projection uses the person's id and omits shopId.
+    if (
+      generation !== liveGeneration() ||
+      get().authSource !== "clerk" ||
+      user.role !== APP_ROLE ||
+      (user.shopId ?? user.id) !== shopId ||
+      (user.shopStatus && user.shopStatus !== "active")
+    ) {
+      throw new Error("The shop could not be confirmed.");
+    }
+    ++refreshVersion;
+    get().adoptClerkUser(user);
   },
   recheckTeam: async () => {
     if (get().authSource !== "clerk") return;
@@ -600,14 +627,25 @@ useSession.subscribe((state, previous) => {
   if (key !== actingContextKey(previous)) {
     statementMoney.getState().reset();
     useEarnings.getState().reset();
+    setCurrentShop(activeShopId(state.user));
     setLiveOwner(key);
   }
 });
 
 useSession.subscribe((state, previous) => {
   const next = state.user?.id ?? null;
-  if (next === (previous.user?.id ?? null)) return;
-  useAlertsStore.getState().bindOwner(next);
+  const account = shopAccountKey(state.user);
+  if (account === shopAccountKey(previous.user)) return;
+  // A released job can be offered to another shop under the same order id.
+  useJobDrafts.setState({ account });
+  useExtraAgreements.setState({ byOrder: {}, edits: {} });
+  usePriceLock.setState({ locked: {} });
+  useShopInboxStore.setState({ unreadCount: 0, changedAt: 0 });
+  useSupportChatStore.getState().setUnreadCount(0);
+  useLegalConsent.getState().reset();
+  useListingWizard.getState().clear();
+  useSetupNudge.setState({ item: null, remaining: 0, sheetOpen: false });
+  useAlertsStore.getState().bindOwner(account);
   useToasts.getState().clear();
   // One shop's privacy requests are never drawn for the next one on this phone.
   usePrivacyRequests.getState().reset();
@@ -629,7 +667,7 @@ useSession.subscribe((state, previous) => {
   // signed in, and the next shop claims only what is left unclaimed.
   afterShopPlanLoads(() => {
     if (previous.user) useShopPlan.getState().clearBlackouts();
-    if (next) useShopPlan.getState().claimBlackouts(next);
+    if (account) useShopPlan.getState().claimBlackouts(account);
   });
 });
 

@@ -2,6 +2,7 @@ import { useEffect } from "react";
 import { AppState } from "react-native";
 
 import { accountHold } from "@/lib/accountHold";
+import { shopAccountKey } from "@/lib/shopContext";
 import { useLegalConsent } from "@/store/legalConsent";
 import { isShopStaff, useSession } from "@/store/session";
 
@@ -16,7 +17,7 @@ import { isShopStaff, useSession } from "@/store/session";
  * replaces the app with the hold.
  */
 export function useLegalGate(): void {
-  const userId = useSession((state) => state.user?.id ?? null);
+  const userId = useSession((state) => shopAccountKey(state.user));
   const held = useSession((state) => accountHold(state.user) != null);
   // The shop's agreements are the Owner's to accept; GRIDGO refuses this read
   // to Staff, so a Staff member's floor never waits on it.

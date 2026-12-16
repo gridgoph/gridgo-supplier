@@ -5,6 +5,7 @@ import { Pressable } from "@/components/Pressable";
 
 import { useThemeColors } from "@/hooks/useTheme";
 import { noticeBody, noticeHeading, unseenNotices } from "@/lib/legal";
+import { shopAccountKey } from "@/lib/shopContext";
 import { legalGateFor, useLegalConsent } from "@/store/legalConsent";
 import { useLegalNotices } from "@/store/legalNotices";
 import { useSession } from "@/store/session";
@@ -23,7 +24,7 @@ const NONE: never[] = [];
  */
 export function LegalNoticeCard({ className }: { className?: string }) {
   const colors = useThemeColors();
-  const userId = useSession((state) => state.user?.id ?? null);
+  const userId = useSession((state) => shopAccountKey(state.user));
   const notices = useLegalConsent((state) =>
     legalGateFor(state, userId) === "clear" ? state.notices : NONE,
   );

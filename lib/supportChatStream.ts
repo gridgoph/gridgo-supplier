@@ -1,3 +1,4 @@
+import { shopHeaders } from "@/lib/shopContext";
 import * as api from "@/lib/api";
 import { parseSseChunk, reconnectDelayMs } from "@/lib/eventStream";
 
@@ -69,6 +70,7 @@ export function openSupportChatStream(handlers: {
     xhr.open("GET", `${api.getApiBase()}/support-chat/stream`);
     xhr.setRequestHeader("Accept", "text/event-stream");
     xhr.setRequestHeader("X-GRIDGO-Role", "supplier");
+    for (const [key, value] of Object.entries(shopHeaders())) xhr.setRequestHeader(key, value);
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     if (cursor) xhr.setRequestHeader("Last-Event-ID", cursor);
     xhr.onerror = () => {

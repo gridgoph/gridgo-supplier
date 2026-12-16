@@ -4,7 +4,7 @@ import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useReadVersion } from "@/hooks/useReadVersion";
 import { accountHold } from "@/lib/accountHold";
 import * as api from "@/lib/api";
-import { isMatchable, useSession } from "@/store/session";
+import { actingContextKey, isMatchable, useSession } from "@/store/session";
 import { useShopInboxStore } from "@/store/shopInbox";
 
 /**
@@ -13,8 +13,7 @@ import { useShopInboxStore } from "@/store/shopInbox";
  * client writes. A failed read keeps the last count rather than flashing zero.
  */
 export function useShopInboxBadge(): void {
-  const owner = useSession((s) => s.user?.id ?? null);
-  const worker = useSession((s) => s.user?.worker?.pinStaffId ?? null);
+  const acting = useSession(actingContextKey);
   const open = useSession((s) => isMatchable(s.user) && accountHold(s.user) == null);
   const setUnreadCount = useShopInboxStore((s) => s.setUnreadCount);
   const nextRead = useReadVersion();
@@ -31,12 +30,12 @@ export function useShopInboxBadge(): void {
   }, [nextRead, open, setUnreadCount]);
 
   useEffect(() => {
-    if (!open || !owner) {
+    if (!open || !acting) {
       setUnreadCount(0);
       return;
     }
     void pull();
-  }, [open, owner, worker, pull, setUnreadCount]);
+  }, [open, acting, pull, setUnreadCount]);
 
   useLiveRefresh(["jobs", "notifications"], pull);
 }

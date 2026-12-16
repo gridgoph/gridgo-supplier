@@ -1,6 +1,7 @@
 import { getRandomBytes, randomUUID } from "expo-crypto";
 import { Platform } from "react-native";
 
+import { shopHeaders } from "@/lib/shopContext";
 import * as api from "@/lib/api";
 import { sendMultipart, TRANSFER_MESSAGES, type TransferCode } from "@/lib/fileTransfer";
 import { resolveFileSize, sizeFailure, tooLargeMessage, type UploadSource } from "@/lib/fileUploadPolicy";
@@ -255,6 +256,7 @@ export async function uploadFile(
           Accept: "application/json",
           "Idempotency-Key": uploadKey,
           ...workerHeader(turn),
+          ...shopHeaders(),
         },
         onProgress,
         signal,

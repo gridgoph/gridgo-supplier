@@ -99,8 +99,8 @@ export default function SignupStartStep() {
         <>
           {entryError ? <ErrorNotice message={entryError} /> : null}
           <PrimaryButton
-            label={entering ? "Opening…" : "Continue"}
-            hint="Padayon"
+            label={entering ? "Opening…" : entryError ? "Try again" : "Continue"}
+            hint={entryError ? undefined : "Padayon"}
             disabled={entering}
             onPress={() => void next()}
             testID="start-continue"

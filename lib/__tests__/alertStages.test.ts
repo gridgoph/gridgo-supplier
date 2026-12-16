@@ -171,3 +171,9 @@ describe("client payment alerts in the shop's words", () => {
     expect(presentAlertBody(cash)).toBe("The client pays cash at pickup.");
   });
 });
+
+it("keeps the client ceiling out of new-order toasts and inbox rows", () => {
+  const notice = alert({ type: "order_flow_update", oneOrderFlow: true, title: "Client counter", body: "The client proposes ₱495." });
+  expect(presentAlertBody(notice)).toBe("Open the request to check what your shop would earn.");
+  expect(presentAlertBody({ ...notice, oneOrderFlow: false })).toBe(notice.body);
+});

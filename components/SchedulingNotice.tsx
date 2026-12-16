@@ -10,7 +10,7 @@ import {
 } from "@/lib/scheduling";
 
 type Props = {
-  order: Pick<Order, "state" | "shopRecovery" | "scheduling" | "readyBy">;
+  order: Pick<Order, "state" | "shopRecovery" | "scheduling" | "readyBy" | "createdAt">;
   /** One line under the badge on a list card; the full sentence elsewhere. */
   compact?: boolean;
 };

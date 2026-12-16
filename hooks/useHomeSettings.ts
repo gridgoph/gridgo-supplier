@@ -1,3 +1,4 @@
+import { oneOrderFlowOn } from "@/lib/newOrders";
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
 
@@ -28,6 +29,7 @@ import { askPriceSwitchedOn, noPricesYet } from "@/lib/askPrice";
  * or refused read is no banner and no entry.
  */
 export function useHomeSettings(askPrice: boolean, addProducts: boolean) {
+  const [newOrdersOn, setNewOrdersOn] = useState(false);
   const [requestsOn, setRequestsOn] = useState(false);
   const [missing, setMissing] = useState(false);
   const [switchOn, setSwitchOn] = useState(false);
@@ -37,6 +39,7 @@ export function useHomeSettings(askPrice: boolean, addProducts: boolean) {
     useCallback(() => {
       setSwitchOn(false);
       setRequestsOn(false);
+      setNewOrdersOn(false);
       if (!askPrice) setMissing(false);
       if (!read) return;
       let current = true;
@@ -45,6 +48,7 @@ export function useHomeSettings(askPrice: boolean, addProducts: boolean) {
         .then((settings) => {
           if (!current) return;
           setSwitchOn(addProductsSwitchedOn(settings));
+          setNewOrdersOn(askPrice && oneOrderFlowOn(settings));
           setRequestsOn(askPrice && orderFlowOn(settings));
         })
         .catch(() => undefined);
@@ -65,7 +69,7 @@ export function useHomeSettings(askPrice: boolean, addProducts: boolean) {
       };
     }, [read, askPrice]),
   );
-  return { requestsOn: askPrice && requestsOn, noPricesYet: missing, addProductsOn: addProducts && switchOn };
+  return { newOrdersOn: askPrice && newOrdersOn, requestsOn: askPrice && requestsOn, noPricesYet: missing, addProductsOn: addProducts && switchOn };
 }
 
 /**

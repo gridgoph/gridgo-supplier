@@ -1,5 +1,6 @@
 import type { User } from "@/lib/api";
 import type { LegalGateStatus } from "@/lib/legal";
+import { shopAccountKey } from "@/lib/shopContext";
 import { isSignedIn, signedOutWithNotice, type IdentityState } from "@/store/session";
 
 export type LaunchHref =
@@ -77,5 +78,5 @@ export function rootStackKey(user: User | null): string {
   // A new person picking themselves on the shop's phone is a new floor: every
   // screen the last one had open goes with them.
   if (user?.worker) return `${user.id}:${user.worker.pinStaffId}`;
-  return user?.id ?? "signed-out";
+  return shopAccountKey(user) ?? "signed-out";
 }

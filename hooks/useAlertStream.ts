@@ -1,3 +1,4 @@
+import { newOrderId } from "@/lib/newOrders";
 import { KNOCK_TYPE, knockTarget } from "@/lib/knock";
 import { useEffect, useRef } from "react";
 import { AppState } from "react-native";
@@ -171,7 +172,10 @@ export function useAlertStream(enabled = true): void {
             && useExpressAlert.getState().offerArrived(notification.orderId, useViewing.getState().orderId);
           const toasting = fresh && !alerting && shouldToast(notification, useViewing.getState(), useAlertsStore.getState().dismissed);
           if (toasting) {
+            // The owner-only destination rechecks the rollout before reading.
+            const requestId = newOrderId(notification);
             useToasts.getState().show({id:notification.id,title:presentAlertTitle(notification),body:presentAlertBody(notification),orderId:notification.orderId,
+              ...(requestId ? { href: `/new-order/${encodeURIComponent(requestId)}` } : {}),
               // A knock opens its own screen, not the inbox (api#583).
               ...(notification.type === KNOCK_TYPE ? { href: knockTarget(notification) } : {})});
           }

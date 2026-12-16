@@ -48,6 +48,7 @@ const CONTROLS = "components/controls";
  */
 const HANDLED_BY_ITS_CALLERS = [
   "components/ConversationDetails.tsx",
+  "components/PriceTalk.tsx",
   "components/ShopLocationPicker.tsx",
   "components/home/HomePinFields.tsx",
   "components/JobTicketCode.tsx",
@@ -57,6 +58,8 @@ const HANDLED_BY_ITS_CALLERS = [
   "components/BoardHuntField.tsx",
   "components/JobDocketRail.tsx",
   "components/FormatPlusField.tsx",
+  "components/listing/FinishingPrices.tsx",
+  "components/listing/RushPrices.tsx",
   "components/listing/TierEditor.tsx",
   "components/listing/ProductionTimeQuestion.tsx",
   "components/listing/ColourPricingField.tsx",
@@ -85,6 +88,7 @@ const CALLER_CHECKS: { component: string; users: RegExp; least: number }[] = [
   // Search replaces the transcript inside the chat's keyboard-aware column.
   // SupportChatConversation-search.test.tsx also checks the rendered ancestry.
   { component: "ConversationDetails", users: /<ConversationDetails\b/, least: 1 },
+  { component: "PriceTalk", users: /<PriceTalk\b/, least: 1 },
   // Shop pin from Settings, and the public apply location step.
   { component: "ShopLocationPicker", users: /<ShopLocationPicker\b/, least: 2 },
   // A home printer's private pin: the sign-up pin step and Move my pin.
@@ -102,6 +106,8 @@ const CALLER_CHECKS: { component: string; users: RegExp; least: number }[] = [
   { component: "JobDocketRail", users: /<JobDocketRail\b/, least: 1 },
   // Another artwork type on a listing — typed from a plus on the chip row.
   { component: "FormatPlusField", users: /<FormatPlusField\b/, least: 1 },
+  { component: "FinishingPrices", users: /<FinishingPrices\b/, least: 1 },
+  { component: "RushPrices", users: /<RushPrices\b/, least: 1 },
   // Bulk breaks are edited inside the listing screen, which owns the
   // keyboard-aware surface they are typed into. Faster price tiers sit under
   // More options in the production-time section, which the listing screen and

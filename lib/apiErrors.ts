@@ -1104,18 +1104,30 @@ export function knockAnswerError(
   }
 }
 
-export function printRequestError(error: unknown) {
+export const REQUEST_CHANGED = "The request changed. Review the latest details before replying.";
+
+/** A new time is actionable only when GRIDGO names the instant. */
+export function earliestOfferTime(error: unknown): string | undefined {
+  if (apiErrorCode(error) !== "deadline_not_met" || !(error instanceof ApiError)) return;
+  const at = (error.body as { earliestReadyAt?: unknown }).earliestReadyAt;
+  if (typeof at === "string" && /T.*(?:Z|[+-]\d\d:\d\d)$/.test(at) && Number.isFinite(Date.parse(at))) return at;
+}
+
+export function printRequestError(error: unknown, accepting?: "fixed" | "negotiable") {
   switch (apiErrorCode(error)) {
     case "counter_not_current":
     case "offer_not_current":
       return "This counter is no longer current. Review the latest details.";
-    case "request_version_conflict": return "The request changed. Review the latest details before replying.";
+    case "request_version_conflict": return REQUEST_CHANGED;
     case "request_closed": return "This request has ended.";
     case "file_not_ready":
     case "artwork_file_check_failed": return "A file is unavailable. Refresh to check again.";
     case "file_review_required": return "Check the files before you continue.";
     case "deadline_not_met":
-    case "invalid_ready_time": return "Choose a later ready time.";
+    case "invalid_ready_time":
+      if (accepting === "fixed") return "You can no longer meet this time. Decline the request.";
+      if (accepting === "negotiable") return "You can no longer meet this date. Offer another price or ready time, or decline.";
+      return "Choose a later ready time.";
     case "shop_ineligible":
     case "order_flow_changed": return "The listing or delivery details changed. Ask the client for a new request.";
     case "payment_unavailable": return "Payment is unavailable for this request.";

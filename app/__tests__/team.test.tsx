@@ -1,9 +1,17 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
+import TeamScreen from "@/app/(tabs)/team";
+import TeamInviteScreen from "@/app/team-invite";
+import * as api from "@/lib/api";
+import { joinTeamLink } from "@/lib/shopTeam";
+import { useSession } from "@/store/session";
+import { askConfirm, askPick } from "@/store/sheets";
+import { useShopWorker } from "@/store/shopWorker";
+
 jest.mock("expo-router", () => ({
-  router: { push: jest.fn(), back: jest.fn() },
+  router: { push: jest.fn(), back: jest.fn(), replace: jest.fn() },
   useFocusEffect: (callback: () => void) => {
-    const { useEffect } = require("react");
+    const { useEffect } = jest.requireActual("react");
     useEffect(() => callback(), [callback]);
   },
 }));
@@ -11,22 +19,17 @@ jest.mock("react-native-safe-area-context", () => ({
   useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }),
 }));
 jest.mock("@/components/AlertsBell", () => ({ AlertsBell: () => null }));
-jest.mock("@/store/sheets", () => ({ askConfirm: jest.fn(async () => true) }));
+jest.mock("@/store/sheets", () => ({ askPick: jest.fn(), askConfirm: jest.fn(async () => true) }));
 jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
+  activeShops: jest.fn(async () => []),
+  selectShop: jest.fn(),
+  me: jest.fn(),
   getShopTeam: jest.fn(),
   createRoleQr: jest.fn(),
   updateShopMember: jest.fn(async () => ({})),
   removeShopMember: jest.fn(async () => undefined),
 }));
-
-import TeamScreen from "@/app/(tabs)/team";
-import TeamInviteScreen from "@/app/team-invite";
-import * as api from "@/lib/api";
-import { joinTeamLink } from "@/lib/shopTeam";
-import { useSession } from "@/store/session";
-import { askConfirm } from "@/store/sheets";
-import { useShopWorker } from "@/store/shopWorker";
 
 const inTwoDays = () => new Date(Date.now() + 47.5 * 3_600_000).toISOString();
 
@@ -89,6 +92,29 @@ beforeEach(() => {
 const { router } = jest.requireMock("expo-router") as { router: { push: jest.Mock } };
 
 describe("the Team tab (report 628471C9)", () => {
+  it("labels the active choices and switches from owner to staff using the shop picker", async () => {
+    (api.activeShops as jest.Mock).mockResolvedValueOnce([
+      { id: "supplier_123", name: "Print Hub", role: "owner", status: "active" },
+      { id: "other", name: "Studio Five", role: "staff", status: "active" },
+    ]);
+    (askPick as jest.Mock).mockResolvedValueOnce("other");
+    (api.me as jest.Mock).mockResolvedValueOnce({
+      ...useSession.getState().user, shopId: "other", shopRole: "staff", shopStatus: "active",
+    });
+    await render(<TeamScreen />);
+    const button = await screen.findByText("Switch shop");
+    await act(async () => { fireEvent.press(button); });
+    expect(askPick).toHaveBeenCalledWith(expect.objectContaining({
+      selected: "supplier_123",
+      options: [
+        { value: "supplier_123", label: "Print Hub", detail: "Owner" },
+        { value: "other", label: "Studio Five", detail: "Staff" },
+      ],
+    }));
+    expect(api.selectShop).toHaveBeenCalledWith("other");
+    expect(useSession.getState().user?.shopRole).toBe("staff");
+  });
+
   it("shows the shop with everyone on it, the Owner first and named You", async () => {
     (api.getShopTeam as jest.Mock).mockResolvedValue(asTeam(teamV2()));
     await render(<TeamScreen />);

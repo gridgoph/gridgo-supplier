@@ -1,3 +1,4 @@
+import { newOrderId, oneOrderFlowOn } from "@/lib/newOrders";
 import { installChannel } from "@/lib/buildDistribution";
 import { openRelease, releaseNoticeOpen } from "@/lib/releasePush";
 import { invalidate, liveGeneration, subscribeLive } from "@/lib/live";
@@ -5,6 +6,7 @@ import { useRouter, useRootNavigationState, type Href } from "expo-router";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { AppState } from "react-native";
 
+import { shopAccountKey } from "@/lib/shopContext";
 import { accountHold } from "@/lib/accountHold";
 import * as api from "@/lib/api";
 import { CHAT_LIST_ROUTE } from "@/lib/chatThreads";
@@ -181,6 +183,7 @@ export function usePushNotifications(): void {
   const ready = useRef(navigationReady);
   useLayoutEffect(() => { ready.current = navigationReady; }, [navigationReady]);
   const user = useSession((s) => s.user);
+  const account = shopAccountKey(user);
   const signedIn = isSignedIn(user);
   const held = accountHold(user) != null;
   const loading = useSession((s) => s.loading);
@@ -201,7 +204,7 @@ export function usePushNotifications(): void {
     const target = pending.current;
     const session = useSession.getState().user;
     if (!target || !isSignedIn(session) || !ready.current || useSession.getState().loading || useSession.getState().sessionWait) return;
-    if (target.owner && target.owner !== session?.id) { pending.current = null; return; }
+    if (target.owner && target.owner !== shopAccountKey(session)) { pending.current = null; return; }
     const generation = liveGeneration();
     const data = parsePushData(target.data);
     const support = data.type === SUPPORT_MESSAGE_PUSH_TYPE;
@@ -229,9 +232,16 @@ export function usePushNotifications(): void {
       } else if (data.orderId) {
         await api.getOrder(data.orderId);
       }
+      const requestId = newOrderId(ownedNotice);
+      const openRequest = requestId && !isShopStaff(useSession.getState().user)
+        && isMatchable(useSession.getState().user) && oneOrderFlowOn(await api.getSettings());
       if (generation !== liveGeneration() || pending.current !== target || !ready.current) return;
       pending.current = null;
       invalidate("*");
+      if (openRequest && requestId) {
+        router.push({ pathname: "/new-order/[id]", params: { id: requestId } });
+        return;
+      }
       // Operations chat and Play opt-in are available while a shop waits for approval.
       const notGated = data.type === SUPPORT_MESSAGE_PUSH_TYPE || data.type === PLAY_OPTIN_PUSH_TYPE;
       const staff = isShopStaff(useSession.getState().user);
@@ -317,7 +327,7 @@ export function usePushNotifications(): void {
     // is closed.
     if (held) return;
     void usePush.getState().registerIfGranted();
-  }, [signedIn, user?.id, held]);
+  }, [signedIn, account, held]);
 
   useEffect(() => {
     // And on every return to the foreground. The permission is re-read first:
@@ -363,7 +373,7 @@ export function usePushNotifications(): void {
         void Notifications?.clearLastNotificationResponseAsync?.().catch(() => undefined);
         return;
       }
-      const owner = useSession.getState().user?.id ?? null;
+      const owner = shopAccountKey(useSession.getState().user);
       pending.current = { identifier, data, owner, action: action ?? null, title: title ?? null, body: body ?? null };
       // Defer capture; spending separately requires navigator and session readiness.
       setTimeout(() => { void spend.current(); }, 0);
@@ -429,9 +439,9 @@ export function usePushNotifications(): void {
 
   useEffect(() => {
     const pendingOwner = pending.current?.owner;
-    if (pendingOwner && pendingOwner !== user?.id) pending.current = null;
+    if (pendingOwner && pendingOwner !== account) pending.current = null;
     if (!signedIn || !pending.current) return;
     const timer = setTimeout(() => { void spend.current(); }, 0);
     return () => clearTimeout(timer);
-  }, [signedIn, user?.id, navigationReady, loading, sessionWait, router]);
+  }, [signedIn, account, navigationReady, loading, sessionWait, router]);
 }

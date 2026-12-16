@@ -1,14 +1,16 @@
 import { randomUUID } from "expo-crypto";
 import { useFocusEffect } from "expo-router";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { AppState } from "react-native";
 
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useReadVersion } from "@/hooks/useReadVersion";
 import * as api from "@/lib/api";
-import { printRequestError } from "@/lib/apiErrors";
-import { liveGeneration } from "@/lib/live";
+import { earliestOfferTime, humanizeApiError, offlineMessage, printRequestError, REQUEST_CHANGED } from "@/lib/apiErrors";
+import { jobAvailableAfterCheckout } from "@/lib/jobState";
+import { liveGeneration, type LiveResource } from "@/lib/live";
 import { orderFlowOn, requestState, type Deal, type ShopReply } from "@/lib/printRequests";
+import { oneOrderFlowOn, type NewOrder, type NewReply } from "@/lib/newOrders";
 import { serverNow } from "@/lib/serverClock";
 import { askConfirm, type ConfirmRequest } from "@/store/sheets";
 
@@ -18,7 +20,10 @@ function unavailable(error: unknown) {
 
 // Home has already read the switch for this focus. Direct links, foreground
 // refreshes and live hints must make their own fresh check.
-export function useRequestRead<T>(read: () => Promise<T>, home = false) {
+export function useRequestRead<T>(
+  read: () => Promise<T>, home = false, enabledFor: (settings: api.Settings) => boolean = orderFlowOn,
+  extraResources: LiveResource[] = [],
+) {
   const [data, setData] = useState<T | null>(null);
   const [missing, setMissing] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -28,7 +33,7 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
   const reload = useCallback(async (checked = false) => {
     const current = nextRead();
     try {
-      const enabled = checked || orderFlowOn(await api.getSettings());
+      const enabled = checked || enabledFor(await api.getSettings());
       if (!current()) return;
       const result = enabled ? await read() : null;
       if (!current()) return;
@@ -47,7 +52,7 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
       setMissing(gone);
       setError(gone ? null : printRequestError(e));
     }
-  }, [read, nextRead]);
+  }, [read, nextRead, enabledFor]);
   const refresh = useCallback(() => reload(), [reload]);
   useFocusEffect(useCallback(() => {
     void reload(home);
@@ -56,7 +61,7 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
     });
     return () => sub.remove();
   }, [home, reload, refresh]));
-  useLiveRefresh(["notifications", "settings"], refresh);
+  useLiveRefresh(["notifications", "settings", ...extraResources], refresh);
 
   function applyReply(update: (prior: T) => T) {
     if (needsFullRead.current) {
@@ -73,10 +78,45 @@ export function useRequestRead<T>(read: () => Promise<T>, home = false) {
 
 export function usePrintRequest(id: string) {
   const read = useCallback(() => api.getPrintRequest(id), [id]);
-  const { data, missing, error, refresh: reload, applyReply } = useRequestRead(read);
-  const [failure, setFailure] = useState<{ action: ShopReply["action"]; message: string } | null>(null);
+  return useRequestDetail(id, read, api.replyToPrintRequest, orderFlowOn);
+}
+
+export function useNewOrder(id: string) {
+  const read = useCallback(async (): Promise<NewOrder & { availableJobId?: string; jobError?: string }> => {
+    const generation = liveGeneration();
+    const data = await api.getNewOrder(id);
+    const orderId = data.deal.orderId;
+    if (!orderId || generation !== liveGeneration()) return data;
+    // Checkout creates an order before it is visible to the shop. Only a
+    // supplier read can confirm that this job is ready for the workspace.
+    try {
+      const job = await api.getOrder(orderId);
+      if (job.id === orderId && jobAvailableAfterCheckout(job)) return { ...data, availableJobId: orderId };
+    } catch (error) {
+      // Preserve checkout even if the second read is offline. Never reopen
+      // the request or offer another answer because the job read failed.
+      if (!unavailable(error)) return { ...data, jobError: humanizeApiError(error, offlineMessage("open the job")) };
+    }
+    return data;
+  }, [id]);
+  return useRequestDetail(id, read, api.replyToNewOrder, oneOrderFlowOn, ["orders", "jobs"]);
+}
+
+function useRequestDetail<T extends { deal: Deal }, R extends ShopReply | NewReply>(
+  id: string, read: () => Promise<T>,
+  post: (id: string, version: number, reply: R, key: string) => Promise<T["deal"]>,
+  enabledFor: (settings: api.Settings) => boolean,
+  extraResources?: LiveResource[],
+) {
+  const { data, missing, error, refresh: reload, applyReply } = useRequestRead(read, false, enabledFor, extraResources);
+  const [failure, setFailure] = useState<{ action: ShopReply["action"]; message: string; earliestReadyAt?: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const sending = useRef(false);
+  const revision = useRef(data?.deal.version);
+  useLayoutEffect(() => {
+    revision.current = data?.deal.version;
+    return () => { revision.current = undefined; };
+  }, [data?.deal.version]);
   const attempt = useRef<{ input: string; key: string } | null>(null);
 
   const refresh = useCallback(async () => {
@@ -85,7 +125,7 @@ export function usePrintRequest(id: string) {
     return current;
   }, [reload]);
 
-  async function send(reply: ShopReply, confirm?: ConfirmRequest): Promise<boolean> {
+  async function send(reply: R, confirm?: ConfirmRequest): Promise<boolean> {
     if (!data || sending.current) return false;
     const generation = liveGeneration();
     const { deal } = data;
@@ -95,6 +135,10 @@ export function usePrintRequest(id: string) {
     try {
       if (confirm && !(await askConfirm(confirm))) return false;
       if (generation !== liveGeneration()) return false;
+      if (revision.current !== deal.version) {
+        if (revision.current != null) setFailure({ action: reply.action, message: REQUEST_CHANGED });
+        return false;
+      }
       if (!["regular", "express", "agreed"].includes(requestState(deal, serverNow()))) {
         await refresh();
         return false;
@@ -102,7 +146,7 @@ export function usePrintRequest(id: string) {
       // A dropped response can be replayed only for this exact revision and input.
       const input = JSON.stringify([id, deal.version, reply]);
       if (attempt.current?.input !== input) attempt.current = { input, key: randomUUID() };
-      const result: Deal = await api.replyToPrintRequest(id, deal.version, reply, attempt.current.key);
+      const result = await post(id, deal.version, reply, attempt.current.key);
       if (generation !== liveGeneration()) return false;
       attempt.current = null;
       applyReply((prior) => result.id === id && result.version >= prior.deal.version
@@ -116,7 +160,11 @@ export function usePrintRequest(id: string) {
         // Another owner may have accepted first. The agreement is the result.
         if (reply.action === "accept_counter" && latest?.deal.status === "agreed") return false;
       }
-      setFailure({ action: reply.action, message: printRequestError(e) });
+      const accepting = reply.action === "accept" ? deal.priceMode : undefined;
+      setFailure({
+        action: reply.action, message: printRequestError(e, accepting),
+        earliestReadyAt: reply.action === "offer" ? earliestOfferTime(e) : undefined,
+      });
       return false;
     } finally {
       sending.current = false;
@@ -124,5 +172,5 @@ export function usePrintRequest(id: string) {
     }
   }
 
-  return { data, missing, error, refresh, send, busy, failure };
+  return { data, missing, error, refresh, send, busy, failure, clearFailure: () => setFailure(null) };
 }

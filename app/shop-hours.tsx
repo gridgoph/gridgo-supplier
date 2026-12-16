@@ -29,6 +29,7 @@ import {
   type WeekDraft,
   type WeekWindow,
 } from "@/lib/shopHours";
+import { shopAccountKey } from "@/lib/shopContext";
 import { saveSchedule } from "@/store/shopSchedule";
 import { useGuidedSignup } from "@/store/guidedSignup";
 import { useShopHours } from "@/store/shopHours";
@@ -62,7 +63,7 @@ export default function ShopHoursScreen() {
   const saving = useShopHours((s) => s.saving);
   const load = useShopHours((s) => s.load);
   const save = useShopHours((s) => s.save);
-  const userId = useSession((s) => s.user?.id ?? null);
+  const userId = useSession((s) => shopAccountKey(s.user));
   const blackouts = useShopPlan((s) => s.blackouts);
   const ownerId = useShopPlan((s) => s.ownerId);
   const phoneOnly = phoneOnlyClosuresFor({ blackouts, ownerId }, userId);

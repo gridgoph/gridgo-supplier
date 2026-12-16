@@ -1,3 +1,4 @@
+import { newOrderId, oneOrderFlowOn } from "@/lib/newOrders";
 import { KNOCK_TYPE, knockTarget } from "@/lib/knock";
 import { useReadVersion } from "@/hooks/useReadVersion";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
@@ -110,12 +111,15 @@ export default function NotificationsScreen() {
   });
   const owner = useSession((s) => isShopOwner(s.user) && isMatchable(s.user));
   const hasRequests = owner && items.some((item) => item.type === "order_flow_update" && item.orderFlowRequestId);
+  const [newOrdersOn, setNewOrdersOn] = useState(false);
   const [requestsOn, setRequestsOn] = useState(false);
   useFocusEffect(useCallback(() => {
     setRequestsOn(false);
+    setNewOrdersOn(false);
     if (!hasRequests) return;
     let current = true;
     void api.getSettings().then((settings) => {
+      if (current) setNewOrdersOn(oneOrderFlowOn(settings));
       if (current) setRequestsOn(orderFlowOn(settings));
     }).catch(() => undefined);
     return () => { current = false; };
@@ -286,7 +290,8 @@ export default function NotificationsScreen() {
   const renderAlert = (alert: api.Notification) => {
     const job = alert.orderId ? jobs.find((candidate) => candidate.id === alert.orderId) : null;
     const listingHref = listingAlertHref(alert);
-    const requestId = owner && requestsOn && alert.type === "order_flow_update" && alert.orderFlowRequestId;
+    const newId = owner && newOrdersOn && newOrderId(alert);
+    const requestId = owner && !alert.oneOrderFlow && requestsOn && alert.type === "order_flow_update" && alert.orderFlowRequestId;
     // The inbox row names its support thread (the push does not).
     const supportThread = alert.threadId ?? undefined;
     // A Play or TestFlight release notice opens its store. The APK notice
@@ -315,6 +320,8 @@ export default function NotificationsScreen() {
               ? () => router.push(SHOP_HOURS_ROUTE)
               : alert.type === "shop_invite_claimed"
               ? () => router.push("/team" as Href)
+              : newId
+              ? () => router.push({ pathname: "/new-order/[id]", params: { id: newId } })
               : requestId
               ? () => router.push({ pathname: "/print-request/[id]", params: { id: requestId } })
               : alert.type === KNOCK_TYPE

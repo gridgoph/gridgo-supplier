@@ -30,7 +30,11 @@ export const PICKUP_ISSUE_ALERT = "shop_pickup_issue_changed";
  * arrives in the words GRIDGO writes for its own staff (`lib/leaderboard.ts`).
  * A client payment notice says no more than the job's payment chip (`lib/payment.ts`).
  */
-export function presentAlertBody(alert: Pick<Notification, "type" | "body">): string {
+export function presentAlertBody(alert: Pick<Notification, "type" | "body" | "oneOrderFlow"> & Partial<Pick<Notification, "title">>): string {
+  // The generated counter body quotes the client's ceiling, including fees.
+  if (alert.type === "order_flow_update" && alert.oneOrderFlow && (alert.title?.endsWith("Client counter") || /₱|PHP/.test(alert.body))) {
+    return "Open the request to check what your shop would earn.";
+  }
   const rewritten = rewrite(alert);
   if (rewritten) return rewritten.body;
   return alert.type === PICKUP_ISSUE_ALERT ? presentPickupIssueNotice(alert.body) : alert.body;

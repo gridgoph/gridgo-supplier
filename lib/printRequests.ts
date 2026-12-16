@@ -40,7 +40,7 @@ export type RequestEvent =
 export type Deal = {
   id: string;
   version: number;
-  status: "waiting" | "discussing" | "agreed" | "declined" | "expired";
+  status: "cancelled" | "ordered" | "waiting" | "discussing" | "agreed" | "declined" | "expired";
   priceMode: "fixed" | "negotiable";
   fileChecked: boolean;
   expiresAt: string;
@@ -56,7 +56,7 @@ export type PrintJob = {
   service: {
     name: string;
     quantityUnit: string;
-    controls: { key: string; label: string; options: { id: string; label: string }[] }[];
+    controls: { key: string; label: string; optional?: boolean; options: { id: string; label: string }[] }[];
     rates: { unit: string }[];
   };
   specs: Record<string, string>;
@@ -122,8 +122,8 @@ export function requestExpired(expiresAt: string, now: Date) {
 
 export function requestState(deal: Deal, now: Date) {
   // Checkout projects as agreed with an orderId. An agreement alone is never a paid job.
-  if (deal.orderId) return "ordered";
-  if (deal.status === "declined") return "closed";
+  if (deal.orderId || deal.status === "ordered") return "ordered";
+  if (deal.status === "declined" || deal.status === "cancelled") return "closed";
   if (deal.status === "expired" || requestExpired(deal.expiresAt, now)) return "expired";
   if (deal.status === "agreed") return "agreed";
   if (deal.status !== "waiting" && deal.status !== "discussing") return "closed";
