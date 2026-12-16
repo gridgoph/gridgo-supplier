@@ -11,6 +11,8 @@ type Props = {
    * button taller, so it is for the one action a card exists to take.
    */
   hint?: string;
+  /** Fit a variable label, such as a running total, in a single row. */
+  fitLabel?: boolean;
   testID?: string;
 };
 
@@ -20,7 +22,7 @@ type Props = {
  * Yellow is a finite attention budget. If a screen already has a
  * PrimaryButton, every other action on it is a SecondaryButton.
  */
-export function PrimaryButton({ label, onPress, disabled, hint, testID }: Props) {
+export function PrimaryButton({ label, onPress, disabled, hint, fitLabel, testID }: Props) {
   return (
     <Pressable
       onPress={onPress}
@@ -39,7 +41,12 @@ export function PrimaryButton({ label, onPress, disabled, hint, testID }: Props)
     >
       {({ pressed }) => (
         <>
-          <Text className={hint ? "text-body-lg font-bold text-action-yellow-on" : "text-button text-action-yellow-on"}>
+          <Text
+            className={hint ? "text-body-lg font-bold text-action-yellow-on" : "text-button text-action-yellow-on"}
+            numberOfLines={fitLabel ? 1 : undefined}
+            adjustsFontSizeToFit={fitLabel}
+            style={fitLabel ? { flexShrink: 1 } : undefined}
+          >
             {label}
           </Text>
           {hint ? <Text className="text-caption text-action-yellow-on">{hint}</Text> : null}
