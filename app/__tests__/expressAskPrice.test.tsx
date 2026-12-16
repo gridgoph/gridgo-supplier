@@ -1,9 +1,12 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { router } from "expo-router";
+import { KeyboardController, useKeyboardState } from "react-native-keyboard-controller";
+import { SafeAreaInsetsContext } from "react-native-safe-area-context";
 
 import ExpressOfferScreen from "@/app/express-offer";
 import AcceptJobScreen from "@/app/job/[id]/accept";
 import { PriceOfferCard } from "@/components/express/PriceOfferCard";
+import { spacing } from "@/constants/theme";
 import * as api from "@/lib/api";
 import { parseAskPriceForm } from "@/lib/askPrice";
 import { invalidate, setLiveOwner } from "@/lib/live";
@@ -34,10 +37,13 @@ jest.mock("expo-router", () => {
   };
 });
 jest.mock("react-native-keyboard-controller", () => {
-  const { ScrollView, View } = require("react-native");
+  const { ScrollView, View } = jest.requireActual("react-native");
   return {
+    KeyboardController: { dismiss: jest.fn() },
+    useKeyboardState: jest.fn(() => false),
     KeyboardAvoidingView: (props: Record<string, unknown>) => <View {...props} />,
-    KeyboardAwareScrollView: (props: Record<string, unknown>) => <ScrollView {...props} />,
+    KeyboardAwareScrollView: (props: Record<string, unknown>) => <ScrollView {...props} testID="form-scroll" />,
+    KeyboardStickyView: (props: Record<string, unknown>) => <View {...props} testID="sticky-footer" />,
   };
 });
 jest.mock("@/lib/listingsApi", () => ({
@@ -126,6 +132,63 @@ describe("Ask price", () => {
     expect(screen.queryByTestId("express-alert-accept")).toBeNull();
     expect(screen.getByTestId("ask-price-earn-amount")).toHaveTextContent("—");
     await view.unmount();
+  });
+
+  it("keeps the clock out of the scroll and both actions above the keyboard, with room for the focused price", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(askJob());
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm()));
+    const view = await render(
+      <SafeAreaInsetsContext.Provider value={{ top: 24, right: 0, bottom: 32, left: 0 }}>
+        <ExpressOfferScreen />
+      </SafeAreaInsetsContext.Provider>,
+    );
+    await screen.findByTestId("ask-price-group-documents");
+    const form = within(screen.getByTestId("form-scroll"));
+    expect(screen.getByTestId("ask-price-clock")).toBeTruthy();
+    expect(form.queryByTestId("ask-price-clock")).toBeNull();
+    await fireEvent.changeText(form.getByLabelText("Documents, Black & white, per page"), "3");
+    await fireEvent.changeText(form.getByLabelText("Documents, Colour, per page"), "10");
+
+    const footer = screen.getByTestId("sticky-footer");
+    expect(within(footer).getByText("Not now")).toBeTruthy();
+    expect(within(footer).getByText("Send prices · ₱64")).toBeTruthy();
+    expect(footer.props.offset).toEqual({ closed: 0, opened: 32 });
+    await fireEvent(footer, "layout", { nativeEvent: { layout: { height: 112 } } });
+    expect(screen.getByTestId("form-scroll").props.bottomOffset).toBe(112 - 32 + spacing.md);
+    await view.unmount();
+  });
+
+  it("withdraws the clock, fields and submit actions when the minute ends while typing", async () => {
+    jest.useFakeTimers();
+    try {
+      (api.getOrder as jest.Mock).mockResolvedValue(askJob());
+      (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm()));
+      const view = await render(<ExpressOfferScreen />);
+      const field = await screen.findByLabelText("Documents, Colour, per page");
+      jest.mocked(useKeyboardState).mockReturnValue(true);
+      await fireEvent(field, "focus");
+      await fireEvent.changeText(field, "10");
+      await act(async () => { jest.advanceTimersByTime(35_000); });
+      expect(screen.getByTestId("ask-price-timer-hurry")).toBeTruthy();
+      expect(KeyboardController.dismiss).not.toHaveBeenCalled();
+      expect(within(screen.getByTestId("form-scroll")).queryByTestId("ask-price-clock")).toBeNull();
+      await act(async () => { jest.advanceTimersByTime(10_000); });
+      expect(KeyboardController.dismiss).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId("ask-price-clock")).toBeNull();
+      expect(screen.queryByTestId("ask-price-send")).toBeNull();
+      expect(screen.queryByText("Not now")).toBeNull();
+      expect(screen.getByDisplayValue("10")).toBeTruthy();
+      jest.mocked(useKeyboardState).mockReturnValue(false);
+      await view.rerender(<ExpressOfferScreen />);
+      expect(screen.getByText("Time's up")).toBeTruthy();
+      expect(screen.queryByTestId("ask-price-group-documents")).toBeNull();
+      expect(api.saveAskPrices).not.toHaveBeenCalled();
+      expect(api.askPriceNotNow).not.toHaveBeenCalled();
+      await view.unmount();
+    } finally {
+      jest.mocked(useKeyboardState).mockReturnValue(false);
+      jest.useRealTimers();
+    }
   });
 
   it("shows earnings as units times rate and saves exactly the fields sent", async () => {

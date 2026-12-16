@@ -1,5 +1,6 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Text, View } from "react-native";
+import { KeyboardController, KeyboardStickyView, useKeyboardState } from "react-native-keyboard-controller";
 import { router } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlarmClock, ArrowLeft } from "lucide-react-native";
@@ -14,6 +15,7 @@ import { Pressable } from "@/components/Pressable";
 import { SkeletonBlock } from "@/components/Skeleton";
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
 import { MoneyField } from "@/components/controls/MoneyField";
+import { spacing } from "@/constants/theme";
 import { useAskPriceForm } from "@/hooks/useAskPriceForm";
 import { useServerNow } from "@/hooks/useNow";
 import { useThemeColors } from "@/hooks/useTheme";
@@ -84,6 +86,7 @@ const HURRY_MS = 15_000;
 export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, staff, onLeave }: Props) {
   const insets = useSafeAreaInsets();
   const colors = useThemeColors();
+  const [footerHeight, setFooterHeight] = useState(0);
   const orderId = job.id;
 
   const formRead = useAskPriceForm(orderId, !staff);
@@ -117,6 +120,14 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
   // time (a browser) the phone's guess never closes the form; a late save is GRIDGO's to refuse.
   const lapsed = clockKnown && remainingMs != null && remainingMs <= 0;
   const outcome: Outcome | null = settled ?? (lapsed && !busy ? ASK_PRICE_TIMED_OUT : null);
+  const closed = outcome != null;
+
+  // Withdraw the actions immediately, but keep the focused input mounted until
+  // the keyboard hides. Android needs its window token to dismiss the keypad.
+  const keyboardVisible = useKeyboardState((state) => state.isVisible);
+  useEffect(() => {
+    if (closed) void KeyboardController.dismiss();
+  }, [closed]);
 
   const needsTick = hasSpecialInstructions(job);
   const notes = needsTick ? itemInstructions(job).map((note) => note.text).filter(Boolean).join("\n") : "";
@@ -230,7 +241,7 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
   const hurry = running && clockKnown && remainingMs != null && remainingMs <= HURRY_MS;
 
   return (
-    <View className="flex-1 bg-canvas" style={{ paddingBottom: insets.bottom + 16 }} testID="ask-price">
+    <View className="flex-1 bg-canvas" testID="ask-price">
       <View
         className="flex-row items-center gap-2 border-b border-outline-subtle bg-surface px-2 pb-2"
         style={{ paddingTop: insets.top + 8 }}
@@ -250,39 +261,42 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
         </Text>
       </View>
 
-      <FormScrollView>
-        <View className="gap-3 px-4 pt-4 pb-4">
-          {running ? (
-            <View
-              className={
-                hurry
-                  ? "flex-row items-center gap-3 rounded-card border-2 border-warning bg-surface px-4 py-3"
-                  : "flex-row items-center gap-3 rounded-card bg-accent px-4 py-3"
-              }
-              testID={hurry ? "ask-price-timer-hurry" : "ask-price-timer"}
-            >
-              {hurry ? <AlarmClock size={28} color={colors.warning} strokeWidth={2.25} aria-hidden /> : null}
-              <View className="min-w-0 flex-1">
-                <Text
-                  className={hurry ? "text-body font-bold text-warning" : "text-body text-accent-on"}
-                  style={{ opacity: hurry ? 1 : 0.8, lineHeight: 18 }}
-                >
-                  {hurry ? "Hurry · set your prices within" : "Set your prices within"}
-                </Text>
-                <Text
-                  className={hurry ? "text-display font-bold text-warning" : "text-display font-bold text-accent-on"}
-                  style={{ fontVariant: ["tabular-nums"], lineHeight: 34 }}
-                  accessibilityRole="timer"
-                  accessibilityLabel={clockKnown ? `${formatCountdown(remainingMs ?? 0)} left to set your prices` : "Checking the time left with GRIDGO"}
-                  testID="ask-price-clock"
-                >
-                  {clockKnown ? formatCountdown(remainingMs ?? 0) : "Checking…"}
-                </Text>
-              </View>
+      {running ? (
+        <View className="px-4 pt-4">
+          <View
+            className={
+              hurry
+                ? "flex-row items-center gap-3 rounded-card border-2 border-warning bg-surface px-4 py-3"
+                : "flex-row items-center gap-3 rounded-card bg-accent px-4 py-3"
+            }
+            testID={hurry ? "ask-price-timer-hurry" : "ask-price-timer"}
+          >
+            {hurry ? <AlarmClock size={28} color={colors.warning} strokeWidth={2.25} aria-hidden /> : null}
+            <View className="min-w-0 flex-1">
+              <Text
+                className={hurry ? "text-body font-bold text-warning" : "text-body text-accent-on"}
+                style={{ opacity: hurry ? 1 : 0.8, lineHeight: 18 }}
+              >
+                {hurry ? "Hurry · set your prices within" : "Set your prices within"}
+              </Text>
+              <Text
+                className={hurry ? "text-display font-bold text-warning" : "text-display font-bold text-accent-on"}
+                style={{ fontVariant: ["tabular-nums"], lineHeight: 34 }}
+                accessibilityRole="timer"
+                accessibilityLabel={clockKnown ? `${formatCountdown(remainingMs ?? 0)} left to set your prices` : "Checking the time left with GRIDGO"}
+                testID="ask-price-clock"
+              >
+                {clockKnown ? formatCountdown(remainingMs ?? 0) : "Checking…"}
+              </Text>
             </View>
-          ) : null}
+          </View>
+        </View>
+      ) : null}
 
-          {outcome ? (
+      {/* The keyboard covers the bottom inset. Keep the focused price above the rest of the footer. */}
+      <FormScrollView bottomOffset={Math.max(footerHeight - insets.bottom, 0) + spacing.md}>
+        <View className="gap-3 px-4 py-4">
+          {outcome && !keyboardVisible ? (
             <View className="gg-card gap-1" accessibilityLiveRegion="polite" testID="ask-price-outcome">
               <Text className="text-h3 text-text-primary">{outcome.title}</Text>
               <Text className="text-body text-text-secondary">{outcome.line}</Text>
@@ -423,57 +437,62 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
         </View>
       </FormScrollView>
 
-      <View className="px-4 pt-3">
-        {outcome?.chat ? (
-          <PrimaryButton
-            label="Open chat"
-            onPress={() => router.replace({ pathname: "/job/[id]/client-messages", params: { id: orderId } })}
-            testID="ask-price-open-chat"
-          />
-        ) : outcome?.setup && !staff && form?.product?.code === DOCUMENTS_PRODUCT ? (
-          <View className="items-center gap-1">
-            <View className="self-stretch">
-              <PrimaryButton label="Set prices" onPress={() => void openSetup()} testID="ask-price-set-prices" />
-            </View>
-            <Pressable
-              onPress={onLeave}
-              accessibilityRole="link"
-              className="gg-touch justify-center"
-              style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
-              testID="ask-price-done"
-            >
-              <Text className="text-body font-medium text-text-primary underline">Back to To do</Text>
-            </Pressable>
-          </View>
-        ) : outcome || staff ? (
-          <PrimaryButton label="Back to To do" onPress={onLeave} testID="ask-price-done" />
-        ) : unconfirmed ? (
-          <View className="gap-2" testID="ask-price-unconfirmed">
-            <Text className="text-body text-text-secondary">Could not check with GRIDGO whether your answer went through.</Text>
+      <KeyboardStickyView
+        offset={{ closed: 0, opened: insets.bottom }}
+        onLayout={(event) => setFooterHeight(event.nativeEvent.layout.height)}
+      >
+        <View className="bg-canvas px-4 pt-3" style={{ paddingBottom: insets.bottom + spacing.lg }}>
+          {outcome?.chat ? (
             <PrimaryButton
-              label={busy === "checking" ? "Checking…" : "Check again"}
-              disabled={busy != null}
-              onPress={() => void checkAgain()}
-              testID="ask-price-check-again"
+              label="Open chat"
+              onPress={() => router.replace({ pathname: "/job/[id]/client-messages", params: { id: orderId } })}
+              testID="ask-price-open-chat"
             />
-          </View>
-        ) : (
-          <View className="flex-row gap-3">
-            <View className="flex-1">
-              <SecondaryButton
-                label={busy === "not_now" ? "Saving…" : "Not now"}
+          ) : outcome?.setup && !staff && form?.product?.code === DOCUMENTS_PRODUCT ? (
+            <View className="items-center gap-1">
+              <View className="self-stretch">
+                <PrimaryButton label="Set prices" onPress={() => void openSetup()} testID="ask-price-set-prices" />
+              </View>
+              <Pressable
+                onPress={onLeave}
+                accessibilityRole="link"
+                className="gg-touch justify-center"
+                style={({ pressed }) => (pressed ? { opacity: 0.6 } : undefined)}
+                testID="ask-price-done"
+              >
+                <Text className="text-body font-medium text-text-primary underline">Back to To do</Text>
+              </Pressable>
+            </View>
+          ) : outcome || staff ? (
+            <PrimaryButton label="Back to To do" onPress={onLeave} testID="ask-price-done" />
+          ) : unconfirmed ? (
+            <View className="gap-2" testID="ask-price-unconfirmed">
+              <Text className="text-body text-text-secondary">Could not check with GRIDGO whether your answer went through.</Text>
+              <PrimaryButton
+                label={busy === "checking" ? "Checking…" : "Check again"}
                 disabled={busy != null}
-                onPress={() => void notNow()}
+                onPress={() => void checkAgain()}
+                testID="ask-price-check-again"
               />
             </View>
-            <View className="flex-[2]">
-              {form ? (
-                <PrimaryButton label={sendLabel} disabled={busy != null} onPress={() => void save()} testID="ask-price-send" />
-              ) : null}
+          ) : (
+            <View className="flex-row gap-3">
+              <View className="min-w-28">
+                <SecondaryButton
+                  label={busy === "not_now" ? "Saving…" : "Not now"}
+                  disabled={busy != null}
+                  onPress={() => void notNow()}
+                />
+              </View>
+              <View className="flex-1">
+                {form ? (
+                  <PrimaryButton label={sendLabel} disabled={busy != null} onPress={() => void save()} testID="ask-price-send" />
+                ) : null}
+              </View>
             </View>
-          </View>
-        )}
-      </View>
+          )}
+        </View>
+      </KeyboardStickyView>
     </View>
   );
 }
