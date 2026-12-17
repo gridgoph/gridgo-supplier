@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { Text, View } from "react-native";
 
+import { SkeletonBlock } from "@/components/Skeleton";
 import { HowYouEarn } from "@/components/money/HowYouEarn";
 import { LaunchBonusCard } from "@/components/money/LaunchBonusCard";
 import { MoneyActivity } from "@/components/money/MoneyActivity";
@@ -71,6 +72,31 @@ export function MoneyStatement({
               {bonus ? <LaunchBonusCard summary={bonus} /> : null}
               <MoneyActivity read={money.read} period={money.period} onPeriod={money.onPeriod} />
               <HowYouEarn schedule={money.schedule} />
+            </View>
+          ) : !money.settled ? (
+            <View
+              className="gg-card mb-8 gap-4"
+              accessible
+              accessibilityLabel="Loading balances"
+              testID="money-balances-skeleton"
+            >
+              <View className="gap-3">
+                {[0, 1].map((row) => (
+                  <View key={row} className="flex-row items-center justify-between gap-3">
+                    <View className="min-w-0 flex-1 gap-1.5">
+                      <SkeletonBlock className="h-4 w-2/5" />
+                      <SkeletonBlock className="h-3 w-3/4" />
+                    </View>
+                    <SkeletonBlock className="h-5 w-20" />
+                  </View>
+                ))}
+              </View>
+              <View className="gg-divider" />
+              <View className="flex-row items-center justify-between gap-3">
+                <SkeletonBlock className="h-5 w-1/3" />
+                <SkeletonBlock className="h-8 w-28" />
+              </View>
+              <SkeletonBlock className="h-3 w-2/3" />
             </View>
           ) : null}
           {read?.waiting.length ? (

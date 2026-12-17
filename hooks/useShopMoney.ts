@@ -14,14 +14,22 @@ export function useShopMoney(period: MoneyPeriod, mode: "fresh" | "statement" = 
     () => owner && mode === "statement" ? statementMoney : createMoneyStore(period),
     [mode, owner, period],
   );
-  const { read, terms, settled, readFailed, settingsFailed, period: shownPeriod, load } = useStore(store);
+  const { read, terms, settled, readFailed, settingsFailed, period: shownPeriod } = useStore(store);
 
   const reload = useCallback(async () => {
     if (!owner) return;
     const money = store.getState();
     // Publish each answer as it arrives. Only refresh completion waits for both.
-    await Promise.all([money.load(money.period), money.loadSettings()]);
+    await Promise.all([money.load(money.requestedPeriod), money.loadSettings()]);
   }, [owner, store]);
+
+  const onPeriod = useCallback(
+    (next: MoneyPeriod) => {
+      if (!owner) return;
+      void store.getState().load(next);
+    },
+    [owner, store],
+  );
 
   useFocusEffect(
     useCallback(() => {
@@ -39,7 +47,7 @@ export function useShopMoney(period: MoneyPeriod, mode: "fresh" | "statement" = 
     settled,
     failed: readFailed || settingsFailed,
     period: shownPeriod,
-    onPeriod: load,
+    onPeriod,
     reload,
   };
 }
