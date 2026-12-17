@@ -73,31 +73,8 @@ export function MoneyStatement({
               <MoneyActivity read={money.read} period={money.period} onPeriod={money.onPeriod} />
               <HowYouEarn schedule={money.schedule} />
             </View>
-          ) : !money.settled ? (
-            <View
-              className="gg-card mb-8 gap-4"
-              accessible
-              accessibilityLabel="Loading balances"
-              testID="money-balances-skeleton"
-            >
-              <View className="gap-3">
-                {[0, 1].map((row) => (
-                  <View key={row} className="flex-row items-center justify-between gap-3">
-                    <View className="min-w-0 flex-1 gap-1.5">
-                      <SkeletonBlock className="h-4 w-2/5" />
-                      <SkeletonBlock className="h-3 w-3/4" />
-                    </View>
-                    <SkeletonBlock className="h-5 w-20" />
-                  </View>
-                ))}
-              </View>
-              <View className="gg-divider" />
-              <View className="flex-row items-center justify-between gap-3">
-                <SkeletonBlock className="h-5 w-1/3" />
-                <SkeletonBlock className="h-8 w-28" />
-              </View>
-              <SkeletonBlock className="h-3 w-2/3" />
-            </View>
+          ) : money.balancesLoading ? (
+            <BalancesPlaceholder />
           ) : null}
           {read?.waiting.length ? (
             <View className="mb-4">
@@ -110,5 +87,128 @@ export function MoneyStatement({
         </>
       }
     />
+  );
+}
+
+/**
+ * A placeholder bar sized by the real type step so the skeleton card and
+ * sections grow with system text size instead of holding fixed pixel heights.
+ */
+function ScaledBar({ textClass, widthClass }: { textClass: string; widthClass: string }) {
+  return (
+    <View className={`relative justify-center ${widthClass}`} aria-hidden>
+      <Text className={`${textClass} opacity-0`} aria-hidden importantForAccessibility="no">
+        {"\u200B"}
+      </Text>
+      <SkeletonBlock className="absolute inset-x-0 bottom-0.5 top-0.5" />
+    </View>
+  );
+}
+
+/**
+ * Mirrors the loaded statement order above "Still to reach you": balance card,
+ * Week/Month switch, Payment methods, Pay by job, History, and the "Job
+ * earnings" heading, so the job statement starts below the first screen while
+ * balances load.
+ */
+function BalancesPlaceholder() {
+  return (
+    <View accessible accessibilityLabel="Loading balances" testID="money-balances-skeleton">
+      <View className="mb-8 gap-6">
+        <View className="gg-card gap-4" testID="money-balances-card-skeleton">
+          <View className="gap-3">
+            {[0, 1].map((row) => (
+              <View key={row} className="flex-row items-center justify-between gap-3">
+                <View className="min-w-0 flex-1 gap-0.5">
+                  <ScaledBar textClass="text-body" widthClass="w-2/5" />
+                  <ScaledBar textClass="text-caption" widthClass="w-3/4" />
+                </View>
+                <ScaledBar textClass="text-body-lg" widthClass="w-20" />
+              </View>
+            ))}
+          </View>
+          <View className="h-0.5 bg-outline-subtle" />
+          <View className="flex-row items-center justify-between gap-3">
+            <ScaledBar textClass="text-body-lg" widthClass="w-1/3" />
+            <ScaledBar textClass="text-h1" widthClass="w-28" />
+          </View>
+          <ScaledBar textClass="text-caption" widthClass="w-2/3" />
+        </View>
+
+        <View
+          className="flex-row gap-1 rounded-field border border-outline bg-surface-variant p-1"
+          testID="money-period-skeleton"
+        >
+          <View className="min-h-11 flex-1 items-center justify-center rounded-sm bg-surface-high px-2 py-2">
+            <ScaledBar textClass="text-button" widthClass="w-12" />
+          </View>
+          <View className="min-h-11 flex-1 items-center justify-center rounded-sm px-2 py-2">
+            <ScaledBar textClass="text-body" widthClass="w-14" />
+          </View>
+        </View>
+
+        <View className="gap-3" testID="money-methods-skeleton">
+          <ScaledBar textClass="text-h3" widthClass="w-2/5" />
+          <View className="gg-card gap-3">
+            <View className="gap-1">
+              <View className="flex-row items-center justify-between gap-3">
+                <ScaledBar textClass="text-body" widthClass="w-1/3" />
+                <ScaledBar textClass="text-body" widthClass="w-14" />
+              </View>
+              <SkeletonBlock className="h-2 w-full rounded-pill" />
+            </View>
+          </View>
+        </View>
+
+        <View className="gap-3" testID="money-pay-by-job-skeleton">
+          <ScaledBar textClass="text-h3" widthClass="w-1/3" />
+          <View className="gg-card gap-3">
+            {[0, 1].map((row) => (
+              <View key={row}>
+                {row > 0 ? <View className="gg-divider mb-3" /> : null}
+                <View className="gap-1">
+                  <View className="flex-row items-center justify-between gap-3">
+                    <ScaledBar textClass="text-body" widthClass="w-2/5" />
+                    <ScaledBar textClass="text-body" widthClass="w-20" />
+                  </View>
+                  <ScaledBar textClass="text-caption" widthClass="w-3/5" />
+                </View>
+              </View>
+            ))}
+          </View>
+        </View>
+
+        <View className="gap-3" testID="money-history-skeleton">
+          <ScaledBar textClass="text-h3" widthClass="w-1/4" />
+          <View className="flex-row gap-1 rounded-field border border-outline bg-surface-variant p-1">
+            {[0, 1, 2, 3].map((tab) => (
+              <View
+                key={tab}
+                className={
+                  tab === 0
+                    ? "min-h-11 flex-1 items-center justify-center rounded-sm bg-surface-high px-2 py-2"
+                    : "min-h-11 flex-1 items-center justify-center rounded-sm px-2 py-2"
+                }
+              >
+                <ScaledBar textClass="text-body" widthClass="w-10" />
+              </View>
+            ))}
+          </View>
+          <View className="gg-card gap-3">
+            <View className="flex-row items-center justify-between gap-3">
+              <View className="min-w-0 flex-1 gap-0.5">
+                <ScaledBar textClass="text-body" widthClass="w-1/2" />
+                <ScaledBar textClass="text-caption" widthClass="w-2/3" />
+              </View>
+              <ScaledBar textClass="text-body" widthClass="w-16" />
+            </View>
+          </View>
+        </View>
+      </View>
+
+      <View className="mb-3" testID="money-job-earnings-skeleton">
+        <ScaledBar textClass="text-h3" widthClass="w-1/3" />
+      </View>
+    </View>
   );
 }

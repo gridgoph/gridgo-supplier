@@ -11,6 +11,8 @@ type Statement = {
   read: ShopMoneyRead | null;
   terms: Awaited<ReturnType<typeof api.getShopMoneySettings>> | null;
   settled: boolean;
+  /** True while a balances request is in flight. */
+  loading: boolean;
   readFailed: boolean;
   settingsFailed: boolean;
 };
@@ -21,6 +23,7 @@ const initial: Statement = {
   read: null,
   terms: null,
   settled: false,
+  loading: false,
   readFailed: false,
   settingsFailed: false,
 };
@@ -38,13 +41,18 @@ export function createMoneyStore(initialPeriod: MoneyPeriod = "week") {
     ...base,
     async load(period: MoneyPeriod) {
       const ticket = ++balanceTicket;
-      if (get().requestedPeriod !== period) set({ requestedPeriod: period });
+      const state = get();
+      if (state.requestedPeriod !== period || !state.loading) {
+        set({ requestedPeriod: period, loading: true });
+      }
       try {
         const read = await api.getShopMoney(period);
         // The activity and its Week/Month label must always change together.
-        if (ticket === balanceTicket) set({ period, read, settled: true, readFailed: false });
+        if (ticket === balanceTicket) {
+          set({ period, read, settled: true, loading: false, readFailed: false });
+        }
       } catch {
-        if (ticket === balanceTicket) set({ settled: true, readFailed: true });
+        if (ticket === balanceTicket) set({ settled: true, loading: false, readFailed: true });
       }
     },
     async loadSettings() {

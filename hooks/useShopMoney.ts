@@ -14,7 +14,7 @@ export function useShopMoney(period: MoneyPeriod, mode: "fresh" | "statement" = 
     () => owner && mode === "statement" ? statementMoney : createMoneyStore(period),
     [mode, owner, period],
   );
-  const { read, terms, settled, readFailed, settingsFailed, period: shownPeriod } = useStore(store);
+  const { read, terms, settled, loading, readFailed, settingsFailed, period: shownPeriod } = useStore(store);
 
   const reload = useCallback(async () => {
     if (!owner) return;
@@ -45,6 +45,9 @@ export function useShopMoney(period: MoneyPeriod, mode: "fresh" | "statement" = 
     rules: owner ? terms?.rules ?? null : null,
     gatewayName: owner ? terms?.gatewayName ?? null : null,
     settled,
+    // Show placeholders on first load and while retrying after a failed first load,
+    // never for Staff or after a server answered 403/404 with no balances.
+    balancesLoading: owner ? !read && (!settled || (loading && readFailed)) : false,
     failed: readFailed || settingsFailed,
     period: shownPeriod,
     onPeriod,
