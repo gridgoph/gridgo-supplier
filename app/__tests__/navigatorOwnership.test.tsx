@@ -17,7 +17,8 @@ jest.mock("@/hooks/useIncomingCallScreen", () => ({ useIncomingCallScreen: jest.
 jest.mock("@/hooks/useExpressAlertScreen", () => ({ useExpressAlertScreen: jest.fn() }));
 jest.mock("@/hooks/useAppUpdateCheck", () => ({ useAppUpdateCheck: jest.fn() }));
 jest.mock("@/hooks/usePushPromptCheck", () => ({ usePushPromptCheck: jest.fn() }));
-jest.mock("@/hooks/useAppFonts", () => ({ useAppFonts: jest.fn() }));
+// Satoshi is registered: the stack mounts only once it is (dev-supplier-signin-20261218).
+jest.mock("@/hooks/useAppFonts", () => ({ useAppFonts: jest.fn(() => true) }));
 jest.mock("@/hooks/useTheme", () => ({
   useHydrateTheme: jest.fn(), useThemeName: () => "light",
   useThemeColors: () => jest.requireActual("@/constants/theme").colors.light,

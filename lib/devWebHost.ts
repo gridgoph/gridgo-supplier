@@ -1,3 +1,5 @@
+import { Platform } from "react-native";
+
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
 /**
@@ -26,6 +28,9 @@ export function isolatedDevWebHref(location: DevWebLocation, isolatedHost: strin
 }
 
 export function bounceToIsolatedDevWebHost(isolatedHost: string): boolean {
+  // A browser only. A phone's bundle has a `window.location` too, whose `replace()` throws
+  // NotSupportedError when Metro is reached on a loopback host (dev-supplier-signin-20261218).
+  if (Platform.OS !== "web") return false;
   if (typeof process !== "undefined" && process.env.JEST_WORKER_ID) return false;
   if (typeof __DEV__ !== "undefined" && !__DEV__) return false;
   if (typeof window === "undefined") return false;

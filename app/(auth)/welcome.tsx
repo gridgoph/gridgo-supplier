@@ -99,10 +99,15 @@ export default function WelcomeScreen() {
             testID="welcome-join-team"
           >
             <QrCode size={22} color={colors.textPrimary} aria-hidden />
-            <View className="min-w-0 shrink items-center">
-              <Text className="text-center text-body-lg font-bold text-text-primary">{"Join a shop's team"}</Text>
-              <Text className="text-center text-caption text-text-secondary">Moapil sa team sa tindahan</Text>
+            {/* The words take the button's width beside the icon, and both lines span it,
+                centred: a line in a box only as wide as Android measured it lost its last word
+                ("Join a shop's", dev-supplier-signin-20261218). The spacer on the right matches
+                the icon, so the words stay centred on the button. */}
+            <View testID="welcome-join-team-words" className="min-w-0 flex-1 items-center">
+              <Text className="self-stretch text-center text-body-lg font-bold text-text-primary">{"Join a shop's team"}</Text>
+              <Text className="self-stretch text-center text-caption text-text-secondary">Moapil sa team sa tindahan</Text>
             </View>
+            <View style={{ width: 22 }} aria-hidden />
           </Pressable>
         </View>
       </View>
