@@ -14,6 +14,7 @@ import { formatPhp, type Order } from "@/lib/api";
 import { presentJobStatus } from "@/lib/jobState";
 import { stillDue } from "@/lib/jobBoard";
 import { deadlineUrgency } from "@/lib/urgency";
+import { jobFinish } from "@/lib/jobFinish";
 import { acceptWindow, acceptWindowLine } from "@/lib/acceptWindow";
 import { isExpressOrder } from "@/lib/express";
 import { SAMPLE_TAG_LABEL, sampleTagOf } from "@/lib/sampleFirst";
@@ -64,6 +65,8 @@ export function JobCard({ job, onPress, footer, showSpec = true, needsTag = null
   const dueAt = shopDueAt(job);
   // Keep the recorded date, but finished or released work is no longer due.
   const urgency = deadlineUrgency(stillDue(job) ? dueAt : null, now);
+  // Delivered, collected or cancelled work says when, never the date it was due by.
+  const finish = jobFinish(job);
   const spec = orderSpecSummary(job);
   const express = isExpressOrder(job);
   const group = expressGroup(job);
@@ -102,18 +105,24 @@ export function JobCard({ job, onPress, footer, showSpec = true, needsTag = null
             {answerLine}
           </Text>
         ) : null}
-        <Text
-          className={
-            urgency.level === "overdue"
-              ? "text-body font-medium text-error"
-              : urgency.level === "urgent"
-                ? "text-body font-medium text-warning"
-                : "text-body text-text-secondary"
-          }
-        >
-          {dueAt ? "Ready by " : ""}{formatDeadlineFull(dueAt)}
-          {urgency.level === "undated" ? "" : ` · ${urgency.label}`}
-        </Text>
+        {finish ? (
+          <Text className="text-body text-text-secondary" testID="job-card-finished">
+            {finish.label}
+          </Text>
+        ) : (
+          <Text
+            className={
+              urgency.level === "overdue"
+                ? "text-body font-medium text-error"
+                : urgency.level === "urgent"
+                  ? "text-body font-medium text-warning"
+                  : "text-body text-text-secondary"
+            }
+          >
+            {dueAt ? "Ready by " : ""}{formatDeadlineFull(dueAt)}
+            {urgency.level === "undated" ? "" : ` · ${urgency.label}`}
+          </Text>
+        )}
         {paymentLineBeside(job, status.label) ? (
           <Text className="text-caption text-text-muted">{paymentLineBeside(job, status.label)}</Text>
         ) : null}
