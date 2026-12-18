@@ -14,14 +14,12 @@ export function GoogleSignInButton({ onPress, disabled }: Props) {
       accessibilityRole="button"
       accessibilityLabel="Continue with Google"
       accessibilityState={{ disabled: Boolean(disabled) }}
-      className={disabled ? "gg-btn-secondary gg-disabled" : "gg-btn-secondary"}
+      className={disabled ? "gg-btn-provider gg-disabled" : "gg-btn-provider"}
     >
       {({ pressed }) => (
         <>
-          <View className="flex-row items-center justify-center gap-3">
-            <GoogleMark />
-            <Text className="text-button text-text-primary">Continue with Google</Text>
-          </View>
+          <GoogleMark />
+          <Text className="min-w-0 shrink text-center text-button text-text-primary">Continue with Google</Text>
           {pressed ? <View className="gg-pressed absolute inset-0 rounded-field" /> : null}
         </>
       )}

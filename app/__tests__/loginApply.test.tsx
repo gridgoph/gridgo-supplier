@@ -1,5 +1,11 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
+import LoginScreen from "@/app/(auth)/login";
+import { spacing, touchTarget } from "@/constants/theme";
+import * as api from "@/lib/api";
+import { EMPTY_SIGNUP_DRAFT, useSignupDraft } from "@/store/signupDraft";
+import { useSession } from "@/store/session";
+
 let mockSignInStatus = "needs_first_factor";
 const mockPassword = jest.fn();
 const mockFinalize = jest.fn(async () => ({ error: null }));
@@ -47,11 +53,6 @@ jest.mock("@/lib/api", () => {
   };
 });
 
-import LoginScreen from "@/app/(auth)/login";
-import * as api from "@/lib/api";
-import { EMPTY_SIGNUP_DRAFT, useSignupDraft } from "@/store/signupDraft";
-import { useSession } from "@/store/session";
-
 const mockRouter = jest.requireMock("expo-router").router as {
   push: jest.Mock;
   replace: jest.Mock;
@@ -82,6 +83,34 @@ describe("Sign in of an unmapped Clerk identity", () => {
       },
       hydrated: true,
     });
+  });
+
+  it("clears Sign in above the keyboard and keeps sign-up ahead of help after rejection", async () => {
+    mockPassword.mockResolvedValue({ error: { message: "Check your password." } });
+    await render(<LoginScreen />);
+
+    const actions = screen.getAllByText(/^(Password|Sign in|New shop|Recover Password|Staff:)/);
+    expect(actions.map((node) => node.props.children)).toEqual([
+      "Password",
+      "Sign in",
+      "New shop? Sign up",
+      "Recover Password",
+      "Staff: sign in with your mobile",
+    ]);
+    const password = screen.getByLabelText("Password");
+    let scroll = password.parent;
+    while (scroll && scroll.props.bottomOffset == null) scroll = scroll.parent;
+    expect(scroll?.props.bottomOffset).toBe(spacing.lg + touchTarget + spacing.xl);
+    expect(scroll?.props.keyboardShouldPersistTaps).toBe("handled");
+
+    await fireEvent.changeText(screen.getByLabelText("Email"), "shop@example.com");
+    await fireEvent.changeText(password, "incorrect");
+    await fireEvent.press(screen.getByRole("button", { name: "Sign in" }));
+    expect(await screen.findByText("Check your password.")).toBeTruthy();
+    expect(screen.getByLabelText("Email").props.value).toBe("shop@example.com");
+    expect(screen.getByRole("button", { name: "Sign in" })).toBeEnabled();
+    await fireEvent.press(screen.getByText("New shop? Sign up"));
+    expect(mockRouter.push).toHaveBeenCalledWith("/(auth)/signup/start");
   });
 
   it("opens apply at step 0, which resumes it, not Home and not a fresh password", async () => {
