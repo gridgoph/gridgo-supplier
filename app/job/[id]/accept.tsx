@@ -262,7 +262,7 @@ export default function AcceptJobScreen() {
           {staff ? null : (
           <>
           <View className="gg-card gap-1">
-            <Text className="text-overline text-text-muted">YOU ARE PAID</Text>
+            <Text className="text-overline text-text-muted">YOUR SHOP PRICE</Text>
             <Text className="text-h1 text-text-primary">
               {priceMinor != null ? api.formatPhp(priceMinor) : "—"}
             </Text>

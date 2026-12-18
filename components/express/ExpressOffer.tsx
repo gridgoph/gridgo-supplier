@@ -33,14 +33,17 @@ export function ExpressOffer({ order, view, hideEarnings = false, onExpire }: Pr
   return (
     <View className="gap-3" testID="express-offer">
       <ExpressCountdown order={order} onExpire={onExpire} />
-      <View className="flex-row gap-3">
+      {/* Let each card take its natural width before sharing spare space or wrapping. */}
+      <View className="flex-row flex-wrap gap-3">
         {hideEarnings ? null : (
-          <View className="gg-card min-w-0 flex-1 gap-1" testID="express-earn">
+          <View className="gg-card max-w-full grow gap-1" testID="express-earn">
             <View className="flex-row items-center gap-1.5">
               <Banknote size={16} color={colors.textMuted} strokeWidth={2} />
               <Text className="text-caption text-text-muted">You earn</Text>
             </View>
-            <Text className="text-h2 text-text-primary">{price != null ? formatPhp(price) : "—"}</Text>
+            <Text className="text-h2 text-text-primary" numberOfLines={1} adjustsFontSizeToFit>
+              {price != null ? formatPhp(price) : "—"}
+            </Text>
             {lowered ? (
               <Text className="text-caption text-text-muted" testID="express-earn-lowered">
                 {loweredLine(lowered)}
@@ -48,7 +51,7 @@ export function ExpressOffer({ order, view, hideEarnings = false, onExpire }: Pr
             ) : null}
           </View>
         )}
-        <View className="gg-card min-w-0 flex-1 gap-1">
+        <View className="gg-card max-w-full grow gap-1">
           <View className="flex-row items-center gap-1.5">
             <Layers size={16} color={colors.textMuted} strokeWidth={2} />
             <Text className="text-caption text-text-muted">Pages</Text>

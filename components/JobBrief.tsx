@@ -117,7 +117,7 @@ export function JobBrief({
                   <View className="min-w-0 flex-1 gap-0.5">
                     <Text className="text-body font-medium text-text-primary">{row.title}</Text>
                     <Text
-                      numberOfLines={1}
+                      numberOfLines={row.empty ? undefined : 1}
                       className={row.empty ? "text-body text-text-muted" : "text-body text-text-secondary"}
                     >
                       {row.summary}
