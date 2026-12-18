@@ -27,7 +27,9 @@ export function PackageInvoiceNotice() {
         <Text className="text-body font-medium text-text-primary">
           {PACKAGE_INVOICE_REMINDER.title}
         </Text>
-        <Text className="text-body text-text-secondary">{PACKAGE_INVOICE_REMINDER.keep}</Text>
+        <Text className="text-body text-text-secondary">
+          {`${PACKAGE_INVOICE_REMINDER.rule} ${PACKAGE_INVOICE_REMINDER.keep}`}
+        </Text>
         {why ? (
           <Text className="text-body text-text-secondary">{PACKAGE_INVOICE_REMINDER.detail}</Text>
         ) : null}

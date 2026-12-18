@@ -128,9 +128,11 @@ it("retains packing answers after failure and permits an explicit retry", async 
 
 it("reminds the shop to keep its own invoice out of the package it is packing", async () => {
   const why =
-    "Do not put your own invoice or receipt inside the package. GRIDGO buys this job from you and gives the customer its own receipt.";
+    "GRIDGO buys this job from you and gives the customer its own receipt in the app.";
   expect(texts()).toContain("No invoice or receipt in the package");
-  expect(texts()).toContain("Keep your invoice for GRIDGO. It collects invoices from each shop monthly.");
+  expect(texts()).toContain(
+    "Nothing printed goes in the package. Keep your invoice or receipt for GRIDGO. It collects them from each shop monthly.",
+  );
   // The reason is one tap away, not a second paragraph at the counter.
   expect(texts()).not.toContain(why);
   await open("Why");
