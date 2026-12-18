@@ -77,7 +77,9 @@ export function PinHandOver({ job, reload, onDone }: Props) {
     if (refusal && wrong !== undefined && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(wrongPinLine(wrong));
   }, [refusal, wrong]);
 
+  // One error at a time: a new refusal replaces a stale wrong-PIN line, so only it is shown and read.
   function refuse(message: string) {
+    setWrong(undefined);
     setNotice(message);
     setRefusal((n) => n + 1);
   }

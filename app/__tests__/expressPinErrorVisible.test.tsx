@@ -112,6 +112,35 @@ it("shows a wrong PIN (GRIDGO 409) under the boxes, in view and announced", asyn
   await view.unmount();
 });
 
+// Review of #451: a reflex tap after a 409 must not stack two errors or re-read the stale one.
+it("shows only the blank-PIN message when Hand over is tapped again after a wrong PIN", async () => {
+  (api.handOverWithPin as jest.Mock).mockRejectedValue(
+    new api.ApiError(409, { error: "express_pickup_code_mismatch", attemptsLeft: 7 }),
+  );
+  const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
+  const os = Platform.OS;
+  Object.defineProperty(Platform, "OS", { value: "ios", configurable: true });
+  try {
+    const view = await open();
+    await typePin("111111");
+    await handOver();
+    expect(await screen.findByTestId("pin-wrong")).toBeTruthy();
+    expect(announce).toHaveBeenLastCalledWith("Wrong PIN. Nothing was handed over. 7 tries left.");
+    announce.mockClear();
+
+    await handOver();
+    expect(api.handOverWithPin).toHaveBeenCalledTimes(1);
+    expect(screen.queryByTestId("pin-wrong")).toBeNull();
+    expectAlertUnderPin("Type all 6 numbers of the PIN.");
+    expect(announce).toHaveBeenCalledTimes(1);
+    expect(announce).toHaveBeenCalledWith("Type all 6 numbers of the PIN.");
+    await view.unmount();
+  } finally {
+    Object.defineProperty(Platform, "OS", { value: os, configurable: true });
+    announce.mockRestore();
+  }
+});
+
 it("announces the message on iOS, which has no live regions", async () => {
   const announce = jest.spyOn(AccessibilityInfo, "announceForAccessibility").mockImplementation(() => undefined);
   const os = Platform.OS;
