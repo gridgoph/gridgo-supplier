@@ -244,6 +244,11 @@ export function shopPaidInCash(
   if (order.paymentMethod === "counter_cash") return true;
   const methods = record(order.clientPayment)?.methods;
   if (Array.isArray(methods) && methods.includes("counter_cash")) return true;
-  const release = record(record(record(order.expressOrder)?.payment)?.release);
-  return release?.method === "cash_at_pickup";
+  // An Express cash pickup: GRIDGO sends the shop the cash to collect while the
+  // client is on the way, and whether cash was taken at the hand-over. The
+  // server's own `paymentRelease` is never projected to a shop.
+  const express = record(order.expressOrder);
+  const collect = record(express?.counterCollection)?.amountMinor;
+  if (typeof collect === "number" && collect > 0) return true;
+  return record(express?.handedOver)?.cashReceived === true;
 }

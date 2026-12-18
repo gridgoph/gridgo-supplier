@@ -29,7 +29,16 @@ describe("shopPaidInCash", () => {
   it("is true for counter cash, by method or by the client payment snapshot", () => {
     expect(shopPaidInCash({ paymentMethod: "counter_cash" })).toBe(true);
     expect(shopPaidInCash({ paymentMethod: null, clientPayment: { methods: ["counter_cash"], settlement: "daily" } })).toBe(true);
-    expect(shopPaidInCash({ expressOrder: { payment: { method: "cash_at_pickup", release: { method: "cash_at_pickup" } } } })).toBe(true);
+  });
+
+  it("reads an Express cash pickup from the fields GRIDGO sends a shop", () => {
+    // `publicPickupPin`: the cash to collect while the client walks over, and the hand-over.
+    expect(shopPaidInCash({ expressOrder: { counterCollection: { amountMinor: 4350 } } })).toBe(true);
+    expect(shopPaidInCash({ expressOrder: { counterCollection: { amountMinor: 0 } } })).toBe(false);
+    expect(shopPaidInCash({ expressOrder: { handedOver: { at: "2026-12-18T02:00:00Z", method: "pin", cashReceived: true } } })).toBe(true);
+    expect(shopPaidInCash({ expressOrder: { handedOver: { at: "2026-12-18T02:00:00Z", method: "pin", cashReceived: false } } })).toBe(false);
+    // The server's own release is never projected to a shop, so it decides nothing here.
+    expect(shopPaidInCash({ expressOrder: { payment: { release: { method: "cash_at_pickup" } } } })).toBe(false);
   });
 
   it("lets a confirmed first payment decide before any older cash choice", () => {
@@ -43,7 +52,7 @@ describe("shopPaidInCash", () => {
       shopPaidInCash({
         paymentMethod: "qr_manual",
         clientPayment: { methods: ["counter_cash"] },
-        expressOrder: { payment: { release: { method: "cash_at_pickup" } } },
+        expressOrder: { counterCollection: { amountMinor: 4350 } },
       }),
     ).toBe(false);
   });

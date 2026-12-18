@@ -2,6 +2,7 @@ import type { Notification, Order, ProductionItem } from "@/lib/api";
 import { formatPhp } from "@/lib/money";
 import { orderProductionItems } from "@/lib/productionSpecs";
 import { readColourQuote, type ColourQuote } from "@/lib/colourPricing";
+import { shopPaidInCash } from "@/lib/payment";
 import type { StatusIconName, StatusTone } from "@/components/StatusChip";
 
 /**
@@ -60,7 +61,15 @@ const WINDOW_STATES = new Set([
 ]);
 const PAST_READY = new Set(["ready_for_dispatch", "rider_assigned", "picked_up", "delivered", "completed"]);
 
-export type ChangePayout = { status: "pending" | "released" | "superseded"; amountMinor: number };
+export type ChangePayout = {
+  status: "pending" | "released" | "superseded";
+  amountMinor: number;
+  /**
+   * The release's reference. `verification-offset:…` means no transfer was
+   * sent: the extra went toward what the shop owed GRIDGO.
+   */
+  reference: string | null;
+};
 
 export type ChangeRequest = {
   id: string;
@@ -71,6 +80,8 @@ export type ChangeRequest = {
   proposedSpec: string;
   proposedReadyBy: string | null;
   extraPrincipalMinor: number;
+  /** The shop that asked; on a job that moved shops it may be the earlier one. */
+  supplierId: string | null;
   createdAt: string;
   /** The client's note as it stood when the shop asked. */
   originalInstructions: string;
@@ -117,9 +128,13 @@ export function normalizeChangeRequest(value: unknown): ChangeRequest | null {
     proposedSpec: text(raw.proposedSpec),
     proposedReadyBy: text(raw.proposedReadyBy) || null,
     extraPrincipalMinor: amount(raw.extraPrincipalMinor),
+    supplierId: text(raw.supplierId) || null,
     createdAt: text(raw.createdAt),
     originalInstructions: text(raw.originalInstructions),
-    payout: payout && payoutStatus ? { status: payoutStatus, amountMinor: amount(payout.amountMinor) } : null,
+    payout:
+      payout && payoutStatus
+        ? { status: payoutStatus, amountMinor: amount(payout.amountMinor), reference: text(payout.reference) || null }
+        : null,
     colourCorrection: readColourQuote(raw.colourCorrection),
   };
 }
@@ -266,7 +281,13 @@ export type ChangeNotice = {
   money: string | null;
 };
 
-/** How the job's own money reaches the shop, which decides how an extra is paid. */
+/** Why an applied extra is not moving, as far as the shop's own read says. */
+export type ExtraPause = "refund" | "report" | "cash_problem";
+
+/**
+ * What the job says about an extra's money. Built by `changeMoneyContext`
+ * from the Owner's read; every field defaults to the plain active job.
+ */
 export type ChangeMoneyContext = {
   /**
    * The shop takes this job's base in cash (`shopPaidInCash` in
@@ -276,27 +297,84 @@ export type ChangeMoneyContext = {
    * online"). The cash itself is never paid twice.
    */
   shopPaidInCash?: boolean;
+  /** The job was cancelled. GRIDGO owes nothing for an unpaid extra on a cancelled cash job. */
+  cancelled?: boolean;
+  /** The shop doing the job now. An extra another shop agreed is owed to nobody automatically. */
+  supplierId?: string | null;
+  /** A refund request, a problem report or a cash problem holds the extra. */
+  paused?: ExtraPause | null;
 };
 
-function extraLine(request: ChangeRequest, { shopPaidInCash = false }: ChangeMoneyContext = {}): string | null {
+/**
+ * The context for this job's extras, from fields GRIDGO sends the Owner:
+ * `state`, `supplierId`, `refundHold`, `payoutHold` and `cash.status`
+ * (`work_stopped` while a cash incident is open). Holds GRIDGO does not show
+ * the shop — an open issue or a dispute — cannot be read here, which is why
+ * the waiting line promises no date.
+ */
+export function changeMoneyContext(
+  order: Pick<Order, "state"> &
+    Partial<
+      Pick<Order, "supplierId" | "refundHold" | "payoutHold" | "cash" | "payments" | "paymentMethod" | "clientPayment" | "expressOrder">
+    >,
+): ChangeMoneyContext {
+  const cash = isRecord(order.cash) ? order.cash : null;
+  return {
+    shopPaidInCash: shopPaidInCash(order),
+    cancelled: order.state === "cancelled",
+    supplierId: order.supplierId ?? null,
+    paused: order.refundHold ? "refund" : order.payoutHold ? "report" : cash?.status === "work_stopped" ? "cash_problem" : null,
+  };
+}
+
+const PAUSE_REASON: Record<ExtraPause, string> = {
+  refund: "a refund request on this job",
+  report: "a problem report on this job",
+  cash_problem: "a cash problem on this job",
+};
+
+const OFFSET = "verification-offset:";
+
+function appliedExtraLine(request: ChangeRequest, extra: string, context: ChangeMoneyContext): string {
+  const { shopPaidInCash = false, cancelled = false, supplierId = null, paused = null } = context;
+  const payout = request.payout?.status;
+  // Owed to nobody automatically (gridgo-api `src/cash-order-extras.js`): say so before any state.
+  if (request.supplierId && supplierId && request.supplierId !== supplierId) {
+    return `The shop that had this job before agreed this ${extra} extra. It is not added to your pay; Operations decides on it.`;
+  }
+  if (payout === "superseded") return `${extra} extra was replaced by the refund settlement.`;
+  if (payout === "released") {
+    if (!shopPaidInCash) return `${extra} extra was released with your last payout part.`;
+    if (request.payout?.reference?.startsWith(OFFSET)) {
+      return `Settled: your ${extra} extra went toward what you owed GRIDGO, so no transfer was sent for it.`;
+    }
+    // GRIDGO nets what the shop owes before it sends; the read carries no net figure.
+    return `Paid: GRIDGO paid your ${extra} extra separately from the cash. Money shows the transfer it was part of.`;
+  }
+  if (cancelled) {
+    return shopPaidInCash
+      ? `This job was cancelled, so GRIDGO does not pay this ${extra} extra.`
+      : `This job was cancelled. Operations decides what happens to this ${extra} extra.`;
+  }
+  if (paused) return `Paused: nothing is paid for this ${extra} extra while GRIDGO reviews ${PAUSE_REASON[paused]}.`;
+  if (shopPaidInCash) {
+    return `Waiting: GRIDGO confirmed the client's online payment and pays you the ${extra} extra separately from the cash.`;
+  }
+  return `${extra} extra for your shop, paid with your last payout part.`;
+}
+
+function extraLine(request: ChangeRequest, context: ChangeMoneyContext = {}): string | null {
   if (!request.extraPrincipalMinor) return null;
   const extra = formatPhp(request.extraPrincipalMinor);
   switch (request.status) {
     case "pending":
     case "pending_payment":
     case "pending_confirmation":
-      return shopPaidInCash
+      return context.shopPaidInCash
         ? `${extra} extra for your shop if the client pays for the change online. GRIDGO then pays it to you separately from the cash.`
         : `${extra} extra for your shop if the client pays for the change.`;
     case "applied":
-      if (request.payout?.status === "superseded") return `${extra} extra was replaced by the refund settlement.`;
-      if (shopPaidInCash) {
-        return request.payout?.status === "released"
-          ? `Paid: GRIDGO sent you the ${extra} extra separately from the cash.`
-          : `Waiting: GRIDGO confirmed the client's online payment and pays you the ${extra} extra separately from the cash.`;
-      }
-      if (request.payout?.status === "released") return `${extra} extra was released with your last payout part.`;
-      return `${extra} extra for your shop, paid with your last payout part.`;
+      return appliedExtraLine(request, extra, context);
     default:
       return `${extra} extra was not agreed. Nothing changes in what you are paid.`;
   }

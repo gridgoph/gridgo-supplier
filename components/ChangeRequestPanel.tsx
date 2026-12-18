@@ -4,7 +4,7 @@ import { CoverageGlyph } from "@/components/CoverageGlyph";
 import { StatusChip } from "@/components/StatusChip";
 import { bpsPercent, movedPages, tierLabel, type ColourQuote } from "@/lib/colourPricing";
 import { formatPhp } from "@/lib/money";
-import { changeNotice, changeStatusLabel, type ChangeRequest } from "@/lib/orderChanges";
+import { changeNotice, changeStatusLabel, type ChangeMoneyContext, type ChangeRequest } from "@/lib/orderChanges";
 
 type Props = {
   request: ChangeRequest;
@@ -12,8 +12,8 @@ type Props = {
   earlier?: ChangeRequest[];
   /** The line's colour reading as GRIDGO measured it, for "was" beside each corrected page. */
   originalColour?: ColourQuote | null;
-  /** The shop takes this job's base in cash, so GRIDGO pays an online extra separately. */
-  shopPaidInCash?: boolean;
+  /** What the job says about the extra's money (`changeMoneyContext`). */
+  money?: ChangeMoneyContext;
 };
 
 /**
@@ -23,8 +23,8 @@ type Props = {
  * the chip, with the client's note it answers muted above it. The reason is the
  * shop's own words, repeated so it can see what the client read.
  */
-export function ChangeRequestPanel({ request, earlier = [], originalColour = null, shopPaidInCash = false }: Props) {
-  const notice = changeNotice(request, { shopPaidInCash });
+export function ChangeRequestPanel({ request, earlier = [], originalColour = null, money = {} }: Props) {
+  const notice = changeNotice(request, money);
   return (
     <View className="gg-card gap-3" testID="change-request">
       <View className="flex-row">

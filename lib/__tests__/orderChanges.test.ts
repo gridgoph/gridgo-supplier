@@ -3,6 +3,7 @@ import { declineTimelineNote } from "@/lib/decline";
 import { makeSummary } from "@/lib/jobBrief";
 import {
   canRequestChange,
+  changeMoneyContext,
   changeNotice,
   changeReasonError,
   changeRequestsOf,
@@ -151,6 +152,7 @@ describe("change requests", () => {
         proposedSpec: "Add a clear plastic cover to each booklet.",
         proposedReadyBy: null,
         extraPrincipalMinor: 32000,
+        supplierId: null,
         createdAt: "2026-10-15T07:26:00Z",
         originalInstructions: "Add a clear plastic cover on each booklet.",
         payout: null,
@@ -247,7 +249,7 @@ describe("change requests", () => {
   });
 
   it("on a cash job, says GRIDGO pays the extra separately, with whether it is paid yet", () => {
-    const cash = { shopPaidInCash: true };
+    const cash = { shopPaidInCash: true, supplierId: "sup_1" };
     expect(changeNotice(request(), cash).money).toBe(
       "₱320.00 extra for your shop if the client pays for the change online. GRIDGO then pays it to you separately from the cash.",
     );
@@ -255,8 +257,13 @@ describe("change requests", () => {
     expect(waiting).toBe(
       "Waiting: GRIDGO confirmed the client's online payment and pays you the ₱320.00 extra separately from the cash.",
     );
-    const paid = changeNotice(request({ status: "applied", payout: { status: "released", amountMinor: 32000 } }), cash).money;
-    expect(paid).toBe("Paid: GRIDGO sent you the ₱320.00 extra separately from the cash.");
+    const paid = changeNotice(
+      request({ status: "applied", payout: { status: "released", amountMinor: 32000, reference: "GC-123" } }),
+      cash,
+    ).money;
+    // GRIDGO may net what the shop owes first, so the line claims no transferred figure.
+    expect(paid).toBe("Paid: GRIDGO paid your ₱320.00 extra separately from the cash. Money shows the transfer it was part of.");
+    expect(paid).not.toMatch(/sent you/);
     // An applied extra from an older GRIDGO with no payout read yet is still waiting.
     expect(changeNotice(request({ status: "applied" }), cash).money).toMatch(/^Waiting: /);
     for (const line of [waiting, paid]) {
@@ -271,6 +278,68 @@ describe("change requests", () => {
     expect(changeNotice(request({ status: "applied", payout: { status: "pending", amountMinor: 32000 } }), { shopPaidInCash: false }).money).toBe(
       "₱320.00 extra for your shop, paid with your last payout part.",
     );
+  });
+
+  it("says a zero-cash offset sent no transfer", () => {
+    const offset = request({
+      status: "applied",
+      payout: { status: "released", amountMinor: 500, reference: "verification-offset:change_1" },
+      extraPrincipalMinor: 500,
+    });
+    expect(offset.payout?.reference).toBe("verification-offset:change_1");
+    const line = changeNotice(offset, { shopPaidInCash: true }).money!;
+    expect(line).toBe("Settled: your ₱5.00 extra went toward what you owed GRIDGO, so no transfer was sent for it.");
+    expect(line).not.toMatch(/sent you|paid your/);
+  });
+
+  it("never promises an unpaid extra on a cancelled job", () => {
+    const unpaid = request({ status: "applied", payout: { status: "pending", amountMinor: 32000 } });
+    expect(changeNotice(unpaid, { shopPaidInCash: true, cancelled: true }).money).toBe(
+      "This job was cancelled, so GRIDGO does not pay this ₱320.00 extra.",
+    );
+    expect(changeNotice(unpaid, { cancelled: true }).money).toBe(
+      "This job was cancelled. Operations decides what happens to this ₱320.00 extra.",
+    );
+    // Paid before the cancellation: it stays paid.
+    const paid = request({ status: "applied", payout: { status: "released", amountMinor: 32000, reference: "GC-9" } });
+    expect(changeNotice(paid, { shopPaidInCash: true, cancelled: true }).money).toMatch(/^Paid: /);
+  });
+
+  it("says an extra is paused, not coming, while a refund, report or cash problem holds it", () => {
+    const unpaid = request({ status: "applied", payout: { status: "pending", amountMinor: 32000 } });
+    for (const [paused, reason] of [
+      ["refund", "a refund request on this job"],
+      ["report", "a problem report on this job"],
+      ["cash_problem", "a cash problem on this job"],
+    ] as const) {
+      for (const shopPaidInCash of [true, false]) {
+        const line = changeNotice(unpaid, { shopPaidInCash, paused }).money!;
+        expect(line).toBe(`Paused: nothing is paid for this ₱320.00 extra while GRIDGO reviews ${reason}.`);
+        expect(line).not.toMatch(/pays you|payout part/);
+      }
+    }
+  });
+
+  it("does not promise the current shop an extra an earlier shop agreed", () => {
+    const earlier = request({ status: "applied", supplierId: "sup_old", payout: { status: "pending", amountMinor: 32000 } });
+    expect(earlier.supplierId).toBe("sup_old");
+    const line = changeNotice(earlier, { shopPaidInCash: true, supplierId: "sup_new" }).money!;
+    expect(line).toBe(
+      "The shop that had this job before agreed this ₱320.00 extra. It is not added to your pay; Operations decides on it.",
+    );
+    // The shop's own extra, or a read without a shop on it, keeps the normal line.
+    expect(changeNotice({ ...earlier, supplierId: "sup_new" }, { shopPaidInCash: true, supplierId: "sup_new" }).money).toMatch(/^Waiting: /);
+    expect(changeNotice({ ...earlier, supplierId: null }, { shopPaidInCash: true, supplierId: "sup_new" }).money).toMatch(/^Waiting: /);
+  });
+
+  it("reads the job's own fields into the extra's context", () => {
+    const base = { state: "production", supplierId: "sup_1", paymentMethod: "counter_cash" } as const;
+    expect(changeMoneyContext(base)).toEqual({ shopPaidInCash: true, cancelled: false, supplierId: "sup_1", paused: null });
+    expect(changeMoneyContext({ ...base, state: "cancelled" }).cancelled).toBe(true);
+    expect(changeMoneyContext({ ...base, refundHold: true, payoutHold: true }).paused).toBe("refund");
+    expect(changeMoneyContext({ ...base, payoutHold: true }).paused).toBe("report");
+    expect(changeMoneyContext({ ...base, cash: { method: "cash", status: "work_stopped", version: 2 } }).paused).toBe("cash_problem");
+    expect(changeMoneyContext({ state: "production", paymentMethod: "qr_manual" }).shopPaidInCash).toBe(false);
   });
 
   it("tells the request form how the extra is paid on each kind of job", () => {
