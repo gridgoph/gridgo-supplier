@@ -14,6 +14,8 @@ import { ExpressChip } from "@/components/ExpressChip";
 import { FileReplacementPanel } from "@/components/express/FileReplacementPanel";
 import { ExpressOffer } from "@/components/express/ExpressOffer";
 import { OnTheWayCard } from "@/components/express/OnTheWayCard";
+import { VoucherCashBlockedNotice } from "@/components/express/VoucherCashBlockedNotice";
+import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
 import { ExpressPrintList } from "@/components/ExpressPrintList";
 import { GroupOrderChip } from "@/components/GroupOrderChip";
 import { SchedulingNotice } from "@/components/SchedulingNotice";
@@ -277,6 +279,7 @@ export default function JobWorkspaceScreen() {
 
   const tracker = trackerOf(job);
   const comingHandover = clientOnTheWay(job) ? pinHandover(job) : null;
+  const cashBlocked = voucherCashBlocked(job);
 
   // The conversation with the client, from acceptance until the issue window closes, then kept to read.
   const clientChat = clientChatOf(job);
@@ -427,6 +430,13 @@ export default function JobWorkspaceScreen() {
         <View className="mt-6">
           <JourneyTrack state={job.state} flow={flow} />
         </View>
+
+        {/* A voucher order that cannot be paid in cash: GRIDGO's message, nothing to hand over. */}
+        {cashBlocked ? (
+          <View className="mt-6">
+            <VoucherCashBlockedNotice blocked={cashBlocked} />
+          </View>
+        ) : null}
 
         {/* The client is walking over (report 83C6494A): who, how far, and the cash to take. */}
         {comingHandover?.onTheWay ? (

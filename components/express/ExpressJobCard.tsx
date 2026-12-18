@@ -9,6 +9,8 @@ import { CountdownPill } from "@/components/express/CountdownPill";
 import { DesignLinkChip } from "@/components/DesignLinks";
 import { GroupOrderChip } from "@/components/GroupOrderChip";
 import { OnTheWayCard } from "@/components/express/OnTheWayCard";
+import { VoucherCashBlockedNotice } from "@/components/express/VoucherCashBlockedNotice";
+import { VOUCHER_CASH_BLOCKED_CHIP, voucherCashBlocked } from "@/lib/voucherCashBlocked";
 import { OrderReference } from "@/components/OrderReference";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { ReadyWaitsOnPayment } from "@/components/express/ReadyWaitsOnPayment";
@@ -89,6 +91,21 @@ export function ExpressJobCard({ job, reload, staff }: Props) {
 
   // A replacement under review or on hold keeps the job's identity; only its actions stop.
   const stopped = replacementStatus(fileReplacement(job));
+
+  // A voucher order that cannot be paid in cash: GRIDGO's message, and nothing to hand over or collect.
+  const blocked = voucherCashBlocked(job);
+  if (blocked) {
+    return (
+      <View className="gap-4 rounded-card border-2 border-accent bg-surface-high p-4" testID="express-blocked-card">
+        <View className="flex-row flex-wrap items-center gap-2">
+          <StatusChip tone="warning" icon="triangle-alert" label={VOUCHER_CASH_BLOCKED_CHIP} />
+          <OrderReference id={job.id} />
+        </View>
+        <VoucherCashBlockedNotice blocked={blocked} />
+        <TextLink label="Details" onPress={details} />
+      </View>
+    );
+  }
 
   // The client tapped I'm on my way (report 83C6494A): who, how far, what to collect, and the hand-over.
   const coming = stage === "counter" ? pinHandover(job) : null;

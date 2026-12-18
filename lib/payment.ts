@@ -1,5 +1,6 @@
 import type { Order } from "@/lib/api";
 import { formatDueFull } from "@/lib/dates";
+import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 /** Only the order snapshot can report release. A deadline alone never pays the shop. */
 export function heldPaymentView(order: Partial<Pick<Order, "heldPayment" | "payments" | "paymentMethod">>) {
@@ -248,7 +249,8 @@ export function shopPaidInCash(
   // client is on the way, and whether cash was taken at the hand-over. The
   // server's own `paymentRelease` is never projected to a shop.
   const express = record(order.expressOrder);
-  const collect = record(express?.counterCollection)?.amountMinor;
+  // No cash is taken for a voucher order that cannot be paid in cash, whatever an older copy says.
+  const collect = voucherCashBlocked(order) ? null : record(express?.counterCollection)?.amountMinor;
   if (typeof collect === "number" && collect > 0) return true;
   return record(express?.handedOver)?.cashReceived === true;
 }
