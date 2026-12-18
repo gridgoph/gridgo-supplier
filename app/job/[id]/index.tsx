@@ -41,7 +41,7 @@ import { SpecialInstructionsPanel } from "@/components/SpecialInstructionsPanel"
 import { StatusChip } from "@/components/StatusChip";
 import { OrderReference } from "@/components/OrderReference";
 import { counterWorkLine, fulfilmentLine, paymentLine, paymentLineBeside } from "@/lib/todo";
-import { heldPaymentView } from "@/lib/payment";
+import { heldPaymentView, shopPaidInCash } from "@/lib/payment";
 import { canReportProgress, trackerOf } from "@/lib/tracker";
 import { acceptWindow } from "@/lib/acceptWindow";
 import { formatDueFull, shopDueAt } from "@/lib/dates";
@@ -539,6 +539,7 @@ export default function JobWorkspaceScreen() {
               originalColour={readColourQuote(
                 job.productionItems?.find((item) => item.id === change.lineItemId)?.colourPricing,
               )}
+              shopPaidInCash={shopPaidInCash(job)}
             />
           </View>
         ) : null}

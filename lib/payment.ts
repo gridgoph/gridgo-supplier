@@ -217,3 +217,33 @@ export function readyPaymentWait(
   }
   return refused ? { kind: "retry", text: READY_REFUSED_FOR_PAYMENT } : null;
 }
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/**
+ * Whether the shop gets its share of this job in cash — from the client at its
+ * counter, or from the rider of a cash delivery — so GRIDGO never pays the base.
+ * The same rule as gridgo-api `shopPaidInCash` (`src/shop-payment-method.js`),
+ * read from the fields the Owner's projection carries: a confirmed first
+ * payment decides first, then the method chosen last, since an order that moved
+ * shops can still name cash the client never paid.
+ *
+ * It decides how an online extra is paid (gridgo-api `docs/SHOP_MONEY_API.md`
+ * "Extras the client paid online"): on such a job GRIDGO pays the extra alone,
+ * separately, never with a payout part.
+ */
+export function shopPaidInCash(
+  order: Partial<Pick<Order, "cash" | "payments" | "paymentMethod" | "clientPayment" | "expressOrder">>,
+): boolean {
+  if (record(order.cash)) return true;
+  const initial = order.payments?.initial;
+  if (initial?.status === "confirmed" && initial.confirmationSource) return initial.confirmationSource === "counter_cash";
+  if (order.paymentMethod === "qr_manual") return false;
+  if (order.paymentMethod === "counter_cash") return true;
+  const methods = record(order.clientPayment)?.methods;
+  if (Array.isArray(methods) && methods.includes("counter_cash")) return true;
+  const release = record(record(record(order.expressOrder)?.payment)?.release);
+  return release?.method === "cash_at_pickup";
+}

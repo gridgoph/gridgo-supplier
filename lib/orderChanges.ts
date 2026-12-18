@@ -266,26 +266,52 @@ export type ChangeNotice = {
   money: string | null;
 };
 
-function extraLine(request: ChangeRequest): string | null {
+/** How the job's own money reaches the shop, which decides how an extra is paid. */
+export type ChangeMoneyContext = {
+  /**
+   * The shop takes this job's base in cash (`shopPaidInCash` in
+   * `lib/payment.ts`). GRIDGO then pays an extra the client paid online alone,
+   * separately, once that payment is confirmed: there is no payout part for it
+   * to ride on (gridgo-api `docs/SHOP_MONEY_API.md`, "Extras the client paid
+   * online"). The cash itself is never paid twice.
+   */
+  shopPaidInCash?: boolean;
+};
+
+function extraLine(request: ChangeRequest, { shopPaidInCash = false }: ChangeMoneyContext = {}): string | null {
   if (!request.extraPrincipalMinor) return null;
   const extra = formatPhp(request.extraPrincipalMinor);
   switch (request.status) {
     case "pending":
     case "pending_payment":
     case "pending_confirmation":
-      return `${extra} extra for your shop if the client pays for the change.`;
+      return shopPaidInCash
+        ? `${extra} extra for your shop if the client pays for the change online. GRIDGO then pays it to you separately from the cash.`
+        : `${extra} extra for your shop if the client pays for the change.`;
     case "applied":
-      if (request.payout?.status === "released") return `${extra} extra was released with your last payout part.`;
       if (request.payout?.status === "superseded") return `${extra} extra was replaced by the refund settlement.`;
+      if (shopPaidInCash) {
+        return request.payout?.status === "released"
+          ? `Paid: GRIDGO sent you the ${extra} extra separately from the cash.`
+          : `Waiting: GRIDGO confirmed the client's online payment and pays you the ${extra} extra separately from the cash.`;
+      }
+      if (request.payout?.status === "released") return `${extra} extra was released with your last payout part.`;
       return `${extra} extra for your shop, paid with your last payout part.`;
     default:
       return `${extra} extra was not agreed. Nothing changes in what you are paid.`;
   }
 }
 
+/** The line under "What happens next" on the request form about when the extra is paid. */
+export function extraPaidWhenLine({ shopPaidInCash = false }: ChangeMoneyContext = {}): string {
+  return shopPaidInCash
+    ? "On this cash job, the client pays the extra online and GRIDGO pays it to you separately from the cash."
+    : "Your extra is paid with your last payout part.";
+}
+
 /** Where a request stands, in the shop's words. */
-export function changeNotice(request: ChangeRequest): ChangeNotice {
-  const money = extraLine(request);
+export function changeNotice(request: ChangeRequest, context: ChangeMoneyContext = {}): ChangeNotice {
+  const money = extraLine(request, context);
   switch (request.status) {
     case "pending":
       return {

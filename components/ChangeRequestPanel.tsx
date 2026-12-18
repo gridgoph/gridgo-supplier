@@ -12,6 +12,8 @@ type Props = {
   earlier?: ChangeRequest[];
   /** The line's colour reading as GRIDGO measured it, for "was" beside each corrected page. */
   originalColour?: ColourQuote | null;
+  /** The shop takes this job's base in cash, so GRIDGO pays an online extra separately. */
+  shopPaidInCash?: boolean;
 };
 
 /**
@@ -21,8 +23,8 @@ type Props = {
  * the chip, with the client's note it answers muted above it. The reason is the
  * shop's own words, repeated so it can see what the client read.
  */
-export function ChangeRequestPanel({ request, earlier = [], originalColour = null }: Props) {
-  const notice = changeNotice(request);
+export function ChangeRequestPanel({ request, earlier = [], originalColour = null, shopPaidInCash = false }: Props) {
+  const notice = changeNotice(request, { shopPaidInCash });
   return (
     <View className="gg-card gap-3" testID="change-request">
       <View className="flex-row">
@@ -52,7 +54,11 @@ export function ChangeRequestPanel({ request, earlier = [], originalColour = nul
           </View>
         ) : null}
       </View>
-      {notice.money ? <Text className="text-body text-text-primary">{notice.money}</Text> : null}
+      {notice.money ? (
+        <Text className="text-body text-text-primary" testID="change-request-money">
+          {notice.money}
+        </Text>
+      ) : null}
       {request.reason ? (
         <View className="gap-0.5">
           <Text className="text-caption text-text-muted">Your reason, as the client read it</Text>

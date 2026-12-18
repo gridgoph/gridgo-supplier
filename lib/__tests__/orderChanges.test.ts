@@ -7,6 +7,7 @@ import {
   changeReasonError,
   changeRequestsOf,
   currentChangeRequest,
+  extraPaidWhenLine,
   hasSpecialInstructions,
   instructionsReadAt,
   itemInstructions,
@@ -243,6 +244,40 @@ describe("change requests", () => {
     );
     expect(changeNotice(request({ status: "declined" })).money).toMatch(/not agreed/);
     expect(changeNotice(request({ extraPrincipalMinor: 0 })).money).toBeNull();
+  });
+
+  it("on a cash job, says GRIDGO pays the extra separately, with whether it is paid yet", () => {
+    const cash = { shopPaidInCash: true };
+    expect(changeNotice(request(), cash).money).toBe(
+      "₱320.00 extra for your shop if the client pays for the change online. GRIDGO then pays it to you separately from the cash.",
+    );
+    const waiting = changeNotice(request({ status: "applied", payout: { status: "pending", amountMinor: 32000 } }), cash).money;
+    expect(waiting).toBe(
+      "Waiting: GRIDGO confirmed the client's online payment and pays you the ₱320.00 extra separately from the cash.",
+    );
+    const paid = changeNotice(request({ status: "applied", payout: { status: "released", amountMinor: 32000 } }), cash).money;
+    expect(paid).toBe("Paid: GRIDGO sent you the ₱320.00 extra separately from the cash.");
+    // An applied extra from an older GRIDGO with no payout read yet is still waiting.
+    expect(changeNotice(request({ status: "applied" }), cash).money).toMatch(/^Waiting: /);
+    for (const line of [waiting, paid]) {
+      expect(line).not.toMatch(/payout part|fee/i);
+    }
+    expect(changeNotice(request({ status: "applied", payout: { status: "superseded", amountMinor: 32000 } }), cash).money).toBe(
+      "₱320.00 extra was replaced by the refund settlement.",
+    );
+    expect(changeNotice(request({ status: "declined" }), cash).money).toMatch(/not agreed/);
+    expect(changeNotice(request({ extraPrincipalMinor: 0, status: "applied" }), cash).money).toBeNull();
+    // An online job keeps its wording when the context says so explicitly.
+    expect(changeNotice(request({ status: "applied", payout: { status: "pending", amountMinor: 32000 } }), { shopPaidInCash: false }).money).toBe(
+      "₱320.00 extra for your shop, paid with your last payout part.",
+    );
+  });
+
+  it("tells the request form how the extra is paid on each kind of job", () => {
+    expect(extraPaidWhenLine()).toBe("Your extra is paid with your last payout part.");
+    expect(extraPaidWhenLine({ shopPaidInCash: true })).toBe(
+      "On this cash job, the client pays the extra online and GRIDGO pays it to you separately from the cash.",
+    );
   });
 
   it("checks the form against GRIDGO's limits before sending", () => {
