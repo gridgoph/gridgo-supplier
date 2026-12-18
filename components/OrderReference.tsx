@@ -43,7 +43,7 @@ export function OrderReference({ id }: Props) {
     >
       <Hash size={11} color={colors.textMuted} strokeWidth={2.25} style={{ flexShrink: 0 }} />
       <Text
-        className={`text-caption font-medium text-text-secondary${long ? " min-w-0 shrink" : ""}`}
+        className={long ? "min-w-0 shrink text-caption font-medium text-text-secondary" : "text-caption font-medium text-text-secondary"}
         style={{ letterSpacing: 0.6 }}
         numberOfLines={long ? undefined : 1}
       >
