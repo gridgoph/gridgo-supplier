@@ -11,6 +11,8 @@ type Props = {
   testID?: string;
 };
 
+const GROWS = { height: "auto", minHeight: 44, paddingVertical: 10 } as const;
+
 /**
  * Every action that is not the screen's primary one.
  *
@@ -31,10 +33,12 @@ export function SecondaryButton({ label, accessibilityLabel, onPress, disabled, 
       ]
         .filter(Boolean)
         .join(" ")}
+      // A label that wraps at large text grows the button instead of being cut by its fixed 44 pt row.
+      style={hint ? undefined : GROWS}
     >
       {({ pressed }) => (
         <>
-          <Text className={hint ? "text-center text-body-lg font-bold text-text-primary" : "text-button text-text-primary"}>
+          <Text className={hint ? "text-center text-body-lg font-bold text-text-primary" : "shrink text-center text-button text-text-primary"}>
             {label}
           </Text>
           {hint ? <Text className="text-center text-caption text-text-secondary">{hint}</Text> : null}

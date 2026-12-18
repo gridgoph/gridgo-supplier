@@ -30,11 +30,12 @@ export function JourneyTrack({ state, flow = "legacy" }: Props) {
       accessibilityValue={{ min: 1, max: total, now: index + 1 }}
       accessibilityLabel={`Step ${index + 1} of ${total}, ${label}`}
     >
-      <View className="flex-row items-center justify-between gap-3">
+      {/* Wraps at large text, so the stage is never cut at the right edge. */}
+      <View className="flex-row flex-wrap items-center justify-between gap-x-3 gap-y-1">
         <Text className="text-overline text-text-muted">
           STEP {index + 1} OF {total}
         </Text>
-        <Text className="text-caption font-medium text-text-primary">{label}</Text>
+        <Text className="min-w-0 shrink text-caption font-medium text-text-primary">{label}</Text>
       </View>
       <View className="flex-row gap-1" aria-hidden>
         {JOB_JOURNEY.map((entry, i) => (

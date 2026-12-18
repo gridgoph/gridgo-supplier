@@ -17,6 +17,7 @@ import { unreleasedMinor } from "@/lib/payout";
 import { orderProductionItems, readableSpec } from "@/lib/productionSpecs";
 import { printLayoutFacts, PRINT_LAYOUT_LABEL } from "@/lib/printLayout";
 import { exactColourCount } from "@/lib/colorTargets";
+import { VOUCHER_CASH_ON_HOLD, voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 /**
  * The job brief: everything a shop weighs before it accepts or declines, folded
@@ -215,6 +216,11 @@ export function distanceLabel(meters: number | null | undefined): string | null 
  */
 export function earningsSummary(order: BriefOrder): string {
   const split = earningsSplit(order as Order);
+  // Cannot be paid in cash: GRIDGO closes it, so no payout is "to come" after a delivery that will not happen.
+  if (voucherCashBlocked(order as Order)) {
+    const amount = split.totalMinor > 0 ? split.totalMinor : order.supplierPriceMinor;
+    return amount != null ? `${formatPhp(amount)} · ${VOUCHER_CASH_ON_HOLD.toLowerCase()}` : VOUCHER_CASH_ON_HOLD;
+  }
   // Settled: the total is what the shop keeps now, and "paid in full" would
   // be read against the original price.
   if (split.supersededMinor > 0) {

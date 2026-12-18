@@ -1,5 +1,5 @@
 import { useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Lock } from "lucide-react-native";
 
@@ -33,8 +33,10 @@ type Props = {
 
 /**
  * Handing over an on-my-way pickup with the client's PIN (report 83C6494A,
- * screen 2.7). One phone screen, no scrolling: who is coming, the six boxes,
- * the counter's own number pad, and one button.
+ * screen 2.7). Who is coming, the six boxes, the counter's own number pad,
+ * and one button pinned under them. On a normal phone it is one screen; at
+ * larger text the part above the button scrolls, so the prompt and the pad
+ * are never left under it (dev-vouchercash-20261218).
  *
  * Unlike the counter code, the PIN never sends itself: the button is what
  * says the cash was taken ("Hand over · cash received"), so the shop taps it
@@ -102,8 +104,13 @@ export function PinHandOver({ job, reload, onDone }: Props) {
   const stopped = locked || throttled;
 
   return (
-    <View className="gg-screen gg-page flex-1 pt-4" style={{ paddingBottom: bottom + 16 }} testID="pin-hand-over">
-      <View className="flex-1 gap-5">
+    <View className="gg-screen flex-1" style={{ paddingBottom: bottom + 16 }} testID="pin-hand-over">
+      <ScrollView
+        style={{ flex: 1, minHeight: 0 }}
+        contentContainerClassName="gg-page gap-5 pb-4 pt-4"
+        keyboardShouldPersistTaps="handled"
+        testID="pin-hand-over-scroll"
+      >
         <OnTheWayCard handover={handover} work={counterWorkLine(job)} />
 
         <View className="gap-3">
@@ -149,9 +156,10 @@ export function PinHandOver({ job, reload, onDone }: Props) {
         )}
 
         {notice ? <ErrorNotice message={notice} /> : null}
-      </View>
+      </ScrollView>
 
       {stopped ? null : (
+        <View className="gg-page border-t border-outline-subtle pt-3">
         <PrimaryButton
           label={busy ? "Checking…" : handOverLabel(handover.collectMinor)}
           hint={confirmsCash(handover) ? "Itugyan na" : undefined}
@@ -159,6 +167,7 @@ export function PinHandOver({ job, reload, onDone }: Props) {
           onPress={() => void submit()}
           testID="pin-hand-over-button"
         />
+        </View>
       )}
     </View>
   );
