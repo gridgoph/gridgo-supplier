@@ -41,14 +41,14 @@ export function PrimaryButton({ label, onPress, disabled, hint, fitLabel, testID
       {({ pressed }) => (
         <>
           <Text
-            className={hint ? "text-center text-body-lg font-bold text-action-yellow-on" : "text-button text-action-yellow-on"}
+            className={hint ? "self-stretch text-center text-body-lg font-bold text-action-yellow-on" : "text-button text-action-yellow-on"}
             numberOfLines={fitLabel ? 1 : undefined}
             adjustsFontSizeToFit={fitLabel}
             style={fitLabel ? { flexShrink: 1 } : undefined}
           >
             {label}
           </Text>
-          {hint ? <Text className="text-center text-caption text-action-yellow-on">{hint}</Text> : null}
+          {hint ? <Text className="self-stretch text-center text-caption text-action-yellow-on">{hint}</Text> : null}
           {/* 8% pressed overlay, per the interaction spec. */}
           {pressed ? <View className="gg-pressed absolute inset-0 rounded-field" /> : null}
         </>

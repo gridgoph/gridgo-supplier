@@ -15,7 +15,7 @@ import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import {
   SafeAreaProvider,
@@ -146,7 +146,15 @@ export default function RootLayout() {
           <KeyboardProvider statusBarTranslucent navigationBarTranslucent preserveEdgeToEdge>
             <SafeAreaProvider initialMetrics={initialWindowMetrics}>
               <ThemeProvider value={navigationTheme(scheme)}>
-                <RootStack introDone={!introPlaying} />
+                {/*
+                  No screen is laid out until Satoshi is registered; the intro covers the wait.
+                  Android measures a Text once, in whatever face its family resolves to then, and
+                  keeps that measurement for the same string and width. A welcome mounted while
+                  Expo Go was still fetching the fonts was measured in the fallback face and drawn
+                  in the wider Satoshi: "GRIDG", "Sign", "Join a shop's", the same after Back
+                  (dev-supplier-signin-20261218). A browser reflows when a font arrives.
+                */}
+                {fontsReady || Platform.OS === "web" ? <RootStack introDone={!introPlaying} /> : null}
                 {/*
                   The first-run tour, over the whole stack so its dim covers
                   the headers and the tab bar too. Under the toasts, which may
