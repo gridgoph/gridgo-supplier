@@ -17,13 +17,14 @@ jest.mock("@/components/ClerkSessionBridge", () => ({
 // The opening finishes on its own, the way it does on a phone.
 jest.mock("@/components/BrandIntro", () => {
   const { useEffect } = jest.requireActual("react");
+  const { View } = jest.requireActual("react-native");
   return {
     BrandIntro: ({ onDone }: { onDone: () => void }) => {
       useEffect(() => {
         const timer = setTimeout(onDone, 50);
         return () => clearTimeout(timer);
       }, [onDone]);
-      return null;
+      return <View testID="brand-intro" />;
     },
   };
 });
@@ -221,14 +222,20 @@ describe("root layout before the fonts are in", () => {
   const { useAppFonts } = jest.requireMock("@/hooks/useAppFonts") as { useAppFonts: jest.Mock };
   afterEach(() => useAppFonts.mockReturnValue(true));
 
-  it("lays out no screen on a phone until Satoshi is registered", async () => {
+  it("lays out nothing on a phone, opening included, and holds the splash until Satoshi is registered", async () => {
+    const SplashScreen = jest.requireMock("expo-splash-screen") as { hideAsync: jest.Mock };
+    SplashScreen.hideAsync.mockClear();
     useAppFonts.mockReturnValue(false);
     const view = await render(<RootLayout />);
     expect(screen.queryByTestId("root-stack")).toBeNull();
+    expect(screen.queryByTestId("brand-intro")).toBeNull();
+    expect(SplashScreen.hideAsync).not.toHaveBeenCalled();
 
     useAppFonts.mockReturnValue(true);
     await view.rerender(<RootLayout />);
     expect(screen.getByTestId("root-stack")).toBeTruthy();
+    expect(screen.getByTestId("brand-intro")).toBeTruthy();
+    expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
     await view.unmount();
   });
 

@@ -41,7 +41,7 @@ export function PrimaryButton({ label, onPress, disabled, hint, fitLabel, testID
       {({ pressed }) => (
         <>
           <Text
-            className={hint ? "self-stretch text-center text-body-lg font-bold text-action-yellow-on" : "text-button text-action-yellow-on"}
+            className={hint ? "self-stretch text-center text-body-lg font-bold text-action-yellow-on" : "grow shrink text-center text-button text-action-yellow-on"}
             numberOfLines={fitLabel ? 1 : undefined}
             adjustsFontSizeToFit={fitLabel}
             style={fitLabel ? { flexShrink: 1 } : undefined}

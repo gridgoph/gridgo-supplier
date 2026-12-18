@@ -38,7 +38,7 @@ export function SecondaryButton({ label, accessibilityLabel, onPress, disabled, 
     >
       {({ pressed }) => (
         <>
-          <Text className={hint ? "self-stretch text-center text-body-lg font-bold text-text-primary" : "shrink text-center text-button text-text-primary"}>
+          <Text className={hint ? "self-stretch text-center text-body-lg font-bold text-text-primary" : "grow shrink text-center text-button text-text-primary"}>
             {label}
           </Text>
           {hint ? <Text className="self-stretch text-center text-caption text-text-secondary">{hint}</Text> : null}
