@@ -89,6 +89,8 @@ import { clientChatHref, clientChatOf, showsClientChat } from "@/lib/clientChat"
 import { callsSupported } from "@/lib/callRuntime";
 import { callHref, latestMissedCall, pickupCallAvailability } from "@/lib/orderCall";
 import { deadlineUrgency } from "@/lib/urgency";
+import { jobFinish } from "@/lib/jobFinish";
+import { stillDue } from "@/lib/jobBoard";
 import { useViewing } from "@/store/toasts";
 import { useDispatchHours } from "@/hooks/useDispatchHours";
 import { useJob } from "@/hooks/useJob";
@@ -214,9 +216,11 @@ export default function JobWorkspaceScreen() {
   const cashBlocked = voucherCashBlocked(job);
   const deadlineRequest = job.rescheduleRequest ?? null;
   const requestStopped = deadlineRequest ? rescheduleNotice(deadlineRequest).stopped : false;
-  // A job stopped or closed by a refund, let go, or paused by a declined deadline is not due anywhere.
+  // Delivered, collected or cancelled: say when, never what it was due by.
+  const finish = jobFinish(job);
+  // A job finished, stopped or closed by a refund, let go, or paused by a declined deadline is not due anywhere.
   const urgency = deadlineUrgency(
-    refundStanding(job) === "none" && !release && !requestStopped && !cashBlocked ? dueAt : null,
+    stillDue(job) && refundStanding(job) === "none" && !release && !requestStopped && !cashBlocked ? dueAt : null,
   );
   const waiting = waitingOnJob(job, payoutPlanOf(job));
   // The newer handover: GRIDGO's review of the finished photos, and the counter once a rider is there.
@@ -385,7 +389,11 @@ export default function JobWorkspaceScreen() {
           ) : null}
           <FileReplacementPanel job={job} reload={reload} />
           <SchedulingNotice order={job} />
-          {dueAt ? (
+          {finish ? (
+            <Text className="text-body-lg text-text-secondary" testID="job-finished-at">
+              {finish.label}
+            </Text>
+          ) : dueAt ? (
             <Text className="text-body-lg text-text-secondary">
               Ready by {formatDueFull(dueAt)}
             </Text>

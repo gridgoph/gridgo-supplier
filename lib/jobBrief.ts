@@ -4,6 +4,7 @@ import { formatDueFull } from "@/lib/dates";
 import { custodyForOrder } from "@/lib/handoff";
 import { isExpressDocumentOrder } from "@/lib/expressOrder";
 import { primaryAction } from "@/lib/jobState";
+import { jobFinish } from "@/lib/jobFinish";
 import { approvalRowSummary, approvalSummaryOf } from "@/lib/approvalProof";
 import { linkOnlySummary, orderDesignLinks } from "@/lib/designLink";
 import { earningsSplit, milestoneViews, nextShopProof, payoutPlanCopy } from "@/lib/milestones";
@@ -193,11 +194,17 @@ export function approvalSummary(order: BriefOrder): { summary: string; empty: bo
 /**
  * The date the shop is held to, then the zone. Only `readyBy`: GRIDGO fills
  * `promisedDate` (and `jobDetails.promisedDate`) from the client's `deadline`
- * when `readyBy` is missing, so neither may stand in for it.
+ * when `readyBy` is missing, so neither may stand in for it. Once the job is
+ * delivered, collected or cancelled, it says when instead (`lib/jobFinish.ts`).
  */
-export function deliverySummary(order: BriefOrder): string {
+export function deliverySummary(
+  order: BriefOrder &
+    Partial<Pick<Order, "timeline" | "issueWindowOpenedAt" | "fulfillmentMode" | "tracker" | "expressOrder" | "refundDisposition">>,
+): string {
   const details = jobDetailsOf(order);
   const zone = details && details.zone !== NOT_SPECIFIED ? ` · ${details.zone}` : "";
+  const finish = jobFinish(order);
+  if (finish) return `${finish.label}${zone}`;
   if (order.readyBy) return `Ready by ${formatDueFull(order.readyBy)}${zone}`;
   return `Date not set yet${zone}`;
 }
