@@ -20,7 +20,8 @@ export const PICKUP_CHECKS: { code: string; phrase: string; label: string }[] = 
   { code: "specification_match", phrase: "the item against the spec", label: "Item against the spec" },
   { code: "visible_defects", phrase: "visible defects", label: "Free of visible defects" },
   { code: "packaging_integrity", phrase: "the packing", label: "Packing" },
-  { code: "documentation", phrase: "the paperwork", label: "Paperwork" },
+  // The rule on the packing reminder (`PACKAGE_INVOICE_REMINDER` in lib/handoff.ts).
+  { code: "documentation", phrase: "an invoice or receipt in the package", label: "Invoice or receipt kept out" },
   { code: "supplier_sign_off", phrase: "your sign-off", label: "Your sign-off" },
 ];
 

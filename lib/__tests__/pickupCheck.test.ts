@@ -189,7 +189,7 @@ describe("a blocked pickup across the app", () => {
 
   it("translates the codes of a notice in a shape it does not know", () => {
     expect(presentAlertBody({ type: "shop_pickup_issue_changed", body: "Pickup failed: documentation" })).toBe(
-      "Pickup failed: the paperwork",
+      "Pickup failed: an invoice or receipt in the package",
     );
   });
 
