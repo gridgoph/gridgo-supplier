@@ -1,4 +1,4 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Pressable, Text, View } from "react-native";
 
 import { ExpressChip } from "@/components/ExpressChip";
@@ -8,6 +8,8 @@ import { SampleTagChip } from "@/components/SampleTagChip";
 import { orderReferenceSpoken } from "@/lib/orderReference";
 import { SchedulingNotice } from "@/components/SchedulingNotice";
 import { StatusChip } from "@/components/StatusChip";
+import { TextMeasure, type TextWidths } from "@/components/TextMeasure";
+import { fitsBeside } from "@/lib/fitsBeside";
 import { paymentLineBeside } from "@/lib/todo";
 import { formatDeadlineFull, shopDueAt } from "@/lib/dates";
 import { formatPhp, type Order } from "@/lib/api";
@@ -23,6 +25,9 @@ import { orderSpecSummary } from "@/lib/productionSpecs";
 import { useNow } from "@/hooks/useNow";
 import { isShopStaff, useSession } from "@/store/session";
 import { expressGroup } from "@/lib/expressOrder";
+
+/** Tailwind `gap-3`, between the title and the chip beside it. */
+const TITLE_GAP = 12;
 
 type Props = {
   job: Order;
@@ -73,20 +78,42 @@ export function JobCard({ job, onPress, footer, showSpec = true, needsTag = null
   const sampleTag = sampleTagOf(job);
   const tight = isTightBeforeAccepting(job);
   const sameDay = sameDayReadyLine(job);
+  const [headWidth, setHeadWidth] = useState(0);
+  const [chipWidth, setChipWidth] = useState(0);
+  const [titleWidths, setTitleWidths] = useState<TextWidths | null>(null);
+  // Beside the chip only once everything is measured and the title fits there in its two lines.
+  const stacked =
+    headWidth > 0 && chipWidth > 0 && titleWidths != null &&
+    !fitsBeside({ space: headWidth - chipWidth - TITLE_GAP, ...titleWidths, lines: 2 });
   const price = job.supplierPriceMinor != null
     ? formatPhp(job.supplierPriceMinor)
     : "Price not recorded yet";
 
   const content = (
     <View className="gg-card gap-3">
-      <View className="flex-row items-start justify-between gap-3">
+      {/* The chip sits beside the title while the title fits beside it whole, and goes under
+          it when it does not: at text 2.0 on 320, "Paid in full" split "Standard flyer" into
+          "Stan / dard …" (Astra, dev-finished-20261218). Decided by measuring, not by length. */}
+      <View
+        className={stacked ? "gap-2" : "flex-row items-start justify-between gap-3"}
+        onLayout={(event) => setHeadWidth(event.nativeEvent.layout.width)}
+        testID="job-card-head"
+      >
         <Text
-          className="min-w-0 flex-1 text-body-lg font-medium text-text-primary"
+          className={stacked ? "text-body-lg font-medium text-text-primary" : "min-w-0 flex-1 text-body-lg font-medium text-text-primary"}
           numberOfLines={2}
         >
           {job.title}
         </Text>
-        <StatusChip tone={status.tone} label={status.label} icon={status.icon} />
+        <View className="self-start" onLayout={(event) => setChipWidth(event.nativeEvent.layout.width)} testID="job-card-chip">
+          <StatusChip tone={status.tone} label={status.label} icon={status.icon} />
+        </View>
+        <TextMeasure
+          text={job.title}
+          className="text-body-lg font-medium"
+          onMeasure={setTitleWidths}
+          testID="job-card-title-measure"
+        />
       </View>
 
       <View className="flex-row">
