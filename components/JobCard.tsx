@@ -79,9 +79,12 @@ export function JobCard({ job, onPress, footer, showSpec = true, needsTag = null
 
   const content = (
     <View className="gg-card gap-3">
-      <View className="flex-row items-start justify-between gap-3">
+      {/* The chip sits beside the title while both fit and drops under it when they do not:
+          at text 2.0 on 320, "Paid in full" squeezed "Standard flyer" into two fragments
+          and an ellipsis (Astra, dev-finished-20261218). The title keeps at least half the row. */}
+      <View className="flex-row flex-wrap items-start justify-between gap-x-3 gap-y-2" testID="job-card-head">
         <Text
-          className="min-w-0 flex-1 text-body-lg font-medium text-text-primary"
+          className="min-w-0 shrink grow basis-1/2 text-body-lg font-medium text-text-primary"
           numberOfLines={2}
         >
           {job.title}
