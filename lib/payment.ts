@@ -1,5 +1,6 @@
 import type { Order } from "@/lib/api";
 import { formatDueFull } from "@/lib/dates";
+import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 function hasOutstandingBalance(order: Partial<Pick<Order, "payments">>): boolean {
   const balance = order.payments?.final_online ?? order.payments?.balance;
@@ -241,6 +242,8 @@ function record(value: unknown): Record<string, unknown> | null {
 export function shopPaidInCash(
   order: Partial<Pick<Order, "cash" | "payments" | "paymentMethod" | "clientPayment" | "expressOrder">>,
 ): boolean {
+  // No cash is taken for a voucher order that cannot be paid in cash, whatever its method says.
+  if (voucherCashBlocked(order)) return false;
   if (record(order.cash)) return true;
   const initial = order.payments?.initial;
   if (initial?.status === "confirmed" && initial.confirmationSource) return initial.confirmationSource === "counter_cash";

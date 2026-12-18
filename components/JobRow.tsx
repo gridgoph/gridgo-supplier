@@ -14,6 +14,7 @@ import { SAMPLE_TAG_LABEL, sampleTagOf } from "@/lib/sampleFirst";
 import { presentJobStatus, primaryAction } from "@/lib/jobState";
 import { deadlineUrgency } from "@/lib/urgency";
 import { expressGroup } from "@/lib/expressOrder";
+import { stillDue } from "@/lib/jobBoard";
 
 type Props = {
   job: Order;
@@ -34,7 +35,7 @@ type Props = {
  */
 export function JobRow({ job, now = new Date(), onPress }: Props) {
   const status = presentJobStatus(job);
-  const urgency = deadlineUrgency(shopDueAt(job), now);
+  const urgency = deadlineUrgency(stillDue(job) ? shopDueAt(job) : null, now);
   const next = primaryAction(job);
   const time = formatDeadlineTime(shopDueAt(job));
   const late = urgency.level === "overdue";
