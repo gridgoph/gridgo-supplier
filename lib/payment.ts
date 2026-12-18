@@ -251,6 +251,8 @@ export function shopPaidInCash(
   const collect = record(express?.counterCollection)?.amountMinor;
   if (typeof collect === "number" && collect > 0) return true;
   return record(express?.handedOver)?.cashReceived === true;
+}
+
 /**
  * One sentence on the client's payment for "Accept this job", or null when the
  * read cannot tell. It says paid only when GRIDGO is known to hold the money:

@@ -26,11 +26,14 @@ const installment = (partial: Partial<api.Installment>): api.Installment => ({
   confirmationSource: null, ...partial,
 });
 
-/* What gridgo-api 34039d6 sends the Owner (`publicOrderFor`) for each kind of job. */
+/*
+ * What gridgo-api 34039d6 sends the Owner (`publicOrderFor`). A regular checkout
+ * sets no order-level `paymentMethod`; the installment carries the method.
+ */
 const OWNER: Record<string, Partial<api.Order>> = {
   cod: {
-    paymentMethod: "cash", paymentStatus: "cash_due", fulfillmentMode: "delivery",
-    payments: { initial: installment({ method: "cash" }) }, ...({ cash: { method: "cash", status: "due", version: 1 } } as object),
+    paymentMethod: null, paymentStatus: "cash_due", fulfillmentMode: "delivery", payoutPlanVersion: 3 as never,
+    payments: { initial: installment({ method: "cash" }) }, cash: { method: "cash", status: "due", version: 1 },
     clientPayment: { methods: ["cash_to_rider"], settlement: "staged" },
   },
   counterCash: {
@@ -38,13 +41,20 @@ const OWNER: Record<string, Partial<api.Order>> = {
     payments: { initial: installment({ method: "cash" }) }, clientPayment: { methods: ["counter_cash"], settlement: "daily" },
   },
   qrPending: {
-    paymentMethod: "qr_manual", paymentStatus: "pending_confirmation", fulfillmentMode: "delivery",
+    paymentMethod: null, paymentStatus: "initial_payment_pending", fulfillmentMode: "delivery",
     payments: { initial: installment({ status: "pending_confirmation", submittedAt: "2026-12-18T00:05:00Z" }) },
   },
+  qrNotSubmitted: {
+    paymentMethod: null, paymentStatus: "unpaid", fulfillmentMode: "delivery", payments: { initial: installment({}) },
+  },
   qrConfirmed: {
-    paymentMethod: "qr_manual", paymentStatus: "paid", fulfillmentMode: "delivery",
+    paymentMethod: null, paymentStatus: "paid", fulfillmentMode: "delivery",
     payments: { initial: installment({ status: "confirmed", confirmationSource: "qr_review", confirmedAt: "2026-12-18T00:10:00Z" }) },
     heldPayment: { status: "held", releaseDueAt: null },
+  },
+  voucher: {
+    paymentMethod: null, paymentStatus: "paid", fulfillmentMode: "delivery",
+    payments: { initial: installment({ method: "gridgo_voucher", status: "confirmed", confirmationSource: "gridgo_voucher" }) },
   },
 };
 
@@ -53,18 +63,24 @@ const STAFF: Record<string, Partial<api.Order>> = {
   cod: { paymentMethod: "cash", fulfillmentMode: "delivery" },
   counterCash: { paymentMethod: "cash", fulfillmentMode: "pickup" },
   qrPending: { paymentMethod: "qr_manual", fulfillmentMode: "delivery" },
+  qrNotSubmitted: { paymentMethod: "qr_manual", fulfillmentMode: "delivery" },
   qrConfirmed: { paymentMethod: "qr_manual", fulfillmentMode: "delivery", heldPayment: { status: "held" } },
+  voucher: { paymentMethod: "gridgo_voucher", fulfillmentMode: "delivery", heldPayment: { status: "held" } },
 };
 
 const OWNER_PROMISE = "Accepting confirms your shop can run it by the date below.";
 const STAFF_PROMISE = "Accepting confirms the shop can run it by the date below.";
 const CHOSE = "The client chose this from your board, at your price.";
+const PAID = "The client has paid.";
 
+/* [kind, Owner line, Staff line (null: the read cannot tell, so no claim)] */
 const CASES = [
-  ["cod", "The client pays in cash when the rider delivers it."],
-  ["counterCash", "The client pays in cash at pickup."],
-  ["qrPending", "The client's payment is being checked."],
-  ["qrConfirmed", "The client has paid."],
+  ["cod", "The client pays in cash when the rider delivers it.", "The client pays in cash when the rider delivers it."],
+  ["counterCash", "The client pays in cash at pickup.", "The client pays in cash at pickup."],
+  ["qrPending", "The client's payment is being checked.", null],
+  ["qrNotSubmitted", "GRIDGO is waiting for the client's payment.", null],
+  ["qrConfirmed", PAID, PAID],
+  ["voucher", PAID, PAID],
 ] as const;
 
 async function lede(order: api.Order, ready = "WHAT YOU ARE AGREEING TO") {
@@ -88,25 +104,68 @@ describe("Accept this job says paid only when GRIDGO has the money", () => {
       staffAs("owner");
       const tree = await lede({ ...base, ...OWNER[kind] } as api.Order);
       expect(tree).toContain(`${CHOSE} ${line} ${OWNER_PROMISE}`);
-      if (kind !== "qrConfirmed") expect(tree).not.toMatch(/has paid|already paid/);
+      if (line !== PAID) expect(tree).not.toMatch(/has paid|already paid/);
     });
   }
 
   for (const role of ["staff", "manager"] as const) {
-    for (const [kind, line] of CASES) {
+    for (const [kind, , line] of CASES) {
       it(`${role}, ${kind}`, async () => {
         staffAs(role);
         const tree = await lede({ ...base, ...STAFF[kind] } as api.Order);
-        if (kind === "qrPending") {
-          // A Staff read carries no installment, so a payment GRIDGO does not hold claims nothing.
-          expect(tree).toContain(`"${STAFF_PROMISE}"`);
-        } else {
-          expect(tree).toContain(`${line} ${STAFF_PROMISE}`);
-        }
-        if (kind !== "qrConfirmed") expect(tree).not.toMatch(/has paid|already paid/);
+        expect(tree).toContain(line ? `${line} ${STAFF_PROMISE}` : `"${STAFF_PROMISE}"`);
+        if (line !== PAID) expect(tree).not.toMatch(/has paid|already paid/);
       });
     }
   }
+
+  it("Staff: a confirmed QR job without a hold claims nothing", async () => {
+    staffAs("staff");
+    const tree = await lede({ ...base, paymentMethod: "qr_manual", fulfillmentMode: "delivery" } as api.Order);
+    expect(tree).toContain(`"${STAFF_PROMISE}"`);
+    expect(tree).not.toMatch(/has paid/);
+  });
+
+  it("a hold never turns a cash job, or an unreadable installment, into paid", async () => {
+    staffAs("staff");
+    for (const [method, mode, line] of [
+      ["cash", "delivery", "The client pays in cash when the rider delivers it."],
+      ["counter_cash", "pickup", "The client pays in cash at pickup."],
+    ] as const) {
+      const tree = await lede({ ...base, paymentMethod: method, fulfillmentMode: mode, heldPayment: { status: "held" } } as api.Order);
+      expect(tree).toContain(`${line} ${STAFF_PROMISE}`);
+      expect(tree).not.toMatch(/has paid/);
+    }
+    staffAs("owner");
+    const odd = await lede({
+      ...base, payments: { initial: installment({ status: "not_required" }) }, heldPayment: { status: "held" },
+    } as api.Order);
+    expect(odd).toContain(`${CHOSE} ${OWNER_PROMISE}`);
+    expect(odd).not.toMatch(/has paid/);
+  });
+});
+
+describe("How it reaches you", () => {
+  it("on a cash delivery, says the rider pays the shop in cash, not GRIDGO in parts", async () => {
+    staffAs("owner");
+    const tree = await lede({ ...base, ...OWNER.cod } as api.Order);
+    expect(tree).toContain("The rider pays your shop in cash when they collect the job. GRIDGO sends no payout for it.");
+    expect(tree).not.toMatch(/three parts|Operations releases each part/);
+  });
+
+  it("on counter cash, says the shop takes the client's cash", async () => {
+    staffAs("owner");
+    const tree = await lede({ ...base, ...OWNER.counterCash } as api.Order);
+    expect(tree).toContain("Your shop takes the client's cash when they collect the job. GRIDGO sends no payout for it.");
+    expect(tree).not.toMatch(/three parts/);
+  });
+
+  it("on an online job, keeps the plan's parts", async () => {
+    staffAs("owner");
+    const tree = await lede({ ...base, ...OWNER.qrConfirmed } as api.Order);
+    expect(tree).toMatch(/In three parts as the job moves/);
+    expect(tree).toContain("You will see what each is worth as soon as you accept.");
+  });
 });
 
 describe("Express cash", () => {
