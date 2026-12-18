@@ -1,0 +1,78 @@
+import { fireEvent, render, screen } from "@testing-library/react-native";
+
+import { JobRow } from "@/components/JobRow";
+import type { Order } from "@/lib/api";
+
+const job = {
+  id: "ord_7d519e652b99", clientId: "client", supplierId: "supplier", riderId: null,
+  state: "production", productId: "flyers", title: "Standard flyer", quantity: 10,
+  size: "", material: "", deadline: null, address: "", zone: "",
+  supplierPriceMinor: 3600, totalMinor: 3850, deliveryFeeMinor: 0,
+  paymentMethod: "cash", paymentStatus: "paid", promisedDate: null, artworkName: null,
+  orderType: "express", fulfillmentMode: "pickup",
+  createdAt: "2026-12-19T00:00:00Z", updatedAt: "2026-12-19T01:00:00Z", timeline: [],
+} as unknown as Order;
+
+const layout = (width: number) => ({ nativeEvent: { layout: { width, height: 20, x: 0, y: 0 } } });
+const hidden = { includeHiddenElements: true };
+
+/**
+ * Lays the job column out `column` wide, with "Standard" / "flyer" / the whole title at the given
+ * widths, and the reference, status and Express chips at their natural widths.
+ */
+async function lay(column: number, [standard, flyer, whole]: [number, number, number], chips: [number, number, number]) {
+  await fireEvent(screen.getByTestId("job-row-job"), "layout", layout(column));
+  for (const [index, width] of chips.entries()) {
+    await fireEvent(screen.getByTestId(`job-row-chip-measure-${index}`, hidden), "layout", layout(width));
+  }
+  await fireEvent(screen.getByTestId("job-row-title-measure-whole", hidden), "layout", layout(whole));
+  await fireEvent(screen.getByTestId("job-row-title-measure-word-0", hidden), "layout", layout(standard));
+  await fireEvent(screen.getByTestId("job-row-title-measure-word-1", hidden), "layout", layout(flyer));
+}
+
+const classes = (testID: string) => String(screen.getByTestId(testID).props.className).split(" ");
+const title = () => screen.getByText("Standard flyer");
+
+/*
+  Astra's Finished-card check on dev-layout-20261219 also showed Schedule's job row at text
+  2.0 on 320: the title cut to "Stan…" beside the 64 dp time column and the Express chip
+  running past the row. Measured, the time goes above the job instead, which then has the
+  row's full width: the title wraps between words and the chips have room.
+*/
+it("puts the time above the job at text 2.0 on 320, where the title does not fit beside it", async () => {
+  await render(<JobRow job={job} onPress={() => {}} />);
+  // 320 at 2.0: a 186 dp job column beside the time (262 inside the row); "Standard flyer" is 220.
+  await lay(186, [128, 82, 220], [228, 196, 150]);
+  expect(classes("job-row")).not.toContain("flex-row");
+  expect(classes("job-row-job")).not.toContain("flex-1");
+  expect(title().props.numberOfLines).toBeUndefined();
+  // Once stacked, the column is the row's whole width, and it stays stacked.
+  await fireEvent(screen.getByTestId("job-row-job"), "layout", layout(262));
+  expect(classes("job-row")).not.toContain("flex-row");
+  expect(screen.getByText("No time").props.className).not.toContain("w-16");
+});
+
+it("puts the time above the job when a chip is wider than the space beside it, even under a short title", async () => {
+  await render(<JobRow job={job} onPress={() => {}} />);
+  // 360 at 2.0: the 220 dp title fits the 226 dp column, but the 228 dp reference chip does not.
+  await lay(226, [128, 82, 220], [228, 196, 150]);
+  expect(classes("job-row")).not.toContain("flex-row");
+});
+
+it("keeps the time beside the job at 1.0, on 360 and on 320", async () => {
+  await render(<JobRow job={job} onPress={() => {}} />);
+  // 1.0: "Standard flyer" is 105 wide and the widest chip 120, in 226 (360) and 186 (320).
+  await lay(226, [61, 38, 105], [120, 98, 75]);
+  expect(classes("job-row")).toContain("flex-row");
+  expect(title().props.numberOfLines).toBe(1);
+  await lay(186, [61, 38, 105], [120, 98, 75]);
+  expect(classes("job-row")).toContain("flex-row");
+  expect(classes("job-row-job")).toEqual(expect.arrayContaining(["min-w-0", "flex-1"]));
+  expect(screen.getByText("No time").props.className).toContain("w-16");
+});
+
+it("lays the row out as before until it is measured", async () => {
+  await render(<JobRow job={job} onPress={() => {}} />);
+  expect(classes("job-row")).toContain("flex-row");
+  expect(title().props.numberOfLines).toBe(1);
+});
