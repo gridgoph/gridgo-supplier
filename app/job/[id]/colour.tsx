@@ -28,7 +28,8 @@ import {
   type CorrectionDraftRow,
 } from "@/lib/colourPricing";
 import { formatPhp } from "@/lib/money";
-import { CHANGE_REASON_MAX, canRequestChange, changeReasonError } from "@/lib/orderChanges";
+import { CHANGE_REASON_MAX, canRequestChange, changeReasonError, extraPaidWhenLine } from "@/lib/orderChanges";
+import { shopPaidInCash } from "@/lib/payment";
 import { useJob } from "@/hooks/useJob";
 import { askConfirm } from "@/store/sheets";
 
@@ -275,7 +276,7 @@ export default function ColourCorrectionScreen() {
           </View>
           <Text className="text-caption text-text-muted">
             GRIDGO adds its own fee on top for the client; it never comes out of your extra. The client pays for an
-            increase before the job takes the new price. Your extra is paid with your last payout part.
+            increase before the job takes the new price. {extraPaidWhenLine({ shopPaidInCash: shopPaidInCash(job) })}
           </Text>
 
           {(showErrors || lowered) && draftProblem ? (

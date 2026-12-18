@@ -479,6 +479,12 @@ export type Order = {
    * `lib/shopMoney.ts`; absent from an older GRIDGO.
    */
   clientPayment?: unknown;
+  /**
+   * A cash delivery (gridgo-api `docs/CASH_ON_DELIVERY_API.md`): `{ method,
+   * status, version }`, present only on such an order. Read through
+   * `shopPaidInCash` in `lib/payment.ts`.
+   */
+  cash?: unknown;
   /** The launch-week bonus on this job, the Owner's only. Read with `readLaunchBonus`. */
   shopLaunchBonus?: unknown;
   /** Share of the client total paid up front: 100 (paid in full) or 75. */

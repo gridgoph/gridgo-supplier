@@ -217,3 +217,38 @@ export function readyPaymentWait(
   }
   return refused ? { kind: "retry", text: READY_REFUSED_FOR_PAYMENT } : null;
 }
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/**
+ * Whether the shop gets its share of this job in cash — from the client at its
+ * counter, or from the rider of a cash delivery — so GRIDGO never pays the base.
+ * The same rule as gridgo-api `shopPaidInCash` (`src/shop-payment-method.js`),
+ * read from the fields the Owner's projection carries: a confirmed first
+ * payment decides first, then the method chosen last, since an order that moved
+ * shops can still name cash the client never paid.
+ *
+ * It decides how an online extra is paid (gridgo-api `docs/SHOP_MONEY_API.md`
+ * "Extras the client paid online"): on such a job GRIDGO pays the extra alone,
+ * separately, never with a payout part.
+ */
+export function shopPaidInCash(
+  order: Partial<Pick<Order, "cash" | "payments" | "paymentMethod" | "clientPayment" | "expressOrder">>,
+): boolean {
+  if (record(order.cash)) return true;
+  const initial = order.payments?.initial;
+  if (initial?.status === "confirmed" && initial.confirmationSource) return initial.confirmationSource === "counter_cash";
+  if (order.paymentMethod === "qr_manual") return false;
+  if (order.paymentMethod === "counter_cash") return true;
+  const methods = record(order.clientPayment)?.methods;
+  if (Array.isArray(methods) && methods.includes("counter_cash")) return true;
+  // An Express cash pickup: GRIDGO sends the shop the cash to collect while the
+  // client is on the way, and whether cash was taken at the hand-over. The
+  // server's own `paymentRelease` is never projected to a shop.
+  const express = record(order.expressOrder);
+  const collect = record(express?.counterCollection)?.amountMinor;
+  if (typeof collect === "number" && collect > 0) return true;
+  return record(express?.handedOver)?.cashReceived === true;
+}
