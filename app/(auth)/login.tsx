@@ -2,7 +2,7 @@ import { useAuth, useClerk, useSignIn, useUser } from "@clerk/expo";
 import { useSSO } from "@clerk/expo/experimental";
 import { router } from "expo-router";
 import { useEffect, useState } from "react";
-import { Pressable, Text, View } from "react-native";
+import { Keyboard, Pressable, Text, View } from "react-native";
 
 import { AppleSignInButton } from "@/components/AppleSignInButton";
 import { AuthDivider } from "@/components/AuthDivider";
@@ -13,6 +13,7 @@ import { GoogleSignInButton } from "@/components/GoogleSignInButton";
 import { GridgoLogo } from "@/components/GridgoLogo";
 import { JobTicketCode } from "@/components/JobTicketCode";
 import { PrimaryButton } from "@/components/PrimaryButton";
+import { spacing, touchTarget } from "@/constants/theme";
 import { FieldShell } from "@/components/controls/FieldShell";
 import { PasswordField } from "@/components/controls/PasswordField";
 import { TextField } from "@/components/controls/TextField";
@@ -54,6 +55,10 @@ import { useFacebookOffered } from "@/hooks/useFacebookOffered";
 import { SESSION_ENDED_MESSAGE, TEAM_REMOVED_DETAIL, TEAM_REMOVED_TITLE, useSession } from "@/store/session";
 import { useSignInNotice } from "@/store/signInNotice";
 import { isJoiningTeam, useTeamJoin } from "@/store/teamJoin";
+
+// Clear the gap below Password and the entire Sign in button, in addition
+// to the usual caret clearance. This scrolls only when the keyboard overlaps.
+const SIGN_IN_OFFSET = spacing.lg + touchTarget + spacing.xl;
 
 type HealthState = "checking" | "reachable" | "unreachable";
 
@@ -197,6 +202,7 @@ export default function LoginScreen() {
 
   async function submitPassword() {
     if (!email.trim() || !password) return;
+    Keyboard.dismiss();
     startAttempt();
     try {
       const settled = await withSettledClerkSession({
@@ -389,7 +395,11 @@ export default function LoginScreen() {
 
   return (
     <View className="gg-screen">
-      <FormScrollView fillHeight contentClassName="gg-page grow justify-center pb-8 pt-6">
+      <FormScrollView
+        fillHeight
+        contentClassName="gg-page grow justify-center pb-8 pt-6"
+        bottomOffset={verifying ? undefined : SIGN_IN_OFFSET}
+      >
         <GridgoLogo size={48} role="supplier" />
 
         {verifying ? (
@@ -406,7 +416,7 @@ export default function LoginScreen() {
           </View>
         ) : (
           <>
-            <View className="mt-8 gap-1">
+            <View className="mt-5 gap-1">
               <Text className="text-h1 text-text-primary">Welcome Back.</Text>
               <Text className="text-body-lg text-text-secondary">Let’s sign in</Text>
               {identity.kind === "signed_out" && identity.reason === "team_removed" ? (
@@ -421,7 +431,7 @@ export default function LoginScreen() {
                     accessibilityRole="link"
                     className="gg-touch justify-center self-start"
                   >
-                    <Text className="text-button text-brand">Have a new invite? Join</Text>
+                    <Text className="text-center text-button text-brand">Have a new invite? Join</Text>
                   </Pressable>
                 </View>
               ) : null}
@@ -433,7 +443,7 @@ export default function LoginScreen() {
               ) : null}
             </View>
 
-            <View className="mt-8 gap-4">
+            <View className="mt-5 gap-4">
               <FieldShell label="Email">
                 <TextField
                   value={email}
@@ -454,25 +464,16 @@ export default function LoginScreen() {
                   onSubmit={() => void submitPassword()}
                 />
               </FieldShell>
-              <Pressable
-                onPress={() => router.push("/(auth)/recover-password")}
-                accessibilityRole="link"
-                className="gg-touch justify-center self-end"
-              >
-                <Text className="text-button text-brand">Recover Password</Text>
-              </Pressable>
-              <Pressable
-                onPress={() => router.push("/(auth)/phone-sign-in")}
-                accessibilityRole="link"
-                className="gg-touch justify-center self-end"
-              >
-                <Text className="text-button text-brand">Staff: sign in with your mobile</Text>
-              </Pressable>
+              <PrimaryButton
+                label={busy ? "Signing in…" : "Sign in"}
+                disabled={busy || fetchStatus === "fetching" || !email.trim() || !password}
+                onPress={() => void submitPassword()}
+              />
             </View>
 
             {shown ? (
               <View className="mt-4">
-                <ErrorNotice message={shown} />
+                <ErrorNotice message={shown} announce />
               </View>
             ) : notice ? (
               <Text className="mt-4 text-body text-text-secondary" accessibilityRole="alert">
@@ -480,12 +481,31 @@ export default function LoginScreen() {
               </Text>
             ) : null}
 
-            <View className="mt-6 gap-4">
-              <PrimaryButton
-                label={busy ? "Signing in…" : "Sign in"}
-                disabled={busy || fetchStatus === "fetching" || !email.trim() || !password}
-                onPress={() => void submitPassword()}
-              />
+            <View className="mt-2 gap-1">
+              <Pressable
+                onPress={() => router.push("/(auth)/signup/start")}
+                accessibilityRole="link"
+                className="gg-touch items-center justify-center"
+              >
+                <Text className="text-center text-button text-brand">New shop? Sign up</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => router.push("/(auth)/recover-password")}
+                accessibilityRole="link"
+                className="gg-touch items-center justify-center"
+              >
+                <Text className="text-center text-button text-brand">Recover Password</Text>
+              </Pressable>
+              <Pressable
+                onPress={() => router.push("/(auth)/phone-sign-in")}
+                accessibilityRole="link"
+                className="gg-touch items-center justify-center"
+              >
+                <Text className="text-center text-button text-brand">Staff: sign in with your mobile</Text>
+              </Pressable>
+            </View>
+
+            <View className="mt-4 gap-4">
               <AuthDivider />
               {facebookOffered ? (
                 <>
@@ -501,14 +521,6 @@ export default function LoginScreen() {
                 </>
               )}
             </View>
-
-            <Pressable
-              onPress={() => router.push("/(auth)/signup/start")}
-              accessibilityRole="link"
-              className="gg-touch mt-5 items-center justify-center"
-            >
-              <Text className="text-button text-brand">New shop? Sign up</Text>
-            </Pressable>
           </>
         )}
       </FormScrollView>
