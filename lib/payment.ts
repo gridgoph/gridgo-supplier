@@ -251,4 +251,65 @@ export function shopPaidInCash(
   const collect = record(express?.counterCollection)?.amountMinor;
   if (typeof collect === "number" && collect > 0) return true;
   return record(express?.handedOver)?.cashReceived === true;
+/**
+ * One sentence on the client's payment for "Accept this job", or null when the
+ * read cannot tell. It says paid only when GRIDGO is known to hold the money:
+ * a confirmed first installment (the Owner's read) or a payment hold, which
+ * GRIDGO opens only on a confirmed payment and also sends to Staff. A cash
+ * delivery or pickup reaches the shop with `payments.initial` not submitted,
+ * so it is said as cash still to come, never as paid. Staff and Manager reads
+ * carry no installments, only the method (`paymentMethod`), so for them an
+ * in-app payment without a hold claims nothing.
+ */
+export function acceptPaymentLine(
+  order: Partial<Pick<Order, "cash" | "payments" | "paymentMethod" | "heldPayment" | "fulfillmentMode" | "clientPayment" | "expressOrder">>,
+): string | null {
+  const standing = clientPaymentStanding(order);
+  if (standing === "confirmed") return "The client has paid.";
+  if (standing === "sent") return "The client's payment is being checked.";
+  if (standing === "not_received") return "GRIDGO is waiting for the client's payment.";
+  const method = order.payments?.initial?.method ?? order.paymentMethod ?? null;
+  const cash = standing === "cash_due" || standing === "cash_to_rider" || standing === "cash"
+    || method === "cash" || method === "counter_cash" || shopPaidInCash(order);
+  if (cash) {
+    if (standing === "cash_due" || order.paymentMethod === "counter_cash" || order.fulfillmentMode === "pickup") {
+      return "The client pays in cash at pickup.";
+    }
+    if (standing === "cash_to_rider" || order.fulfillmentMode === "delivery") {
+      return "The client pays in cash when the rider delivers it.";
+    }
+    return "The client pays in cash.";
+  }
+  // A Staff or Manager read has no installment, only a hold, which GRIDGO opens
+  // on a confirmed payment. It counts only on a read with no installment at all
+  // and no cash, through the same guard as the hold chip (`heldPaymentView`).
+  const installment = order.payments?.initial ?? order.payments?.downpayment;
+  if (!installment && heldPaymentView(order)?.status === "held") return "The client has paid.";
+  return null;
+}
+
+/** The lede on "Accept this job": what was ordered, the payment as far as it is known, the promise. */
+export function acceptLede(order: Parameters<typeof acceptPaymentLine>[0], staff: boolean): string {
+  const payment = acceptPaymentLine(order);
+  return staff
+    ? [payment, "Accepting confirms the shop can run it by the date below."].filter(Boolean).join(" ")
+    : ["The client chose this from your board, at your price.", payment, "Accepting confirms your shop can run it by the date below."]
+        .filter(Boolean)
+        .join(" ");
+}
+
+/**
+ * "How it reaches you" on a job the shop takes in cash, or null for a job
+ * GRIDGO pays out in parts. A cash delivery (payout plan 3, one `cash_shop`
+ * stage) is paid by the rider before pickup (gridgo-api
+ * `docs/CASH_ON_DELIVERY_API.md`); counter cash is taken at the shop. Neither
+ * is a GRIDGO payout, so the plan's parts must not be described.
+ */
+export function cashPayoutLine(
+  order: Partial<Pick<Order, "cash" | "payments" | "paymentMethod" | "clientPayment" | "expressOrder" | "fulfillmentMode">>,
+): string | null {
+  if (!shopPaidInCash(order)) return null;
+  return record(order.cash) || order.fulfillmentMode === "delivery"
+    ? "The rider pays your shop in cash when they collect the job. GRIDGO sends no payout for it."
+    : "Your shop takes the client's cash when they collect the job. GRIDGO sends no payout for it.";
 }
