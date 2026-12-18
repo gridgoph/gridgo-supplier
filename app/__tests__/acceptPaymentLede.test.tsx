@@ -30,7 +30,7 @@ const installment = (partial: Partial<api.Installment>): api.Installment => ({
 const OWNER: Record<string, Partial<api.Order>> = {
   cod: {
     paymentMethod: "cash", paymentStatus: "cash_due", fulfillmentMode: "delivery",
-    payments: { initial: installment({ method: "cash" }) }, cash: { method: "cash", status: "due", version: 1 },
+    payments: { initial: installment({ method: "cash" }) }, ...({ cash: { method: "cash", status: "due", version: 1 } } as object),
     clientPayment: { methods: ["cash_to_rider"], settlement: "staged" },
   },
   counterCash: {
