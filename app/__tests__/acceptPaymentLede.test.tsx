@@ -71,16 +71,18 @@ const STAFF: Record<string, Partial<api.Order>> = {
 const OWNER_PROMISE = "Accepting confirms your shop can run it by the date below.";
 const STAFF_PROMISE = "Accepting confirms the shop can run it by the date below.";
 const CHOSE = "The client chose this from your board, at your price.";
+const HELD = "GRIDGO is holding the client's payment.";
+const STAFF_DELIVERY = "The rider pays your shop in cash when they collect the job. The client pays in cash when the rider delivers it.";
 const PAID = "The client has paid.";
 
 /* [kind, Owner line, Staff line (null: the read cannot tell, so no claim)] */
 const CASES = [
-  ["cod", "The client pays in cash when the rider delivers it.", "The client pays in cash when the rider delivers it."],
+  ["cod", "The client pays in cash when the rider delivers it.", STAFF_DELIVERY],
   ["counterCash", "The client pays in cash at pickup.", "The client pays in cash at pickup."],
   ["qrPending", "The client's payment is being checked.", null],
   ["qrNotSubmitted", "GRIDGO is waiting for the client's payment.", null],
-  ["qrConfirmed", PAID, PAID],
-  ["voucher", PAID, PAID],
+  ["qrConfirmed", HELD, HELD],
+  ["voucher", PAID, HELD],
 ] as const;
 
 async function lede(order: api.Order, ready = "WHAT YOU ARE AGREEING TO") {
@@ -98,7 +100,7 @@ function staffAs(role: "owner" | "staff" | "manager") {
 
 afterEach(() => useSession.setState({ user: null }));
 
-describe("Accept this job says paid only when GRIDGO has the money", () => {
+describe("Accept this job separates payment confirmation, holds and cash collection", () => {
   for (const [kind, line] of CASES) {
     it(`Owner, ${kind}`, async () => {
       staffAs("owner");
@@ -114,10 +116,37 @@ describe("Accept this job says paid only when GRIDGO has the money", () => {
         staffAs(role);
         const tree = await lede({ ...base, ...STAFF[kind] } as api.Order);
         expect(tree).toContain(line ? `${line} ${STAFF_PROMISE}` : `"${STAFF_PROMISE}"`);
-        if (line !== PAID) expect(tree).not.toMatch(/has paid|already paid/);
+        expect(tree).not.toMatch(/has paid|already paid|YOUR SHOP PRICE|You earn|₱80/);
       });
     }
   }
+
+  it("Owner: a confirmed QR without a hold still says paid", async () => {
+    staffAs("owner");
+    const tree = await lede({ ...base, ...OWNER.qrConfirmed, heldPayment: undefined });
+    expect(tree).toContain(`${CHOSE} ${PAID} ${OWNER_PROMISE}`);
+  });
+
+  it.each(["final_online", "balance"])("names only the held downpayment with an outstanding %s", async (key) => {
+    staffAs("owner");
+    const tree = await lede({
+      ...base, ...OWNER.qrConfirmed,
+      paymentStatus: "partial",
+      payments: {
+        initial: installment({ amountMinor: 8000, status: "confirmed" }),
+        [key]: installment({ amountMinor: 2350, status: "not_submitted" }),
+      },
+    });
+    expect(tree).toContain("GRIDGO is holding the client's downpayment. A balance is still due.");
+    expect(tree).not.toContain(PAID);
+  });
+
+  it("a pending receipt cannot establish a hold", async () => {
+    staffAs("owner");
+    const tree = await lede({ ...base, ...OWNER.qrPending, heldPayment: { status: "held" } });
+    expect(tree).toContain("The client's payment is being checked.");
+    expect(tree).not.toContain(HELD);
+  });
 
   it("Staff: a confirmed QR job without a hold claims nothing", async () => {
     staffAs("staff");
@@ -129,7 +158,7 @@ describe("Accept this job says paid only when GRIDGO has the money", () => {
   it("a hold never turns a cash job, or an unreadable installment, into paid", async () => {
     staffAs("staff");
     for (const [method, mode, line] of [
-      ["cash", "delivery", "The client pays in cash when the rider delivers it."],
+      ["cash", "delivery", STAFF_DELIVERY],
       ["counter_cash", "pickup", "The client pays in cash at pickup."],
     ] as const) {
       const tree = await lede({ ...base, paymentMethod: method, fulfillmentMode: mode, heldPayment: { status: "held" } } as api.Order);
@@ -149,6 +178,8 @@ describe("How it reaches you", () => {
   it("on a cash delivery, says the rider pays the shop in cash, not GRIDGO in parts", async () => {
     staffAs("owner");
     const tree = await lede({ ...base, ...OWNER.cod } as api.Order);
+    expect(tree).toContain("YOUR SHOP PRICE");
+    expect(tree).not.toContain("YOU ARE PAID");
     expect(tree).toContain("The rider pays your shop in cash when they collect the job. GRIDGO sends no payout for it.");
     expect(tree).not.toMatch(/three parts|Operations releases each part/);
   });
@@ -168,21 +199,23 @@ describe("How it reaches you", () => {
   });
 });
 
-describe("Express cash", () => {
-  // Every Express job answers on its own short flow, which names no payment at all.
+describe("Express acceptance", () => {
   for (const role of ["owner", "staff"] as const) {
-    it(`${role}: claims no payment on an Express cash pickup`, async () => {
+    const projection = role === "owner" ? OWNER : STAFF;
+    it(`${role}: explains counter cash collection without claiming payment`, async () => {
       staffAs(role);
-      const order = {
-        ...base,
-        orderType: "express",
-        ...(role === "owner" ? OWNER.counterCash : STAFF.counterCash),
-      } as api.Order;
-      (api.getOrder as jest.Mock).mockResolvedValue(order);
-      const view = await render(<AcceptJobScreen />);
-      await screen.findByText("New Express job");
-      expect(JSON.stringify(view.toJSON())).not.toMatch(/has paid|already paid|paid in app/i);
-      await view.unmount();
+      const tree = await lede({ ...base, ...projection.counterCash, orderType: "express" }, "New Express job");
+      expect(tree).toContain("Collect cash from the client at pickup.");
+      expect(tree).not.toMatch(/has paid|already paid|paid in app/i);
+      if (role === "staff") expect(tree).not.toMatch(/You earn|₱80|express-earn/);
+    });
+
+    it(`${role}: pending QR does not prompt a cash collection`, async () => {
+      staffAs(role);
+      const tree = await lede({
+        ...base, ...projection.qrPending, orderType: "express", fulfillmentMode: "pickup",
+      }, "New Express job");
+      expect(tree).not.toMatch(/cash|has paid|already paid|paid in app/i);
     });
   }
 });
