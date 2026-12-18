@@ -26,6 +26,8 @@ export const VOUCHER_CASH_BLOCKED_SHOP_MESSAGE =
   "Do not take cash or hand this order over: the voucher pays part of the printing. GRIDGO will close it. This does not count against your shop.";
 /** The job chip for a blocked order. */
 export const VOUCHER_CASH_BLOCKED_CHIP = "Do not hand over";
+/** The payment line in place of "Cash to collect at pickup". */
+export const VOUCHER_CASH_BLOCKED_PAYMENT = "No cash to collect";
 /** The headline over GRIDGO's message. */
 export const VOUCHER_CASH_BLOCKED_HEADING = "Do not take cash or hand this over";
 

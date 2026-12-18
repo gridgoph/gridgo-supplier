@@ -238,6 +238,8 @@ function record(value: unknown): Record<string, unknown> | null {
 export function shopPaidInCash(
   order: Partial<Pick<Order, "cash" | "payments" | "paymentMethod" | "clientPayment" | "expressOrder">>,
 ): boolean {
+  // No cash is taken for a voucher order that cannot be paid in cash, whatever its method says.
+  if (voucherCashBlocked(order)) return false;
   if (record(order.cash)) return true;
   const initial = order.payments?.initial;
   if (initial?.status === "confirmed" && initial.confirmationSource) return initial.confirmationSource === "counter_cash";
@@ -249,8 +251,7 @@ export function shopPaidInCash(
   // client is on the way, and whether cash was taken at the hand-over. The
   // server's own `paymentRelease` is never projected to a shop.
   const express = record(order.expressOrder);
-  // No cash is taken for a voucher order that cannot be paid in cash, whatever an older copy says.
-  const collect = voucherCashBlocked(order) ? null : record(express?.counterCollection)?.amountMinor;
+  const collect = record(express?.counterCollection)?.amountMinor;
   if (typeof collect === "number" && collect > 0) return true;
   return record(express?.handedOver)?.cashReceived === true;
 }

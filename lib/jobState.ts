@@ -247,6 +247,9 @@ export function actionsForJob(order: JobActionOrder, now: Date = new Date()): Su
   // A job the shop let go, or one a declined deadline request stopped, is held
   // by GRIDGO while the client chooses; it refuses every step.
   if (shopRelease(order)) return [];
+  // A voucher order that cannot be paid in cash is never readied for the client or handed over:
+  // GRIDGO closes it, so the shop is asked for nothing.
+  if (voucherCashBlocked(order)) return [];
   if (order.rescheduleRequest && rescheduleNotice(order.rescheduleRequest).stopped) return [];
   // The hour to answer has run out; GRIDGO would refuse a late acceptance.
   if (acceptWindow(order, now).kind === "expired") return [];

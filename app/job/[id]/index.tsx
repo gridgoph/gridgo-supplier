@@ -210,11 +210,13 @@ export default function JobWorkspaceScreen() {
   const secondary = actions.filter((a) => !a.primary);
   // A job the shop let go keeps its state while the client chooses; it is not the shop's any more.
   const release = shopRelease(job);
+  // A voucher order that cannot be paid in cash: GRIDGO closes it, so nothing is due, asked or cancelled here.
+  const cashBlocked = voucherCashBlocked(job);
   const deadlineRequest = job.rescheduleRequest ?? null;
   const requestStopped = deadlineRequest ? rescheduleNotice(deadlineRequest).stopped : false;
   // A job stopped or closed by a refund, let go, or paused by a declined deadline is not due anywhere.
   const urgency = deadlineUrgency(
-    refundStanding(job) === "none" && !release && !requestStopped ? dueAt : null,
+    refundStanding(job) === "none" && !release && !requestStopped && !cashBlocked ? dueAt : null,
   );
   const waiting = waitingOnJob(job, payoutPlanOf(job));
   // The newer handover: GRIDGO's review of the finished photos, and the counter once a rider is there.
@@ -279,7 +281,6 @@ export default function JobWorkspaceScreen() {
 
   const tracker = trackerOf(job);
   const comingHandover = clientOnTheWay(job) ? pinHandover(job) : null;
-  const cashBlocked = voucherCashBlocked(job);
 
   // The conversation with the client, from acceptance until the issue window closes, then kept to read.
   const clientChat = clientChatOf(job);
@@ -288,8 +289,8 @@ export default function JobWorkspaceScreen() {
   const packaging = packagingCheck(job);
   // A replacement under review or on hold leaves the job readable, but GRIDGO refuses changes to it.
   const replacementHeld = Boolean(fileReplacement(job)?.stopsWork);
-  const canAskForTime = !replacementHeld && canRequestNewDeadline(job);
-  const canCancel = !replacementHeld && canCancelJob(job);
+  const canAskForTime = !replacementHeld && !cashBlocked && canRequestNewDeadline(job);
+  const canCancel = !replacementHeld && !cashBlocked && canCancelJob(job);
   /*
     The client's special instructions, in front of the work from the offer
     until the job is ready; after that they live under each item in the
@@ -298,7 +299,7 @@ export default function JobWorkspaceScreen() {
   const notes = itemInstructions(job);
   const stopped = Boolean(release) || refundStanding(job) !== "none";
   const showNotes = notes.some((note) => note.text) && changeWindowOpen(job) && !stopped;
-  const canChange = !replacementHeld && canRequestChange(job);
+  const canChange = !replacementHeld && !cashBlocked && canRequestChange(job);
   const change = release ? null : currentChangeRequest(job);
   const earlierChanges = change ? changeRequestsOf(job).filter((row) => row.id !== change.id) : [];
   const requestChange = () => router.push({ pathname: "/job/[id]/change", params: { id: job.id } });
@@ -504,7 +505,7 @@ export default function JobWorkspaceScreen() {
           <View className="mt-6">
             <DispatchClosedNotice line={dispatch.closedLine} />
           </View>
-        ) : !primary ? (
+        ) : cashBlocked ? null : !primary ? (
           <View className="gg-panel mt-6 gap-1">
             <Text className="text-body font-medium text-text-primary">{waiting.title}</Text>
             <Text className="text-body text-text-secondary">{waiting.body}</Text>

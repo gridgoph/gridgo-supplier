@@ -80,6 +80,7 @@ import type { Readiness } from "@/lib/readiness";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useThemeColors } from "@/hooks/useTheme";
 import { expressGroup } from "@/lib/expressOrder";
+import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 type QuietRead = { loading: boolean; error: string | null };
 
@@ -288,7 +289,8 @@ export default function HomeScreen() {
   // With an actionable Express card on top, the card owns the yellow; an
   // awaiting-payment card carries only a secondary chat action, so the first
   // real obligation still keeps its hero card and primary action.
-  const expressOwnsYellow = todo.express.some((job) => expressStage(job) !== "awaiting_payment");
+  // A blocked voucher order's card asks for nothing, so it never takes the yellow.
+  const expressOwnsYellow = todo.express.some((job) => expressStage(job) !== "awaiting_payment" && !voucherCashBlocked(job));
   const first: Obligation | undefined = expressOwnsYellow ? undefined : todo.after[0];
   const rest = expressOwnsYellow ? todo.after : todo.after.slice(1);
   const thingsToDo = todo.express.length + todo.after.length;

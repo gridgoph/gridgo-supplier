@@ -12,6 +12,7 @@ import { shopDueAt } from "@/lib/dates";
 import { deadlineUrgency } from "@/lib/urgency";
 import { isFulfilmentFinished } from "@/lib/jobState";
 import { shopRelease } from "@/lib/shopRecovery";
+import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 export type JobStageFilter =
   | "all"
@@ -80,7 +81,8 @@ export function jobMatchesFind(job: Pick<Order, "title">, q: string): boolean {
 }
 
 /** The fields that decide whether a job is still due, and so can be late. */
-type DueShape = Pick<Order, "state" | "readyBy" | "refundDisposition" | "shopAcceptance" | "shopRecovery">;
+type DueShape = Pick<Order, "state" | "readyBy" | "refundDisposition" | "shopAcceptance" | "shopRecovery"> &
+  Partial<Pick<Order, "expressOrder">> & { tracker?: unknown };
 
 /**
  * Finished, cancelled, refunded or let-go work keeps its recorded date but is no
@@ -88,7 +90,8 @@ type DueShape = Pick<Order, "state" | "readyBy" | "refundDisposition" | "shopAcc
  * so the count never holds a card that does not say Late (UX review S-05).
  */
 export function stillDue(job: Omit<DueShape, "readyBy">): boolean {
-  return !shopRelease(job) && !isFulfilmentFinished(job);
+  // A voucher order that cannot be paid in cash is GRIDGO's to close: never late on the shop.
+  return !shopRelease(job) && !isFulfilmentFinished(job) && !voucherCashBlocked(job);
 }
 
 export function jobMatchesStage(
