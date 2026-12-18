@@ -428,9 +428,12 @@ export default function JobWorkspaceScreen() {
           </View>
         ) : null}
 
-        <View className="mt-6">
-          <JourneyTrack state={job.state} flow={flow} />
-        </View>
+        {/* A blocked job is not on its way to pickup: no step count, no "Pickup & packing". */}
+        {cashBlocked ? null : (
+          <View className="mt-6">
+            <JourneyTrack state={job.state} flow={flow} />
+          </View>
+        )}
 
         {/* A voucher order that cannot be paid in cash: GRIDGO's message, nothing to hand over. */}
         {cashBlocked ? (
@@ -452,6 +455,7 @@ export default function JobWorkspaceScreen() {
             <TrackerSteps
               tracker={tracker}
               delivery={job.fulfillmentMode === "delivery"}
+              held={Boolean(cashBlocked)}
               onUpdateProgress={
                 canReportProgress(job)
                   ? () => router.push({ pathname: "/job/[id]/progress", params: { id: job.id } })

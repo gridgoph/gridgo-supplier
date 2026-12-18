@@ -28,6 +28,10 @@ export const VOUCHER_CASH_BLOCKED_SHOP_MESSAGE =
 export const VOUCHER_CASH_BLOCKED_CHIP = "Do not hand over";
 /** The payment line in place of "Cash to collect at pickup". */
 export const VOUCHER_CASH_BLOCKED_PAYMENT = "No cash to collect";
+/** The ready step's name while blocked: printed, but nobody may collect it. */
+export const VOUCHER_CASH_ON_HOLD = "On hold";
+/** The earnings row while blocked: no payout is promised, and no rider evidence is asked for. */
+export const VOUCHER_CASH_EARNINGS_LINE = "Nothing is released while GRIDGO closes this order.";
 /** The headline over GRIDGO's message. */
 export const VOUCHER_CASH_BLOCKED_HEADING = "Do not take cash or hand this over";
 
