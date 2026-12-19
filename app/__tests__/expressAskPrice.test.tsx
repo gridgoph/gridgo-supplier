@@ -632,6 +632,23 @@ describe("Ask price", () => {
     await view.unmount();
   });
 
+  it("lets the Prices sent earnings label wrap beside large amounts at large text sizes", async () => {
+    (api.getOrder as jest.Mock).mockResolvedValue(askJob());
+    (api.getAskPriceForm as jest.Mock).mockResolvedValue(parseAskPriceForm(askForm({ bwMinor: 6000, colourMinor: 19200 })));
+    (api.saveAskPrices as jest.Mock).mockResolvedValue({ listingStatus: "live" });
+    const view = await render(<ExpressOfferScreen />);
+    await fireEvent.press(await screen.findByText("Send prices · ₱1,248"));
+    const recap = await screen.findByTestId("ask-price-recap");
+    const label = within(recap).getByText("You earn if the client agrees");
+    const amount = within(recap).getByText("₱1,248");
+    const row = label.parent;
+    expect(String(label.props.className ?? "")).toContain("min-w-0");
+    expect(String(label.props.className ?? "")).toContain("flex-1");
+    expect(String(amount.props.className ?? "")).toContain("shrink-0");
+    expect(String(row?.props.className ?? "")).toContain("gap-3");
+    await view.unmount();
+  });
+
   it("a resent Ask price request shows the changed file beside the prices, from the live read only", async () => {
     const resent = askJob() as api.Order & { expressOrder: Record<string, unknown> };
     resent.expressOrder.fileReplacementResend = true;

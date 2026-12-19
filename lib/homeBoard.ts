@@ -16,6 +16,7 @@ import { acceptWindow, acceptWindowLine } from "@/lib/acceptWindow";
 import { shopRelease } from "@/lib/shopRecovery";
 import { expressDueLine, expressStage } from "@/lib/todo";
 import { clientOnTheWay, fileReplacement, isExpressDocumentOrder, pinHandover } from "@/lib/expressOrder";
+import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 /**
  * What a shop opens this app to find out.
@@ -279,7 +280,11 @@ export function buildObligations(jobs: Order[], now: Date = new Date()): Obligat
 export type TodoBoard = { express: Order[]; after: Obligation[] };
 
 export function buildTodo(jobs: Order[], now: Date = new Date()): TodoBoard {
-  const live = jobs.filter((job) => !shopRelease(job));
+  const all = jobs.filter((job) => !shopRelease(job));
+  // A voucher order that cannot be paid in cash carries GRIDGO's message on its own Express card, in
+  // every state: never a step, a client on the way, or a rider row ("Packed and waiting on a rider").
+  const blocked = all.filter((job) => isExpressDocumentOrder(job) && voucherCashBlocked(job)).sort((a, b) => when(a) - when(b));
+  const live = all.filter((job) => !blocked.includes(job));
   const offers = live
     .filter((job) => fileReplacement(job)?.pending || (expressStage(job) === "offer" && acceptWindow(job, now).kind !== "expired"))
     .sort((a, b) => clock(a, now) - clock(b, now));
@@ -290,7 +295,7 @@ export function buildTodo(jobs: Order[], now: Date = new Date()): TodoBoard {
     .sort((a, b) => when(a) - when(b));
   // A client walking over (report 83C6494A) is the next thing at the counter: soonest to arrive first.
   const coming = live.filter(clientOnTheWay).sort((a, b) => arrival(a) - arrival(b));
-  const express = [...offers, ...coming, ...working, ...awaitingPayment];
+  const express = [...offers, ...coming, ...working, ...awaitingPayment, ...blocked];
   const carded = new Set(express.map((job) => job.id));
   return {
     express,

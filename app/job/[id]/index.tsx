@@ -14,6 +14,8 @@ import { ExpressChip } from "@/components/ExpressChip";
 import { FileReplacementPanel } from "@/components/express/FileReplacementPanel";
 import { ExpressOffer } from "@/components/express/ExpressOffer";
 import { OnTheWayCard } from "@/components/express/OnTheWayCard";
+import { VoucherCashBlockedNotice } from "@/components/express/VoucherCashBlockedNotice";
+import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
 import { ExpressPrintList } from "@/components/ExpressPrintList";
 import { GroupOrderChip } from "@/components/GroupOrderChip";
 import { SchedulingNotice } from "@/components/SchedulingNotice";
@@ -60,6 +62,7 @@ import {
 import { keptAfterSettlement, payoutPlanOf } from "@/lib/milestones";
 import {
   canRequestChange,
+  changeMoneyContext,
   changeRequestsOf,
   changeWindowOpen,
   currentChangeRequest,
@@ -86,6 +89,8 @@ import { clientChatHref, clientChatOf, showsClientChat } from "@/lib/clientChat"
 import { callsSupported } from "@/lib/callRuntime";
 import { callHref, latestMissedCall, pickupCallAvailability } from "@/lib/orderCall";
 import { deadlineUrgency } from "@/lib/urgency";
+import { jobFinish } from "@/lib/jobFinish";
+import { stillDue } from "@/lib/jobBoard";
 import { useViewing } from "@/store/toasts";
 import { useDispatchHours } from "@/hooks/useDispatchHours";
 import { useJob } from "@/hooks/useJob";
@@ -207,11 +212,15 @@ export default function JobWorkspaceScreen() {
   const secondary = actions.filter((a) => !a.primary);
   // A job the shop let go keeps its state while the client chooses; it is not the shop's any more.
   const release = shopRelease(job);
+  // A voucher order that cannot be paid in cash: GRIDGO closes it, so nothing is due, asked or cancelled here.
+  const cashBlocked = voucherCashBlocked(job);
   const deadlineRequest = job.rescheduleRequest ?? null;
   const requestStopped = deadlineRequest ? rescheduleNotice(deadlineRequest).stopped : false;
-  // A job stopped or closed by a refund, let go, or paused by a declined deadline is not due anywhere.
+  // Delivered, collected or cancelled: say when, never what it was due by.
+  const finish = jobFinish(job);
+  // A job finished, stopped or closed by a refund, let go, or paused by a declined deadline is not due anywhere.
   const urgency = deadlineUrgency(
-    refundStanding(job) === "none" && !release && !requestStopped ? dueAt : null,
+    stillDue(job) && refundStanding(job) === "none" && !release && !requestStopped && !cashBlocked ? dueAt : null,
   );
   const waiting = waitingOnJob(job, payoutPlanOf(job));
   // The newer handover: GRIDGO's review of the finished photos, and the counter once a rider is there.
@@ -284,8 +293,8 @@ export default function JobWorkspaceScreen() {
   const packaging = packagingCheck(job);
   // A replacement under review or on hold leaves the job readable, but GRIDGO refuses changes to it.
   const replacementHeld = Boolean(fileReplacement(job)?.stopsWork);
-  const canAskForTime = !replacementHeld && canRequestNewDeadline(job);
-  const canCancel = !replacementHeld && canCancelJob(job);
+  const canAskForTime = !replacementHeld && !cashBlocked && canRequestNewDeadline(job);
+  const canCancel = !replacementHeld && !cashBlocked && canCancelJob(job);
   /*
     The client's special instructions, in front of the work from the offer
     until the job is ready; after that they live under each item in the
@@ -294,7 +303,7 @@ export default function JobWorkspaceScreen() {
   const notes = itemInstructions(job);
   const stopped = Boolean(release) || refundStanding(job) !== "none";
   const showNotes = notes.some((note) => note.text) && changeWindowOpen(job) && !stopped;
-  const canChange = !replacementHeld && canRequestChange(job);
+  const canChange = !replacementHeld && !cashBlocked && canRequestChange(job);
   const change = release ? null : currentChangeRequest(job);
   const earlierChanges = change ? changeRequestsOf(job).filter((row) => row.id !== change.id) : [];
   const requestChange = () => router.push({ pathname: "/job/[id]/change", params: { id: job.id } });
@@ -380,7 +389,11 @@ export default function JobWorkspaceScreen() {
           ) : null}
           <FileReplacementPanel job={job} reload={reload} />
           <SchedulingNotice order={job} />
-          {dueAt ? (
+          {finish ? (
+            <Text className="text-body-lg text-text-secondary" testID="job-finished-at">
+              {finish.label}
+            </Text>
+          ) : dueAt ? (
             <Text className="text-body-lg text-text-secondary">
               Ready by {formatDueFull(dueAt)}
             </Text>
@@ -423,9 +436,19 @@ export default function JobWorkspaceScreen() {
           </View>
         ) : null}
 
-        <View className="mt-6">
-          <JourneyTrack state={job.state} flow={flow} />
-        </View>
+        {/* A blocked job is not on its way to pickup: no step count, no "Pickup & packing". */}
+        {cashBlocked ? null : (
+          <View className="mt-6">
+            <JourneyTrack state={job.state} flow={flow} />
+          </View>
+        )}
+
+        {/* A voucher order that cannot be paid in cash: GRIDGO's message, nothing to hand over. */}
+        {cashBlocked ? (
+          <View className="mt-6">
+            <VoucherCashBlockedNotice blocked={cashBlocked} />
+          </View>
+        ) : null}
 
         {/* The client is walking over (report 83C6494A): who, how far, and the cash to take. */}
         {comingHandover?.onTheWay ? (
@@ -440,6 +463,7 @@ export default function JobWorkspaceScreen() {
             <TrackerSteps
               tracker={tracker}
               delivery={job.fulfillmentMode === "delivery"}
+              held={Boolean(cashBlocked)}
               onUpdateProgress={
                 canReportProgress(job)
                   ? () => router.push({ pathname: "/job/[id]/progress", params: { id: job.id } })
@@ -493,7 +517,7 @@ export default function JobWorkspaceScreen() {
           <View className="mt-6">
             <DispatchClosedNotice line={dispatch.closedLine} />
           </View>
-        ) : !primary ? (
+        ) : cashBlocked ? null : !primary ? (
           <View className="gg-panel mt-6 gap-1">
             <Text className="text-body font-medium text-text-primary">{waiting.title}</Text>
             <Text className="text-body text-text-secondary">{waiting.body}</Text>
@@ -539,6 +563,7 @@ export default function JobWorkspaceScreen() {
               originalColour={readColourQuote(
                 job.productionItems?.find((item) => item.id === change.lineItemId)?.colourPricing,
               )}
+              money={changeMoneyContext(job)}
             />
           </View>
         ) : null}

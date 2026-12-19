@@ -43,6 +43,7 @@ import { orderArtwork } from "@/lib/orderArtwork";
 import { counterCheck } from "@/lib/pickupCheck";
 import { progressPhotoViews } from "@/lib/productionPhoto";
 import { orderProductionItems, productionSpecRows, specName } from "@/lib/productionSpecs";
+import { VOUCHER_CASH_EARNINGS_LINE, VOUCHER_CASH_ON_HOLD, voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 type Props = {
   order: Order;
@@ -117,7 +118,7 @@ export function JobBrief({
                   <View className="min-w-0 flex-1 gap-0.5">
                     <Text className="text-body font-medium text-text-primary">{row.title}</Text>
                     <Text
-                      numberOfLines={1}
+                      numberOfLines={row.empty ? undefined : 1}
                       className={row.empty ? "text-body text-text-muted" : "text-body text-text-secondary"}
                     >
                       {row.summary}
@@ -275,6 +276,22 @@ function SectionBody({
       */
       const milestones = milestoneViews(order);
       const settlementPayouts = settlementPayoutViews(order);
+      /*
+        A voucher order that cannot be paid in cash: GRIDGO closes it. Its
+        milestones promise money after a rider's delivery evidence for a job
+        no rider and no client will collect, so the row says it is on hold.
+      */
+      if (voucherCashBlocked(order)) {
+        const total = earningsSplit(order).totalMinor;
+        const amount = total > 0 ? total : order.supplierPriceMinor;
+        return (
+          <View className="gap-1" testID="earnings-cash-blocked">
+            <Text className="text-caption text-text-muted">{VOUCHER_CASH_ON_HOLD}</Text>
+            {amount != null ? <Text className="text-h2 text-text-primary">{formatPhp(amount)}</Text> : null}
+            <Text className="text-body text-text-secondary">{VOUCHER_CASH_EARNINGS_LINE}</Text>
+          </View>
+        );
+      }
       if (milestones.length || settlementPayouts.length) {
         const split = earningsSplit(order);
         return (

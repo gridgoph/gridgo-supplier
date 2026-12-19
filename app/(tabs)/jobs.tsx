@@ -28,6 +28,7 @@ import {
   type JobBoardQuery,
 } from "@/lib/jobBoard";
 import { needsSupplierAction, needsYouTag } from "@/lib/jobState";
+import { byFinishedNewest, isTerminalJob } from "@/lib/jobFinish";
 import { usePullToRefresh } from "@/hooks/usePullToRefresh";
 import { useThemeColors } from "@/hooks/useTheme";
 import { isShopStaff, useSession } from "@/store/session";
@@ -36,7 +37,9 @@ import { isShopStaff, useSession } from "@/store/session";
  * Every job GRIDGO has matched to this shop.
  *
  * Split by whether the shop has to do something, because that is the only
- * question a supplier opens this tab to answer.
+ * question a supplier opens this tab to answer. Work GRIDGO has closed
+ * (completed, paid out or cancelled) and that asks nothing more of the shop
+ * sits apart under Finished, newest first: it is not in flight.
  */
 export default function JobsScreen() {
   const colors = useThemeColors();
@@ -76,13 +79,17 @@ export default function JobsScreen() {
 
   const counts = useMemo(() => jobStageCounts(jobs), [jobs]);
   const visible = useMemo(() => filterJobs(jobs, query), [jobs, query]);
-  const { waiting, running } = useMemo(
-    () => ({
-      waiting: visible.filter(needsSupplierAction),
-      running: visible.filter((j) => !needsSupplierAction(j)),
-    }),
-    [visible],
-  );
+  const { waiting, running, finished } = useMemo(() => {
+    const waiting = visible.filter(needsSupplierAction);
+    const rest = visible.filter((j) => !needsSupplierAction(j));
+    const closed = rest.filter(isTerminalJob);
+    return {
+      waiting,
+      running: rest.filter((j) => !isTerminalJob(j)),
+      // Under a chosen sort the shop's order stands; by due date, the newest finish leads.
+      finished: query.sort === "due_first" ? byFinishedNewest(closed) : closed,
+    };
+  }, [visible, query.sort]);
   const narrowed = isJobBoardNarrowed(query);
   const emptyDocket = loaded && !error && jobs.length > 0 && visible.length === 0;
   const emptyCopy = emptyDocket ? emptyJobBoardCopy(query) : null;
@@ -206,7 +213,24 @@ export default function JobsScreen() {
             </View>
           ) : null}
 
-          {loaded && !error && jobs.length > 0 && !waiting.length && !narrowed ? (
+          {finished.length ? (
+            <View className={waiting.length || running.length ? "mt-8 gap-3" : "gap-3"} testID="jobs-finished">
+              <SectionHeader
+                title="FINISHED"
+                count={finished.length}
+                hint="GRIDGO has closed these. Nothing left to do."
+              />
+              {finished.map((job) => (
+                <JobCard
+                  key={job.id}
+                  job={job}
+                  onPress={() => router.push({ pathname: "/job/[id]", params: { id: job.id } })}
+                />
+              ))}
+            </View>
+          ) : null}
+
+          {loaded && !error && running.length > 0 && !waiting.length && !narrowed ? (
             <Text className="mt-6 text-caption text-text-muted">
               Every job here is waiting on the client, GRIDGO, or a rider. You will see a new
               one the moment it needs your shop.

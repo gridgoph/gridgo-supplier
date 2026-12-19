@@ -15,7 +15,7 @@ import { StatusBar } from "expo-status-bar";
 import * as SystemUI from "expo-system-ui";
 import { useEffect, useState } from "react";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
-import { View } from "react-native";
+import { Platform, View } from "react-native";
 import { KeyboardProvider } from "react-native-keyboard-controller";
 import {
   SafeAreaProvider,
@@ -99,12 +99,17 @@ export default function RootLayout() {
     SystemUI.setBackgroundColorAsync(token.canvas);
   }, [token.canvas]);
 
-  // The opening matches the legacy splash: start on the first frame, do not
-  // wait for fonts. Satoshi has ~1.8s before the wordmark, and the overlay
-  // covers any fallback under it.
+  // Hold the native splash until Satoshi is registered, as the client does. Nothing
+  // under it, the opening included, is laid out before then: Android measures a Text
+  // once, in whatever face its family resolves to at that moment, and keeps the
+  // measurement (dev-supplier-signin-20261218). A release build embeds the fonts, so
+  // this is its first frame; Expo Go still fetches them. A launch from a notification
+  // has no opening, and the splash rather than an empty canvas covers the wait.
+  const laidOut = fontsReady || Platform.OS === "web";
   useEffect(() => {
+    if (!laidOut) return;
     void SplashScreen.hideAsync();
-  }, []);
+  }, [laidOut]);
 
   // The opening plays once per launch, over everything. This layout mounts
   // once, so the flag is the whole gate — no route, no back-stack entry, and
@@ -146,7 +151,13 @@ export default function RootLayout() {
           <KeyboardProvider statusBarTranslucent navigationBarTranslucent preserveEdgeToEdge>
             <SafeAreaProvider initialMetrics={initialWindowMetrics}>
               <ThemeProvider value={navigationTheme(scheme)}>
-                <RootStack introDone={!introPlaying} />
+                {/*
+                  No screen is laid out until Satoshi is registered (see the splash, above). A
+                  welcome mounted while Expo Go was still fetching the fonts was measured in the
+                  fallback face and drawn in the wider Satoshi: "GRIDG", "Sign", "Join a shop's",
+                  the same after Back. A browser reflows when a font arrives, so web never waits.
+                */}
+                {laidOut ? <RootStack introDone={!introPlaying} /> : null}
                 {/*
                   The first-run tour, over the whole stack so its dim covers
                   the headers and the tab bar too. Under the toasts, which may
@@ -160,7 +171,7 @@ export default function RootLayout() {
                 */}
                 <ToastHost />
                 <StatusBar style={scheme === "dark" ? "light" : "dark"} />
-                {introPlaying ? <BrandIntro onDone={() => setIntroPlaying(false)} /> : null}
+                {introPlaying && laidOut ? <BrandIntro onDone={() => setIntroPlaying(false)} /> : null}
               </ThemeProvider>
             </SafeAreaProvider>
           </KeyboardProvider>

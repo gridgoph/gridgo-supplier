@@ -16,6 +16,7 @@ import { acceptWindow, acceptWindowLine, acceptWindowTickMs } from "@/lib/accept
 import { formatDeadlineFull } from "@/lib/dates";
 import { findAction } from "@/lib/jobState";
 import { payoutPlanCopy } from "@/lib/milestones";
+import { acceptLede, cashPayoutLine } from "@/lib/payment";
 import { NO_MONEY_TAKEN, performanceHref } from "@/lib/performance";
 import { isTightBeforeAccepting } from "@/lib/scheduling";
 import { closureOnDay, manilaClock } from "@/lib/shopHours";
@@ -38,11 +39,11 @@ import { isShopStaff, useSession } from "@/store/session";
  * left to quote.
  *
  * By the time a job reaches this screen the client has browsed this shop's
- * board, chosen one of its listings at the price the shop set, been given a
- * date, and paid. Asking the shop to name a price and a finish time was the
+ * board, chosen one of its listings at the price the shop set, and been given a
+ * date; whether they have paid yet is said from the order (`acceptLede`). Asking the shop to name a price and a finish time was the
  * old flow, where Operations handed out work and shops bid for it. Under the
  * one that shipped, both figures already exist, and asking again invites a
- * shop to contradict what a client has already been charged.
+ * shop to contradict what a client has already been quoted.
  *
  * So this screen states them. What the shop earns and when it is due are read
  * out of the job, and the only decision left is whether the shop can run it.
@@ -104,7 +105,7 @@ export default function AcceptJobScreen() {
 
     // Nothing is sent but the decision. The price is the listing's and the
     // date is GRIDGO's; a shop that could post either from here could
-    // contradict what the client has already been charged and told.
+    // contradict what the client has already been quoted and told.
     const updated = await action.run({
       jobId: job.id,
       targetState: commitment?.targetState ?? "payment_authorized",
@@ -135,11 +136,7 @@ export default function AcceptJobScreen() {
       onRetry={() => void reload()}
       title="Accept this job"
       subject={job?.title}
-      lede={
-        staff
-          ? "The client has paid. Accepting confirms the shop can run it by the date below."
-          : "The client chose this from your board, at your price, and has already paid. Accepting confirms your shop can run it by the date below."
-      }
+      lede={job ? acceptLede(job, staff) : undefined}
       actionError={action.error}
       footer={
         <>
@@ -259,27 +256,27 @@ export default function AcceptJobScreen() {
           </View>
 
           {/*
-            Stated, not asked for. The client already paid this, off this
+            Stated, not asked for. The client ordered this off this
             shop's own board, and a field here could only contradict it.
           */}
           {staff ? null : (
           <>
           <View className="gg-card gap-1">
-            <Text className="text-overline text-text-muted">YOU ARE PAID</Text>
+            <Text className="text-overline text-text-muted">YOUR SHOP PRICE</Text>
             <Text className="text-h1 text-text-primary">
               {priceMinor != null ? api.formatPhp(priceMinor) : "—"}
             </Text>
             <Text className="text-body text-text-secondary">
               Your price from your own board. GRIDGO&apos;s charge and the delivery fee sit on
-              top of this to reach what the client paid — neither comes out of it.
+              top of this to reach the client&apos;s total — neither comes out of it.
             </Text>
           </View>
 
           <View className="gg-panel gap-2">
             <Text className="text-body font-medium text-text-primary">How it reaches you</Text>
             <Text className="text-body text-text-secondary">
-              {payoutPlanCopy(job).howItReachesYou} You will see what each is worth as soon as you
-              accept.
+              {cashPayoutLine(job) ??
+                `${payoutPlanCopy(job).howItReachesYou} You will see what each is worth as soon as you accept.`}
             </Text>
           </View>
 

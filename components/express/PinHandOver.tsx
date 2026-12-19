@@ -1,5 +1,5 @@
-import { useRef, useState } from "react";
-import { Text, View } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { AccessibilityInfo, Platform, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Lock } from "lucide-react-native";
 
@@ -33,8 +33,10 @@ type Props = {
 
 /**
  * Handing over an on-my-way pickup with the client's PIN (report 83C6494A,
- * screen 2.7). One phone screen, no scrolling: who is coming, the six boxes,
- * the counter's own number pad, and one button.
+ * screen 2.7). Who is coming, the six boxes, the counter's own number pad,
+ * and one button pinned under them. On a normal phone it is one screen; at
+ * larger text the part above the button scrolls, so the prompt and the pad
+ * are never left under it (dev-vouchercash-20261218).
  *
  * Unlike the counter code, the PIN never sends itself: the button is what
  * says the cash was taken ("Hand over · cash received"), so the shop taps it
@@ -42,6 +44,11 @@ type Props = {
  * confirms no cash; GRIDGO counts the tries, and after ten it locks the PIN
  * until Operations gives the client a new one. Nothing here lets the counter
  * skip the PIN.
+ *
+ * Every refusal (a blank or short PIN, a wrong one, GRIDGO's other answers)
+ * is said right under the six boxes and brought into view: at text 2.0 a
+ * notice below the pad sat under the fold while the button stayed put, so a
+ * tap looked like it did nothing (Astra, 18 Dec). It is announced as well.
  */
 export function PinHandOver({ job, reload, onDone }: Props) {
   const colors = useThemeColors();
@@ -53,7 +60,29 @@ export function PinHandOver({ job, reload, onDone }: Props) {
   const [lockedNow, setLockedNow] = useState(false);
   const [throttledUntil, setThrottledUntil] = useState<Date | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Counts refusals, so the same message said twice is shown and announced twice.
+  const [refusal, setRefusal] = useState(0);
   const sending = useRef(false);
+  const scroll = useRef<ScrollView>(null);
+  const pinTop = useRef(0);
+
+  // Bring the PIN and its message into view; the pad below stays a scroll away, the button stays pinned.
+  useEffect(() => {
+    if (!refusal) return;
+    scroll.current?.scrollTo?.({ y: Math.max(0, pinTop.current - 8), animated: true });
+  }, [refusal]);
+
+  // iOS has no live regions; Android and web read the alert role on the line itself.
+  useEffect(() => {
+    if (refusal && wrong !== undefined && Platform.OS === "ios") AccessibilityInfo.announceForAccessibility(wrongPinLine(wrong));
+  }, [refusal, wrong]);
+
+  // One error at a time: a new refusal replaces a stale wrong-PIN line, so only it is shown and read.
+  function refuse(message: string) {
+    setWrong(undefined);
+    setNotice(message);
+    setRefusal((n) => n + 1);
+  }
 
   const serverRetry = handover?.retryAfter ? new Date(handover.retryAfter) : null;
   const until = throttledUntil ?? (serverRetry && Number.isFinite(serverRetry.getTime()) ? serverRetry : null);
@@ -65,7 +94,7 @@ export function PinHandOver({ job, reload, onDone }: Props) {
   async function submit() {
     if (sending.current) return;
     if (code.length !== COUNTER_CODE_LENGTH) {
-      setNotice("Type all 6 numbers of the PIN.");
+      refuse("Type all 6 numbers of the PIN.");
       return;
     }
     sending.current = true;
@@ -77,14 +106,17 @@ export function PinHandOver({ job, reload, onDone }: Props) {
     } catch (e) {
       const outcome = pinOutcome(e);
       setCode("");
-      if (outcome.kind === "wrong") setWrong(outcome.attemptsLeft);
+      if (outcome.kind === "wrong") {
+        setWrong(outcome.attemptsLeft);
+        setRefusal((n) => n + 1);
+      }
       else if (outcome.kind === "throttled") setThrottledUntil(outcome.until ?? new Date(Date.now() + 15 * 60_000));
       else if (outcome.kind === "locked") setLockedNow(true);
       else if (outcome.kind === "not_issued") {
-        setNotice("The client has no PIN yet. It shows on their phone when they tap I'm on my way.");
+        refuse("The client has no PIN yet. It shows on their phone when they tap I'm on my way.");
       } else if (outcome.kind === "cash_required") {
-        setNotice("This client pays cash at the counter. Take the cash, then tap Hand over · cash received.");
-      } else setNotice(humanizeApiError(outcome.error, offlineMessage("check this PIN")));
+        refuse("This client pays cash at the counter. Take the cash, then tap Hand over · cash received.");
+      } else refuse(humanizeApiError(outcome.error, offlineMessage("check this PIN")));
       void reload();
     } finally {
       sending.current = false;
@@ -102,11 +134,23 @@ export function PinHandOver({ job, reload, onDone }: Props) {
   const stopped = locked || throttled;
 
   return (
-    <View className="gg-screen gg-page flex-1 pt-4" style={{ paddingBottom: bottom + 16 }} testID="pin-hand-over">
-      <View className="flex-1 gap-5">
+    <View className="gg-screen flex-1" style={{ paddingBottom: bottom + 16 }} testID="pin-hand-over">
+      <ScrollView
+        ref={scroll}
+        style={{ flex: 1, minHeight: 0 }}
+        contentContainerClassName="gg-page gap-5 pb-4 pt-4"
+        keyboardShouldPersistTaps="handled"
+        testID="pin-hand-over-scroll"
+      >
         <OnTheWayCard handover={handover} work={counterWorkLine(job)} />
 
-        <View className="gap-3">
+        <View
+          className="gap-3"
+          onLayout={(event) => {
+            pinTop.current = event.nativeEvent.layout.y;
+          }}
+          testID="pin-group"
+        >
           <Text className="text-body-lg font-bold text-text-primary">Ask for the 6-digit pickup PIN</Text>
           <DigitBoxes
             value={code}
@@ -120,9 +164,21 @@ export function PinHandOver({ job, reload, onDone }: Props) {
             testID="pin-input"
           />
           {wrong !== undefined ? (
-            <Text className="text-body font-medium text-error" accessibilityRole="alert" testID="pin-wrong">
+            <Text
+              key={refusal}
+              className="text-body font-medium text-error"
+              accessibilityRole="alert"
+              accessibilityLiveRegion="assertive"
+              aria-live="assertive"
+              testID="pin-wrong"
+            >
               {wrongPinLine(wrong)}
             </Text>
+          ) : null}
+          {notice ? (
+            <View testID="pin-notice">
+              <ErrorNotice key={refusal} message={notice} announce />
+            </View>
           ) : null}
         </View>
 
@@ -148,10 +204,10 @@ export function PinHandOver({ job, reload, onDone }: Props) {
           />
         )}
 
-        {notice ? <ErrorNotice message={notice} /> : null}
-      </View>
+      </ScrollView>
 
       {stopped ? null : (
+        <View className="gg-page border-t border-outline-subtle pt-3">
         <PrimaryButton
           label={busy ? "Checking…" : handOverLabel(handover.collectMinor)}
           hint={confirmsCash(handover) ? "Itugyan na" : undefined}
@@ -159,6 +215,7 @@ export function PinHandOver({ job, reload, onDone }: Props) {
           onPress={() => void submit()}
           testID="pin-hand-over-button"
         />
+        </View>
       )}
     </View>
   );

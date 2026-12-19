@@ -118,11 +118,14 @@ it("keeps released jobs free of due or late wording", async () => {
 it.each([
   "cancelled", "delivered", "issue_window_open", "completed", "payout_released",
 ].flatMap((state) => [readyBy, deadline].map((readyBy) => ({ state, readyBy }))))(
-  "shows the recorded date without due or late wording for $state at $readyBy",
+  "says the job finished, not its ready-by or due or late wording, for $state at $readyBy",
   async ({ state, readyBy }) => {
     await render(<JobCard job={{ ...job, state, readyBy }} onPress={() => {}} />);
-    const date = screen.getByText(`Ready by ${formatDeadlineFull(readyBy)}`);
-    expect(date.props.className).toBe("text-body text-text-secondary");
+    // Finished work says when it finished (Astra 885C-48C8-B10B); this fixture carries no time, so the word alone.
+    const line = screen.getByTestId("job-card-finished");
+    expect(line.props.className).toBe("text-body text-text-secondary");
+    expect(line).toHaveTextContent(state === "cancelled" ? "Cancelled" : /^(Delivered|Collected|Finished)$/);
+    expect(screen.queryByText(/Ready by/)).toBeNull();
     expect(screen.queryByText(/Due in|Late by/)).toBeNull();
     expect(screen.queryByRole("button", { name: /late/i })).toBeNull();
   },

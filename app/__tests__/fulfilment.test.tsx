@@ -108,11 +108,11 @@ it("reminds the shop to keep its invoice out of the package on the packaging evi
   const view = await render(<FulfilmentProofScreen />);
   expect(await screen.findByText("Packaging evidence")).toBeTruthy();
   expect(screen.getByText("No invoice or receipt in the package")).toBeTruthy();
-  expect(screen.getByText(/collects invoices from each shop monthly/)).toBeTruthy();
+  expect(screen.getByText(/Nothing printed goes in the package\. Keep your invoice or receipt for GRIDGO/)).toBeTruthy();
   // The reason is one tap away.
-  expect(screen.queryByText(/Do not put your own invoice or receipt inside the package/)).toBeNull();
+  expect(screen.queryByText(/gives the customer its own receipt in the app/)).toBeNull();
   await fireEvent.press(screen.getByLabelText("Why"));
-  expect(screen.getByText(/Do not put your own invoice or receipt inside the package/)).toBeTruthy();
+  expect(screen.getByText(/gives the customer its own receipt in the app/)).toBeTruthy();
   await view.unmount();
 });
 

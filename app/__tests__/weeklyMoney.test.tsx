@@ -1,4 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { pagePadding } from "@/constants/theme";
 
 const mockPush = jest.fn();
 const mockDismissTo = jest.fn();
@@ -186,6 +187,17 @@ describe("Money with weekly settlement on (M1, M2)", () => {
     expect(screen.getByText("Paid")).toBeTruthy();
     expect(screen.queryByTestId("weekly-settlement-due")).toBeNull();
     expect(screen.queryByTestId("money-pay-gridgo")).toBeNull();
+  });
+
+  it("keeps side margins on WeeklyMoney through contentContainerStyle", async () => {
+    (getShopMoney as jest.Mock).mockResolvedValue(moneyBody());
+    await render(<MoneyScreen />);
+    await waitFor(() => expect(screen.getByTestId("weekly-settlement-card")).toBeTruthy());
+    let scroll = screen.getByTestId("weekly-settlement-card").parent;
+    while (scroll && scroll.props.contentContainerStyle == null) scroll = scroll.parent;
+    expect(scroll).toBeTruthy();
+    expect(scroll?.props.contentContainerStyle).toMatchObject({ flexGrow: 1, paddingHorizontal: pagePadding });
+    expect(scroll?.props.contentContainerClassName).toBeUndefined();
   });
 
   it("stays the daily statement while weekly settlement is off", async () => {
