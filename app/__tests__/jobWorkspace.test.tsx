@@ -586,7 +586,9 @@ describe("approved changes on the job", () => {
     expect(card.getByText("Matte finish")).toBeTruthy();
     expect(card.getByText("Reduce glare")).toBeTruthy();
     expect(card.getByTestId("change-request-money")).toHaveTextContent(
-      "Waiting: GRIDGO confirmed the client's online payment and pays you the ₱50.00 extra separately from the cash.",
+      state === "production" || state === "picked_up"
+        ? "Waiting: GRIDGO confirmed the client's online payment and pays you the ₱50.00 extra separately from the cash."
+        : "The client paid the ₱50.00 extra online.",
     );
     if (state === "production") {
       expect(card.getByText(/Make the job with this change/)).toBeTruthy();

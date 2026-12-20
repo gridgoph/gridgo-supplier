@@ -295,6 +295,21 @@ describe("change requests", () => {
     );
   });
 
+  it("distinguishes a finished job's online extra from the shop's payout", () => {
+    const context = changeMoneyContext({ state: "completed", paymentMethod: "counter_cash" });
+    const applied = request({ status: "applied" });
+    const pending = request({ status: "applied", payout: { status: "pending", amountMinor: 32000 } });
+    const released = request({ status: "applied", payout: { status: "released", amountMinor: 32000 } });
+    for (const change of [applied, pending]) {
+      expect(changeNotice(change, context).money).toBe("The client paid the ₱320.00 extra online.");
+    }
+    expect(changeNotice(released, context).money).toBe(
+      "GRIDGO paid your ₱320.00 extra. Money shows the transfer it was part of.",
+    );
+    expect(changeNotice(pending, { ...context, paused: "refund" }).money).toMatch(/^Paused/);
+    expect(changeNotice(pending, { ...context, jobState: "picked_up" }).money).toMatch(/^Waiting/);
+  });
+
   it("says a zero-cash offset sent no transfer", () => {
     const offset = request({
       status: "applied",

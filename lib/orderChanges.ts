@@ -342,6 +342,7 @@ const OFFSET = "verification-offset:";
 function appliedExtraLine(request: ChangeRequest, extra: string, context: ChangeMoneyContext): string {
   const { shopPaidInCash = false, cancelled = false, supplierId = null, paused = null } = context;
   const payout = request.payout?.status;
+  const finished = context.jobState && isFulfilmentOver(context.jobState);
   // Owed to nobody automatically (gridgo-api `src/cash-order-extras.js`): say so before any state.
   if (request.supplierId && supplierId && request.supplierId !== supplierId) {
     return `The shop that had this job before agreed this ${extra} extra. It is not added to your pay; Operations decides on it.`;
@@ -353,6 +354,7 @@ function appliedExtraLine(request: ChangeRequest, extra: string, context: Change
       return `Settled: your ${extra} extra went toward what you owed GRIDGO, so no transfer was sent for it.`;
     }
     // GRIDGO nets what the shop owes before it sends; the read carries no net figure.
+    if (finished) return `GRIDGO paid your ${extra} extra. Money shows the transfer it was part of.`;
     return `Paid: GRIDGO paid your ${extra} extra separately from the cash. Money shows the transfer it was part of.`;
   }
   if (cancelled) {
@@ -362,6 +364,8 @@ function appliedExtraLine(request: ChangeRequest, extra: string, context: Change
   }
   if (paused) return `Paused: nothing is paid for this ${extra} extra while GRIDGO reviews ${PAUSE_REASON[paused]}.`;
   if (shopPaidInCash) {
+    // The client paid online. Job completion alone cannot confirm a transfer to the shop.
+    if (finished) return `The client paid the ${extra} extra online.`;
     return `Waiting: GRIDGO confirmed the client's online payment and pays you the ${extra} extra separately from the cash.`;
   }
   return `${extra} extra for your shop, paid with your last payout part.`;
