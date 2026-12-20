@@ -10,7 +10,7 @@ import { missedAtLabel, type MissedCall } from "@/lib/orderCall";
  * job while calling is still open, and gone once any later call happens.
  * Call back is charcoal: the job's own next step keeps the yellow.
  */
-export function MissedCallNotice({ missed, onCallBack }: { missed: MissedCall; onCallBack: () => void }) {
+export function MissedCallNotice({ missed, arrived, onCallBack }: { missed: MissedCall; arrived: boolean; onCallBack: () => void }) {
   const colors = useThemeColors();
   return (
     <View className="gg-card gap-3" testID="missed-call-notice">
@@ -21,7 +21,7 @@ export function MissedCallNotice({ missed, onCallBack }: { missed: MissedCall; o
         <View className="min-w-0 flex-1 gap-0.5">
           <Text className="text-body-lg font-medium text-text-primary">{missed.title}</Text>
           <Text className="text-caption text-text-muted">
-            {missedAtLabel(missed.at)}. The rider is on the way to collect this job.
+            {missedAtLabel(missed.at)}. {arrived ? "The rider has arrived." : "The rider is on the way to collect this job."}
           </Text>
         </View>
       </View>

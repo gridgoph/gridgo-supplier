@@ -624,6 +624,22 @@ describe("job workspace with a rider collecting it", () => {
     expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/messages", params: { id: "ord_1" } });
   });
 
+  it("shows the saved arrival in both the counter panel and the pickup brief", async () => {
+    (getOrder as jest.Mock).mockResolvedValue(riderOnTheWay({
+      handoverFlow: "rider_packs",
+      riderArrivedAtShopAt: "2026-12-20T08:00:00Z",
+    }));
+    await render(<JobWorkspaceScreen />);
+
+    const counter = await screen.findByTestId("rider-packing");
+    expect(within(counter).getByText("Rider has arrived")).toBeTruthy();
+    const pickup = screen.getByTestId("job-brief-handoff");
+    expect(within(pickup).getByText("Rider has arrived")).toBeTruthy();
+    expect(within(pickup).getByText("Message Jun")).toBeTruthy();
+    expect(within(pickup).queryByTestId("rider-approach")).toBeNull();
+    expect(screen.queryByText(/on the way|min away/i)).toBeNull();
+  });
+
   it("drops the map once the rider has it, and keeps the conversation", async () => {
     (getOrder as jest.Mock).mockResolvedValue(riderOnTheWay({ state: "picked_up" }));
     await render(<JobWorkspaceScreen />);

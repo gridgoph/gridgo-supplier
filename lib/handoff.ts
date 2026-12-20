@@ -37,9 +37,16 @@ export type Custody = {
   nextActor: "You" | "Rider" | "Operations" | "Client";
 };
 
+type CustodyOrder = Pick<Order, "state" | "riderId" | "pickupChecklist" | "riderArrivedAtShopAt"> &
+  Partial<Pick<Order, "handoverFlow" | "shopHandover" | "supplierId">>;
+
+/** Arrival changes the pickup wording. Only confirmed pickup changes custody. */
+export function riderPickupLabel(arrivedAt?: string | null): string {
+  return arrivedAt ? "Rider has arrived" : "Rider on the way";
+}
+
 export function custodyForOrder(
-  order: Pick<Order, "state" | "riderId" | "pickupChecklist"> &
-    Partial<Pick<Order, "handoverFlow" | "shopHandover" | "supplierId">>,
+  order: CustodyOrder,
   /** GRIDGO's dispatch is closed (`lib/dispatchHours.ts`), so no rider has been told yet. */
   { dispatchClosed = false }: { dispatchClosed?: boolean } = {},
 ): Custody {
@@ -70,11 +77,10 @@ export function custodyForOrder(
     case "rider_assigned":
       return {
         state: "rider_assigned",
-        label: "Rider on the way",
+        label: riderPickupLabel(order.riderArrivedAtShopAt),
         tone: "info",
         icon: "clock",
-        detail:
-          "A rider has accepted and is travelling to your shop. The rider counts every piece and runs the six pickup checks together with you at the counter, then records the result before the package leaves.",
+        detail: `${order.riderArrivedAtShopAt ? "" : "A rider has accepted and is travelling to your shop. "}The rider counts every piece and runs the six pickup checks together with you at the counter, then records the result before the package leaves.`,
         nextActor: "Rider",
       };
     case "picked_up":
@@ -122,8 +128,7 @@ export function custodyForOrder(
  * words already hold (with the rider, delivered).
  */
 function riderPacksCustody(
-  order: Pick<Order, "state" | "riderId" | "pickupChecklist"> &
-    Partial<Pick<Order, "handoverFlow" | "shopHandover" | "supplierId">>,
+  order: CustodyOrder,
   dispatchClosed: boolean,
 ): Custody | null {
   const counter = riderPacking(order);
@@ -165,7 +170,7 @@ function riderPacksCustody(
       }
       return {
         state: "rider_assigned",
-        label: "Rider on the way",
+        label: riderPickupLabel(order.riderArrivedAtShopAt),
         tone: "info",
         icon: "clock",
         detail:

@@ -396,6 +396,8 @@ export type Order = {
   clientId: string;
   supplierId: string | null;
   riderId: string | null;
+  /** Current assignment's at_shop timestamp. Older servers omit it. */
+  riderArrivedAtShopAt?: string | null;
   state: string;
   productId: string;
   title: string;

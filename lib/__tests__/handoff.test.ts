@@ -14,6 +14,21 @@ describe("custodyForOrder", () => {
     expect(custody.nextActor).toBe("Rider");
   });
 
+  it.each(["legacy", "rider_packs"] as const)("uses the current assignment's arrival for %s", (handoverFlow) => {
+    const assigned = { state: "rider_assigned", riderId: "user_rider", handoverFlow };
+    expect(custodyForOrder(assigned).label).toBe("Rider on the way");
+    expect(custodyForOrder({ ...assigned, riderArrivedAtShopAt: null }).label).toBe("Rider on the way");
+
+    const arrived = { ...assigned, riderArrivedAtShopAt: "2026-12-20T08:00:00Z" };
+    expect(custodyForOrder(arrived)).toMatchObject({
+      label: "Rider has arrived",
+      state: "rider_assigned",
+      nextActor: "Rider",
+    });
+    expect(custodyForOrder(arrived).detail).not.toMatch(/travelling|when the rider arrives/i);
+    expect(custodyForOrder({ ...arrived, state: "picked_up" }).state).toBe("with_rider");
+  });
+
   it("only says the rider has it once the pickup is confirmed", () => {
     expect(custodyForOrder({ state: "picked_up", riderId: "user_rider" }).state).toBe(
       "with_rider",

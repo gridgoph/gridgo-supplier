@@ -271,6 +271,7 @@ export default function JobWorkspaceScreen() {
         {riderOnTheWay ? (
           <RiderApproachPanel
             orderId={job.id}
+            arrived={Boolean(job.riderArrivedAtShopAt)}
             shopPin={job.pickup ?? null}
             riderFirstName={pickupChat?.riderFirstName ?? null}
             onPickedUp={() => void reload()}
@@ -432,7 +433,7 @@ export default function JobWorkspaceScreen() {
         {/* The rider tried to reach the shop: said before anything else on the job. */}
         {missedCall ? (
           <View className="mt-6">
-            <MissedCallNotice missed={missedCall} onCallBack={callRider} />
+            <MissedCallNotice missed={missedCall} arrived={Boolean(job.riderArrivedAtShopAt)} onCallBack={callRider} />
           </View>
         ) : null}
 

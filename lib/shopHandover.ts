@@ -183,7 +183,7 @@ export const COUNTER_SEQUENCE: { id: CounterStep; title: string; detail: string 
     id: "check",
     title: "The rider checks the unpacked products",
     detail:
-      "Keep everything unpacked. The rider counts every piece, checks it against the spec and for visible defects, looks over your packing materials, and checks that no invoice or receipt goes in.",
+      "The rider counts every piece, checks it against the spec and for visible defects, looks over your packing materials, and checks that no invoice or receipt goes in.",
   },
   {
     id: "pack",
