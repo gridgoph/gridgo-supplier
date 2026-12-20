@@ -8,7 +8,6 @@ import { changeNotice, changeStatusLabel, type ChangeMoneyContext, type ChangeRe
 
 type Props = {
   request: ChangeRequest;
-  finished?: boolean;
   /** The job's other requests, oldest first, said in one line each. */
   earlier?: ChangeRequest[];
   /** The line's colour reading as GRIDGO measured it, for "was" beside each corrected page. */
@@ -26,7 +25,6 @@ type Props = {
  */
 export function ChangeRequestPanel({
   request,
-  finished = false,
   earlier = [],
   originalColour = null,
   money = {},
@@ -39,9 +37,7 @@ export function ChangeRequestPanel({
       </View>
       <View className="gap-1">
         <Text className="text-body-lg font-medium text-text-primary">{notice.title}</Text>
-        {finished && request.status === "applied" ? null : (
-          <Text className="text-body text-text-secondary">{notice.body}</Text>
-        )}
+        {notice.body ? <Text className="text-body text-text-secondary">{notice.body}</Text> : null}
       </View>
       <View className="gap-2 rounded-field border border-outline bg-surface-variant p-3">
         {request.originalInstructions ? (

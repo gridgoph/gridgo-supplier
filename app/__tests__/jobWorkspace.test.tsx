@@ -569,7 +569,7 @@ describe("job workspace late production", () => {
 describe("approved changes on the job", () => {
   afterEach(() => jest.clearAllMocks());
 
-  it.each(["production", "completed", "payout_released"])("keeps the record but only instructs active work (%s)", async (state) => {
+  it.each(["production", "picked_up", "completed", "payout_released"])("keeps the record but only instructs active work (%s)", async (state) => {
     (getOrder as jest.Mock).mockResolvedValue(job({
       state,
       paymentMethod: "counter_cash",
@@ -591,7 +591,7 @@ describe("approved changes on the job", () => {
     if (state === "production") {
       expect(card.getByText(/Make the job with this change/)).toBeTruthy();
     } else {
-      expect(screen.getByText("Job finished")).toBeTruthy();
+      if (state !== "picked_up") expect(screen.getByText("Job finished")).toBeTruthy();
       expect(card.queryByText(/Make the job with this change|part of what you agreed to make/)).toBeNull();
     }
   });

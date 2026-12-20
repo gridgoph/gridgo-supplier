@@ -560,7 +560,6 @@ export default function JobWorkspaceScreen() {
           <View className="mt-6">
             <ChangeRequestPanel
               request={change}
-              finished={Boolean(finish)}
               earlier={earlierChanges}
               originalColour={readColourQuote(
                 job.productionItems?.find((item) => item.id === change.lineItemId)?.colourPricing,

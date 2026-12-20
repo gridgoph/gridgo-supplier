@@ -43,6 +43,11 @@ const DONE_STATES = new Set(["delivered", "issue_window_open", "completed", "pay
 const time = (value: unknown): string | null =>
   typeof value === "string" && value.trim() && !Number.isNaN(new Date(value).getTime()) ? value : null;
 
+/** The shop has no fulfilment work left, even if settlement is still pending. */
+export function isFulfilmentOver(state: string): boolean {
+  return state === "cancelled" || DONE_STATES.has(state);
+}
+
 function firstTimeline(order: FinishShape, states: Set<string>): string | null {
   const rows = Array.isArray(order.timeline) ? order.timeline : [];
   for (const row of rows) {
@@ -76,11 +81,10 @@ function finish(kind: JobFinish["kind"], at: string | null): JobFinish {
  * live work keeps its due date, and a refund-stopped job its refund notice.
  */
 export function jobFinish(order: FinishShape): JobFinish | null {
+  if (!isFulfilmentOver(order.state)) return null;
   if (order.state === "cancelled") {
     return finish("cancelled", time(order.cancelledAt) ?? firstTimeline(order, new Set(["cancelled"])));
   }
-  // A refund that stopped the job before delivery is not a delivery: its own notice speaks.
-  if (!DONE_STATES.has(order.state)) return null;
   const last = trackerOf(order)?.steps.at(-1);
   const trackerAt = last && (last.key === "delivered" || last.key === "picked_up") ? last.at : null;
   const at =
