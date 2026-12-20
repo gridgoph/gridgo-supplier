@@ -8,6 +8,7 @@ import { changeNotice, changeStatusLabel, type ChangeMoneyContext, type ChangeRe
 
 type Props = {
   request: ChangeRequest;
+  finished?: boolean;
   /** The job's other requests, oldest first, said in one line each. */
   earlier?: ChangeRequest[];
   /** The line's colour reading as GRIDGO measured it, for "was" beside each corrected page. */
@@ -23,7 +24,13 @@ type Props = {
  * the chip, with the client's note it answers muted above it. The reason is the
  * shop's own words, repeated so it can see what the client read.
  */
-export function ChangeRequestPanel({ request, earlier = [], originalColour = null, money = {} }: Props) {
+export function ChangeRequestPanel({
+  request,
+  finished = false,
+  earlier = [],
+  originalColour = null,
+  money = {},
+}: Props) {
   const notice = changeNotice(request, money);
   return (
     <View className="gg-card gap-3" testID="change-request">
@@ -32,7 +39,9 @@ export function ChangeRequestPanel({ request, earlier = [], originalColour = nul
       </View>
       <View className="gap-1">
         <Text className="text-body-lg font-medium text-text-primary">{notice.title}</Text>
-        <Text className="text-body text-text-secondary">{notice.body}</Text>
+        {finished && request.status === "applied" ? null : (
+          <Text className="text-body text-text-secondary">{notice.body}</Text>
+        )}
       </View>
       <View className="gap-2 rounded-field border border-outline bg-surface-variant p-3">
         {request.originalInstructions ? (

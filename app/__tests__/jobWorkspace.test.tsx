@@ -566,6 +566,37 @@ describe("job workspace late production", () => {
   });
 });
 
+describe("approved changes on the job", () => {
+  afterEach(() => jest.clearAllMocks());
+
+  it.each(["production", "completed", "payout_released"])("keeps the record but only instructs active work (%s)", async (state) => {
+    (getOrder as jest.Mock).mockResolvedValue(job({
+      state,
+      paymentMethod: "counter_cash",
+      payoutMilestones: [],
+      changeRequests: [{
+        id: "change_1", status: "applied", proposedSpec: "Matte finish", reason: "Reduce glare",
+        extraPrincipalMinor: 5000,
+      }],
+    }));
+    await render(<JobWorkspaceScreen />);
+
+    const card = within(await screen.findByTestId("change-request"));
+    expect(card.getByText("Approved")).toBeTruthy();
+    expect(card.getByText("Matte finish")).toBeTruthy();
+    expect(card.getByText("Reduce glare")).toBeTruthy();
+    expect(card.getByTestId("change-request-money")).toHaveTextContent(
+      "Waiting: GRIDGO confirmed the client's online payment and pays you the ₱50.00 extra separately from the cash.",
+    );
+    if (state === "production") {
+      expect(card.getByText(/Make the job with this change/)).toBeTruthy();
+    } else {
+      expect(screen.getByText("Job finished")).toBeTruthy();
+      expect(card.queryByText(/Make the job with this change|part of what you agreed to make/)).toBeNull();
+    }
+  });
+});
+
 describe("job workspace due date", () => {
   afterEach(() => jest.clearAllMocks());
 
