@@ -323,7 +323,7 @@ export default function HandoffScreen() {
           ? `Dispatch is closed. ${closedLine}`
           : receiptGate
           ? "Before a rider is called, attach a scan of your own receipt or invoice for this order."
-          : newer && !held && !counterIssue
+          : newer && !held && !counterIssue && !counter
           ? step
             ? `${expressReady ? "Express jobs need no photos before they are ready." : "GRIDGO approved your finished products."}${closedLine ? ` ${closedLine}` : ""}`
             : sendFinished

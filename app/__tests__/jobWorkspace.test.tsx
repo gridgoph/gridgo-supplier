@@ -566,6 +566,39 @@ describe("job workspace late production", () => {
   });
 });
 
+describe("approved changes on the job", () => {
+  afterEach(() => jest.clearAllMocks());
+
+  it.each(["production", "picked_up", "completed", "payout_released"])("keeps the record but only instructs active work (%s)", async (state) => {
+    (getOrder as jest.Mock).mockResolvedValue(job({
+      state,
+      paymentMethod: "counter_cash",
+      payoutMilestones: [],
+      changeRequests: [{
+        id: "change_1", status: "applied", proposedSpec: "Matte finish", reason: "Reduce glare",
+        extraPrincipalMinor: 5000,
+      }],
+    }));
+    await render(<JobWorkspaceScreen />);
+
+    const card = within(await screen.findByTestId("change-request"));
+    expect(card.getByText("Approved")).toBeTruthy();
+    expect(card.getByText("Matte finish")).toBeTruthy();
+    expect(card.getByText("Reduce glare")).toBeTruthy();
+    expect(card.getByTestId("change-request-money")).toHaveTextContent(
+      state === "production" || state === "picked_up"
+        ? "Waiting: GRIDGO confirmed the client's online payment and pays you the ₱50.00 extra separately from the cash."
+        : "The client paid the ₱50.00 extra online.",
+    );
+    if (state === "production") {
+      expect(card.getByText(/Make the job with this change/)).toBeTruthy();
+    } else {
+      if (state !== "picked_up") expect(screen.getByText("Job finished")).toBeTruthy();
+      expect(card.queryByText(/Make the job with this change|part of what you agreed to make/)).toBeNull();
+    }
+  });
+});
+
 describe("job workspace due date", () => {
   afterEach(() => jest.clearAllMocks());
 
@@ -622,6 +655,22 @@ describe("job workspace with a rider collecting it", () => {
 
     await fireEvent.press(within(pickup).getByTestId("pickup-chat-row"));
     expect(router.push).toHaveBeenCalledWith({ pathname: "/job/[id]/messages", params: { id: "ord_1" } });
+  });
+
+  it("shows the saved arrival in both the counter panel and the pickup brief", async () => {
+    (getOrder as jest.Mock).mockResolvedValue(riderOnTheWay({
+      handoverFlow: "rider_packs",
+      riderArrivedAtShopAt: "2026-12-20T08:00:00Z",
+    }));
+    await render(<JobWorkspaceScreen />);
+
+    const counter = await screen.findByTestId("rider-packing");
+    expect(within(counter).getByText("Rider has arrived")).toBeTruthy();
+    const pickup = screen.getByTestId("job-brief-handoff");
+    expect(within(pickup).getByText("Rider has arrived")).toBeTruthy();
+    expect(within(pickup).getByText("Message Jun")).toBeTruthy();
+    expect(within(pickup).queryByTestId("rider-approach")).toBeNull();
+    expect(screen.queryByText(/on the way|min away/i)).toBeNull();
   });
 
   it("drops the map once the rider has it, and keeps the conversation", async () => {

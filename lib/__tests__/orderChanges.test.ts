@@ -233,6 +233,21 @@ describe("change requests", () => {
     expect(changeNotice(request({ status: "applied" })).body).toMatch(/with this change/);
   });
 
+  it.each([
+    "picked_up", "out_for_delivery", "awaiting_collection", "delivered",
+    "issue_window_open", "completed", "payout_released", "cancelled",
+  ])("keeps the change record without production instructions at %s", (state) => {
+    for (const status of ["pending", "pending_payment", "pending_confirmation", "applied", "declined", "closed"]) {
+      const change = request({ status });
+      const active = changeNotice(change, changeMoneyContext({ state: "production" }));
+      const past = changeNotice(change, changeMoneyContext({ state }));
+      expect(active.body).toBeTruthy();
+      expect(past.body).toBeNull();
+      expect(past.chip).toEqual(active.chip);
+      expect(past.title).toBe(active.title);
+    }
+  });
+
   it("says the shop's own extra and when it is paid, never as money that has moved", () => {
     expect(changeNotice(request()).money).toBe("₱320.00 extra for your shop if the client pays for the change.");
     expect(changeNotice(request({ status: "applied", payout: { status: "pending", amountMinor: 32000 } })).money).toBe(
@@ -278,6 +293,21 @@ describe("change requests", () => {
     expect(changeNotice(request({ status: "applied", payout: { status: "pending", amountMinor: 32000 } }), { shopPaidInCash: false }).money).toBe(
       "₱320.00 extra for your shop, paid with your last payout part.",
     );
+  });
+
+  it("distinguishes a finished job's online extra from the shop's payout", () => {
+    const context = changeMoneyContext({ state: "completed", paymentMethod: "counter_cash" });
+    const applied = request({ status: "applied" });
+    const pending = request({ status: "applied", payout: { status: "pending", amountMinor: 32000 } });
+    const released = request({ status: "applied", payout: { status: "released", amountMinor: 32000 } });
+    for (const change of [applied, pending]) {
+      expect(changeNotice(change, context).money).toBe("The client paid the ₱320.00 extra online.");
+    }
+    expect(changeNotice(released, context).money).toBe(
+      "GRIDGO paid your ₱320.00 extra. Money shows the transfer it was part of.",
+    );
+    expect(changeNotice(pending, { ...context, paused: "refund" }).money).toMatch(/^Paused/);
+    expect(changeNotice(pending, { ...context, jobState: "picked_up" }).money).toMatch(/^Waiting/);
   });
 
   it("says a zero-cash offset sent no transfer", () => {
@@ -334,7 +364,7 @@ describe("change requests", () => {
 
   it("reads the job's own fields into the extra's context", () => {
     const base = { state: "production", supplierId: "sup_1", paymentMethod: "counter_cash" } as const;
-    expect(changeMoneyContext(base)).toEqual({ shopPaidInCash: true, cancelled: false, supplierId: "sup_1", paused: null });
+    expect(changeMoneyContext(base)).toEqual({ jobState: "production", shopPaidInCash: true, cancelled: false, supplierId: "sup_1", paused: null });
     expect(changeMoneyContext({ ...base, state: "cancelled" }).cancelled).toBe(true);
     expect(changeMoneyContext({ ...base, refundHold: true, payoutHold: true }).paused).toBe("refund");
     expect(changeMoneyContext({ ...base, payoutHold: true }).paused).toBe("report");

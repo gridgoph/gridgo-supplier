@@ -3,6 +3,7 @@ import type { StatusIconName, StatusTone } from "@/components/StatusChip";
 import { acceptWindow } from "@/lib/acceptWindow";
 import { isAwaitingPrices } from "@/lib/askPrice";
 import { awaitsCounterCode, fileReplacement, isExpressDocumentOrder, usesPickupPin } from "@/lib/expressOrder";
+import { riderPickupLabel } from "@/lib/handoff";
 import { CURRENT_PAYOUT_PLAN, milestoneDefinition, nextShopProof } from "@/lib/milestones";
 import { counterCheck, presentCheckCodes } from "@/lib/pickupCheck";
 import { needsPackingPhoto } from "@/lib/packingPhoto";
@@ -163,6 +164,7 @@ export function presentJobStatus(
     | "title"
     | "timeline"
     | "pickupChecklist"
+    | "riderArrivedAtShopAt"
     | "pickupCountItems"
     | "refundHold"
     | "refundDisposition"
@@ -197,9 +199,12 @@ export function presentJobStatus(
   if (awaitsCounterCode(order)) return { label: "Ready for the client", tone: "success", icon: "circle-check" };
   // An Express job GRIDGO would take as ready has no photos under review.
   if (expressReadyNow(order)) return presentOrderState(order.state, order);
-  return ridersPack(order)
-    ? presentRiderPacksStatus(order) ?? presentOrderState(order.state, order)
-    : presentOrderState(order.state, order);
+  const counterStatus = ridersPack(order) ? presentRiderPacksStatus(order) : null;
+  if (counterStatus) return counterStatus;
+  if (order.state === "rider_assigned" && order.riderArrivedAtShopAt) {
+    return { label: riderPickupLabel(order.riderArrivedAtShopAt), tone: "info", icon: "circle-check" };
+  }
+  return presentOrderState(order.state, order);
 }
 
 /**
@@ -687,6 +692,7 @@ export function waitingOn(
   state: string,
   plan: PayoutPlanVersion = CURRENT_PAYOUT_PLAN,
   flow: HandoverFlow = "legacy",
+  riderArrivedAtShopAt?: string | null,
 ): { title: string; body: string } {
   if (flow === "rider_packs") {
     const newer = riderPacksWaiting(state);
@@ -722,8 +728,10 @@ export function waitingOn(
       };
     case "rider_assigned":
       return {
-        title: "Rider on the way",
-        body: "When the rider arrives, run the six pickup checks together at the counter. The rider records them in their app; the package leaves only after all six pass.",
+        title: riderPickupLabel(riderArrivedAtShopAt),
+        body: flow === "rider_packs"
+          ? "Keep the products unpacked and your packing materials ready. The rider checks the unpacked products first, then you pack in front of them and sign on their phone."
+          : `${riderArrivedAtShopAt ? "Run" : "When the rider arrives, run"} the six pickup checks together at the counter. The rider records them in their app; the package leaves only after all six pass.`,
       };
     case "picked_up":
     case "out_for_delivery":
@@ -772,11 +780,6 @@ function riderPacksWaiting(state: string): { title: string; body: string } | nul
         title: "Waiting on a rider",
         body: `Riders have been notified. ${DO_NOT_PACK_YET}`,
       };
-    case "rider_assigned":
-      return {
-        title: "Rider on the way",
-        body: "Keep the products unpacked and your packing materials ready. The rider checks the unpacked products first, then you pack in front of them and sign on their phone.",
-      };
     default:
       return null;
   }
@@ -787,7 +790,7 @@ function riderPacksWaiting(state: string): { title: string; body: string } | nul
  * the counter's current step when a rider is there on the newer one.
  */
 export function waitingOnJob(
-  order: Pick<Order, "state" | "handoverFlow" | "shopHandover" | "pickupChecklist"> &
+  order: Pick<Order, "state" | "handoverFlow" | "shopHandover" | "pickupChecklist" | "riderArrivedAtShopAt"> &
     Partial<Pick<Order, "supplierId" | "riderId" | "heldPayment">>,
   plan: PayoutPlanVersion = CURRENT_PAYOUT_PLAN,
 ): { title: string; body: string } {
@@ -816,7 +819,7 @@ export function waitingOnJob(
       body: "Keep the products unpacked until every check passes. Then you pack in front of the rider and sign on their phone.",
     };
   }
-  return waitingOn(order.state, plan, handoverFlowOf(order));
+  return waitingOn(order.state, plan, handoverFlowOf(order), order.riderArrivedAtShopAt);
 }
 
 /** Timeline row label — actor-facing, never the raw user id alone. */

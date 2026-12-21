@@ -261,6 +261,23 @@ describe("the newer handover", () => {
     await view.unmount();
   });
 
+  it.each([
+    [null, "Rider on the way"],
+    ["2026-12-20T08:00:00Z", "Rider has arrived"],
+  ])("shows one unpacking instruction on the handoff with arrival %s", async (riderArrivedAtShopAt, title) => {
+    mockJob = {
+      ...mockJob,
+      state: "rider_assigned",
+      riderId: "rider",
+      riderArrivedAtShopAt,
+      handoverFlow: "rider_packs",
+      shopHandover: {},
+    };
+    await render(<HandoffScreen />);
+    expect(within(screen.getByTestId("rider-packing")).getByText(title)).toBeTruthy();
+    expect(screen.getAllByText(/Keep (the products|everything) unpacked/)).toHaveLength(1);
+  });
+
   it("walks the counter: pack in front of the rider once the unpacked check passed", async () => {
     mockJob = {
       ...mockJob,
@@ -269,6 +286,7 @@ describe("the newer handover", () => {
       state: "rider_assigned",
       handoverFlow: "rider_packs",
       shopHandover: {},
+      riderArrivedAtShopAt: "2026-10-15T04:55:00.000Z",
       pickupChecklist: { status: "inspected", inspectionId: "i1", completedAt: "2026-10-15T05:00:00.000Z" },
     };
     const view = await render(<HandoffScreen />);

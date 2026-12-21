@@ -1,4 +1,5 @@
 import type { Notification, Order, ProductionItem } from "@/lib/api";
+import { isFulfilmentOver } from "@/lib/jobFinish";
 import { formatPhp } from "@/lib/money";
 import { orderProductionItems } from "@/lib/productionSpecs";
 import { readColourQuote, type ColourQuote } from "@/lib/colourPricing";
@@ -276,7 +277,7 @@ export function changeReasonError(value: string): string | null {
 export type ChangeNotice = {
   chip: { label: string; tone: StatusTone; icon: StatusIconName };
   title: string;
-  body: string;
+  body: string | null;
   /** What the extra means for the shop's money, when there is one. */
   money: string | null;
 };
@@ -289,6 +290,8 @@ export type ExtraPause = "refund" | "report" | "cash_problem";
  * from the Owner's read; every field defaults to the plain active job.
  */
 export type ChangeMoneyContext = {
+  /** The card keeps its record after pickup, without instructions to make the job. */
+  jobState?: string;
   /**
    * The shop takes this job's base in cash (`shopPaidInCash` in
    * `lib/payment.ts`). GRIDGO then pays an extra the client paid online alone,
@@ -320,6 +323,7 @@ export function changeMoneyContext(
 ): ChangeMoneyContext {
   const cash = isRecord(order.cash) ? order.cash : null;
   return {
+    jobState: order.state,
     shopPaidInCash: shopPaidInCash(order),
     cancelled: order.state === "cancelled",
     supplierId: order.supplierId ?? null,
@@ -338,6 +342,7 @@ const OFFSET = "verification-offset:";
 function appliedExtraLine(request: ChangeRequest, extra: string, context: ChangeMoneyContext): string {
   const { shopPaidInCash = false, cancelled = false, supplierId = null, paused = null } = context;
   const payout = request.payout?.status;
+  const finished = context.jobState && isFulfilmentOver(context.jobState);
   // Owed to nobody automatically (gridgo-api `src/cash-order-extras.js`): say so before any state.
   if (request.supplierId && supplierId && request.supplierId !== supplierId) {
     return `The shop that had this job before agreed this ${extra} extra. It is not added to your pay; Operations decides on it.`;
@@ -349,6 +354,7 @@ function appliedExtraLine(request: ChangeRequest, extra: string, context: Change
       return `Settled: your ${extra} extra went toward what you owed GRIDGO, so no transfer was sent for it.`;
     }
     // GRIDGO nets what the shop owes before it sends; the read carries no net figure.
+    if (finished) return `GRIDGO paid your ${extra} extra. Money shows the transfer it was part of.`;
     return `Paid: GRIDGO paid your ${extra} extra separately from the cash. Money shows the transfer it was part of.`;
   }
   if (cancelled) {
@@ -358,6 +364,8 @@ function appliedExtraLine(request: ChangeRequest, extra: string, context: Change
   }
   if (paused) return `Paused: nothing is paid for this ${extra} extra while GRIDGO reviews ${PAUSE_REASON[paused]}.`;
   if (shopPaidInCash) {
+    // The client paid online. Job completion alone cannot confirm a transfer to the shop.
+    if (finished) return `The client paid the ${extra} extra online.`;
     return `Waiting: GRIDGO confirmed the client's online payment and pays you the ${extra} extra separately from the cash.`;
   }
   return `${extra} extra for your shop, paid with your last payout part.`;
@@ -389,49 +397,54 @@ export function extraPaidWhenLine({ shopPaidInCash = false }: ChangeMoneyContext
 
 /** Where a request stands, in the shop's words. */
 export function changeNotice(request: ChangeRequest, context: ChangeMoneyContext = {}): ChangeNotice {
-  const money = extraLine(request, context);
+  const copy = changeCopy(request);
+  const state = context.jobState;
+  const pastProduction =
+    state && (isFulfilmentOver(state) || ["picked_up", "out_for_delivery", "awaiting_collection"].includes(state));
+  return {
+    ...copy,
+    body: pastProduction ? null : copy.body,
+    money: extraLine(request, context),
+  };
+}
+
+function changeCopy(request: ChangeRequest): Omit<ChangeNotice, "money"> {
   switch (request.status) {
     case "pending":
       return {
         chip: { label: "Waiting for the client", tone: "info", icon: "clock" },
         title: "You asked for a change",
         body: "The client approves or declines it. Until they approve, make the job as ordered.",
-        money,
       };
     case "pending_payment":
       return {
         chip: { label: "Approved, waiting for payment", tone: "info", icon: "banknote" },
         title: "The client approved the change",
         body: "They still have to pay for it. Keep making the job as ordered until GRIDGO confirms their payment.",
-        money,
       };
     case "pending_confirmation":
       return {
         chip: { label: "Payment being checked", tone: "info", icon: "clock" },
         title: "The client paid for the change",
         body: "GRIDGO is checking the payment. Keep making the job as ordered until it is confirmed.",
-        money,
       };
     case "applied":
       return {
         chip: { label: "Approved", tone: "success", icon: "circle-check" },
         title: "The change is agreed",
         body: "Make the job with this change. It is now part of what you agreed to make.",
-        money,
       };
     case "declined":
       return {
         chip: { label: "Declined", tone: "warning", icon: "circle-x" },
         title: "The client declined the change",
         body: "Keep making the job as ordered. If you cannot, report a problem with this job.",
-        money,
       };
     case "closed":
       return {
         chip: { label: "Closed", tone: "neutral", icon: "circle-x" },
         title: "This request closed without a change",
         body: "The job moved on before it was settled. Make it as ordered.",
-        money,
       };
   }
 }

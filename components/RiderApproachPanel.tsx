@@ -16,6 +16,7 @@ const MAP_HEIGHT = 220;
 
 type Props = {
   orderId: string;
+  arrived?: boolean;
   /** The shop's own pin on the job, until GRIDGO's answer names it. */
   shopPin?: { lat: number; lng: number } | null;
   riderFirstName: string | null;
@@ -32,7 +33,7 @@ type Props = {
  * rider to the client. The freshness is said as a chip in words, so a faded
  * pin is never the only sign that a position is old.
  */
-export function RiderApproachPanel({ orderId, shopPin, riderFirstName, onPickedUp }: Props) {
+export function RiderApproachPanel({ orderId, arrived, shopPin, riderFirstName, onPickedUp }: Props) {
   const colors = useThemeColors();
   const theme = useThemeName();
   const now = useNow(5_000);
@@ -88,7 +89,8 @@ export function RiderApproachPanel({ orderId, shopPin, riderFirstName, onPickedU
     [post],
   );
 
-  if (unavailable) return null;
+  // Keep listening for pickup, but never show a travel estimate after the saved arrival.
+  if (unavailable || arrived) return null;
 
   const mapLabel = riderFirstName
     ? `Map of ${riderFirstName}'s way to your shop`
