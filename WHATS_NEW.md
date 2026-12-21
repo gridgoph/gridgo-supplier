@@ -21,6 +21,17 @@ Changes that have merged but are not released yet. Each one is a file in [`whats
 
 <!-- CI adds each release below this line. -->
 
+## 1.0.834 (Fix)
+
+- Money keeps your Month tap while refreshing, reloads balances on Try again, and holds space while balances first load.
+- On cash jobs, an approved extra now says GRIDGO pays it to you separately, and whether it is paid yet.
+- Accept this job no longer says the client paid before they have; cash jobs say cash is paid at pickup or delivery.
+- Delivered, paid-out and cancelled jobs move to Finished in All jobs and show when they were delivered.
+- A refused pickup PIN now shows right under the PIN boxes and scrolls into view, even at large text.
+- On a job card at large text, the status chip moves under the title instead of cutting it short.
+- A long order number now wraps inside its tag on a job card instead of running past it.
+- In Schedule at large text, a job's time moves above it so its name and tags show in full.
+
 ## 1.0.799 (Fix)
 
 - Invites open the right shop. Switch shops from Team and finish password checks without leaving the app.
