@@ -11,6 +11,8 @@ type Props = {
   testID?: string;
 };
 
+const GROWS = { height: "auto", minHeight: 44, paddingVertical: 10 } as const;
+
 /**
  * Every action that is not the screen's primary one.
  *
@@ -26,19 +28,20 @@ export function SecondaryButton({ label, accessibilityLabel, onPress, disabled, 
       accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: Boolean(disabled) }}
       className={[
-        "gg-btn-secondary",
-        hint ? "h-auto min-h-14 flex-col gap-0 py-2" : "",
+        hint ? "gg-btn-bilingual border border-outline bg-surface" : "gg-btn-secondary",
         disabled ? "gg-disabled" : "",
       ]
         .filter(Boolean)
         .join(" ")}
+      // A label that wraps at large text grows the button instead of being cut by its fixed 44 pt row.
+      style={hint ? undefined : GROWS}
     >
       {({ pressed }) => (
         <>
-          <Text className={hint ? "text-body-lg font-bold text-text-primary" : "text-button text-text-primary"}>
+          <Text className={hint ? "self-stretch text-center text-body-lg font-bold text-text-primary" : "grow shrink text-center text-button text-text-primary"}>
             {label}
           </Text>
-          {hint ? <Text className="text-caption text-text-secondary">{hint}</Text> : null}
+          {hint ? <Text className="self-stretch text-center text-caption text-text-secondary">{hint}</Text> : null}
           {pressed ? <View className="gg-pressed absolute inset-0 rounded-field" /> : null}
         </>
       )}

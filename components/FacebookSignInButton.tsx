@@ -19,14 +19,12 @@ export function FacebookSignInButton({ onPress, disabled }: Props) {
       accessibilityRole="button"
       accessibilityLabel="Continue with Facebook"
       accessibilityState={{ disabled: Boolean(disabled) }}
-      className={disabled ? "gg-btn-secondary gg-disabled" : "gg-btn-secondary"}
+      className={disabled ? "gg-btn-provider gg-disabled" : "gg-btn-provider"}
     >
       {({ pressed }) => (
         <>
-          <View className="flex-row items-center justify-center gap-3">
-            <FacebookMark />
-            <Text className="text-button text-text-primary">Continue with Facebook</Text>
-          </View>
+          <FacebookMark />
+          <Text className="min-w-0 shrink text-center text-button text-text-primary">Continue with Facebook</Text>
           {pressed ? <View className="gg-pressed absolute inset-0 rounded-field" /> : null}
         </>
       )}

@@ -6,6 +6,7 @@ import { Check, CircleCheck, Lock, Trash2 } from "lucide-react-native";
 import { DigitBoxes } from "@/components/DigitBoxes";
 import { NumberPad } from "@/components/NumberPad";
 import { PinHandOver } from "@/components/express/PinHandOver";
+import { VoucherCashBlockedNotice } from "@/components/express/VoucherCashBlockedNotice";
 import { FlowScreen } from "@/components/FlowScreen";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
@@ -26,6 +27,7 @@ import { useThemeColors } from "@/hooks/useTheme";
 import { formatPhp } from "@/lib/api";
 import { orderReference } from "@/lib/orderReference";
 import { noCashAtCounterLine, workLine } from "@/lib/todo";
+import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
 import { useFileOpens } from "@/store/fileOpens";
 import { isShopStaff, useSession } from "@/store/session";
 
@@ -137,6 +139,7 @@ export default function CounterCodeScreen() {
 
   const view = expressView(job);
   const waiting = awaitsCounterCode(job);
+  const cashBlocked = voucherCashBlocked(job);
 
   // An order the client opted into "I'm on my way" for is handed over with their PIN (report 83C6494A).
   if (job && waiting && usesPickupPin(job)) {
@@ -148,7 +151,7 @@ export default function CounterCodeScreen() {
       loading={loading && !job}
       error={job ? null : error}
       onRetry={() => void reload()}
-      title="Type the client's code"
+      title={cashBlocked ? "Do not hand over" : "Type the client's code"}
       subject={job?.title}
       actionError={actionError}
       footer={
@@ -160,7 +163,9 @@ export default function CounterCodeScreen() {
         ) : null
       }
     >
-      {job && !waiting ? (
+      {job && !waiting && cashBlocked ? (
+        <VoucherCashBlockedNotice blocked={cashBlocked} />
+      ) : job && !waiting ? (
         <Text className="text-body-lg text-text-secondary">
           {view?.pickedUp ? "Already handed over." : "This order is not waiting at your counter."}
         </Text>

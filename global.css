@@ -360,6 +360,16 @@
   @apply h-11 min-w-11 flex-row items-center justify-center gap-2 rounded-field px-4;
 }
 
+/** Two lines (or more when scaled) set the height, without gg-btn's fixed row. */
+@utility gg-btn-bilingual {
+  @apply min-h-14 min-w-11 flex-col items-center justify-center rounded-field px-4 py-2;
+}
+
+/** Allow long sign-in provider names to wrap beside their mark. */
+@utility gg-btn-provider {
+  @apply gg-touch flex-row items-center justify-center gap-3 rounded-field border border-outline bg-surface px-4 py-1;
+}
+
 /** The one primary CTA on a screen or bounded panel. Nothing else is yellow. */
 @utility gg-btn-primary {
   @apply gg-btn bg-action-yellow;

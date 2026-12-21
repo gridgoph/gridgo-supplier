@@ -12,6 +12,7 @@ import { acceptWindow } from "@/lib/acceptWindow";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { expressView, unpaidReplacementOutcome } from "@/lib/expressOrder";
 import { hasSpecialInstructions } from "@/lib/orderChanges";
+import { acceptCashLine } from "@/lib/payment";
 
 type Props = {
   job: api.Order;
@@ -22,8 +23,7 @@ type Props = {
 
 /**
  * Accepting an Express order: the offer as the shop will print it, and two
- * answers. Nothing to quote — the page rate is GRIDGO's, and the client has
- * paid. The client's notes already sit under their files in the print list;
+ * answers. The client's notes already sit under their files in the print list;
  * the tick appears only when there are some, because GRIDGO refuses the
  * acceptance without it.
  */
@@ -66,6 +66,7 @@ export function ExpressAcceptFlow({ job, reload, staff }: Props) {
       onRetry={() => void reload()}
       title="New Express job"
       subject={job.title}
+      lede={expired ? undefined : acceptCashLine(job, "express") ?? undefined}
       actionError={error}
       footer={
         expired ? (

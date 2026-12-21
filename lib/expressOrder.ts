@@ -1,5 +1,6 @@
 import type { Order } from "@/lib/api";
 import { ApiError, apiErrorCode } from "@/lib/apiErrors";
+import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 /**
  * Express document orders (gridgo-api `docs/EXPRESS_API.md`): a client sends
@@ -276,6 +277,8 @@ export function awaitsCounterCode(
   order: Partial<Pick<Order, "orderType" | "expressOrder" | "fulfillmentMode" | "state">> | null | undefined,
 ): boolean {
   const view = expressView(order);
+  // A voucher order that cannot be paid in cash is never handed over: no code or PIN to ask for.
+  if (voucherCashBlocked(order)) return false;
   return Boolean(view && view.fulfillment === "pickup" && order?.state === "ready_for_dispatch" && !view.pickedUp);
 }
 
@@ -342,6 +345,8 @@ export function usesPickupPin(order: Partial<Pick<Order, "orderType" | "expressO
 /** The PIN hand-over facts, or null for an order that uses the counter code. */
 export function pinHandover(order: Partial<Pick<Order, "orderType" | "expressOrder">> | null | undefined): PinHandover | null {
   if (!usesPickupPin(order)) return null;
+  // Checked before the stored facts: a copy read before GRIDGO dropped them still names a client and cash.
+  if (voucherCashBlocked(order)) return { onTheWay: null, issued: false, locked: false, retryAfter: null, collectMinor: null };
   const raw = obj(order?.expressOrder) ?? {};
   const way = obj(raw.onMyWay);
   const label = typeof way?.clientLabel === "string" ? way.clientLabel.trim() : "";

@@ -4,6 +4,7 @@ import { formatDueFull } from "@/lib/dates";
 import { custodyForOrder } from "@/lib/handoff";
 import { isExpressDocumentOrder } from "@/lib/expressOrder";
 import { primaryAction } from "@/lib/jobState";
+import { jobFinish } from "@/lib/jobFinish";
 import { approvalRowSummary, approvalSummaryOf } from "@/lib/approvalProof";
 import { linkOnlySummary, orderDesignLinks } from "@/lib/designLink";
 import { earningsSplit, milestoneViews, nextShopProof, payoutPlanCopy } from "@/lib/milestones";
@@ -17,6 +18,7 @@ import { unreleasedMinor } from "@/lib/payout";
 import { orderProductionItems, readableSpec } from "@/lib/productionSpecs";
 import { printLayoutFacts, PRINT_LAYOUT_LABEL } from "@/lib/printLayout";
 import { exactColourCount } from "@/lib/colorTargets";
+import { VOUCHER_CASH_ON_HOLD, voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 /**
  * The job brief: everything a shop weighs before it accepts or declines, folded
@@ -192,11 +194,17 @@ export function approvalSummary(order: BriefOrder): { summary: string; empty: bo
 /**
  * The date the shop is held to, then the zone. Only `readyBy`: GRIDGO fills
  * `promisedDate` (and `jobDetails.promisedDate`) from the client's `deadline`
- * when `readyBy` is missing, so neither may stand in for it.
+ * when `readyBy` is missing, so neither may stand in for it. Once the job is
+ * delivered, collected or cancelled, it says when instead (`lib/jobFinish.ts`).
  */
-export function deliverySummary(order: BriefOrder): string {
+export function deliverySummary(
+  order: BriefOrder &
+    Partial<Pick<Order, "timeline" | "issueWindowOpenedAt" | "fulfillmentMode" | "tracker" | "expressOrder" | "refundDisposition">>,
+): string {
   const details = jobDetailsOf(order);
   const zone = details && details.zone !== NOT_SPECIFIED ? ` · ${details.zone}` : "";
+  const finish = jobFinish(order);
+  if (finish) return `${finish.label}${zone}`;
   if (order.readyBy) return `Ready by ${formatDueFull(order.readyBy)}${zone}`;
   return `Date not set yet${zone}`;
 }
@@ -215,6 +223,11 @@ export function distanceLabel(meters: number | null | undefined): string | null 
  */
 export function earningsSummary(order: BriefOrder): string {
   const split = earningsSplit(order as Order);
+  // Cannot be paid in cash: GRIDGO closes it, so no payout is "to come" after a delivery that will not happen.
+  if (voucherCashBlocked(order as Order)) {
+    const amount = split.totalMinor > 0 ? split.totalMinor : order.supplierPriceMinor;
+    return amount != null ? `${formatPhp(amount)} · ${VOUCHER_CASH_ON_HOLD.toLowerCase()}` : VOUCHER_CASH_ON_HOLD;
+  }
   // Settled: the total is what the shop keeps now, and "paid in full" would
   // be read against the original price.
   if (split.supersededMinor > 0) {

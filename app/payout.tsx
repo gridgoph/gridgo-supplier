@@ -366,7 +366,7 @@ export function PayoutView({
               title="Your earnings are not reachable"
               body={humanizeApiError(error, offlineMessage("load your earnings"))}
               actionLabel="Try again"
-              onAction={() => void reload()}
+              onAction={() => void Promise.all([reload(), refreshMoney?.()])}
             />
           </View>
         ) : null}

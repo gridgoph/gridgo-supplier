@@ -1,5 +1,11 @@
 import type { Order } from "@/lib/api";
 import { formatDueFull } from "@/lib/dates";
+import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
+
+function hasOutstandingBalance(order: Partial<Pick<Order, "payments">>): boolean {
+  const balance = order.payments?.final_online ?? order.payments?.balance;
+  return balance?.status === "not_submitted" || balance?.status === "pending_confirmation";
+}
 
 /** Only the order snapshot can report release. A deadline alone never pays the shop. */
 export function heldPaymentView(order: Partial<Pick<Order, "heldPayment" | "payments" | "paymentMethod">>) {
@@ -13,8 +19,7 @@ export function heldPaymentView(order: Partial<Pick<Order, "heldPayment" | "paym
       if ([order.paymentMethod, method].some((value) => value === "counter_cash" || value === "cash")) return null;
       const standing = clientPaymentStanding(order);
       if (standing && standing !== "confirmed") return null;
-      const balance = order.payments?.final_online ?? order.payments?.balance;
-      const partial = balance?.status === "not_submitted" || balance?.status === "pending_confirmation";
+      const partial = hasOutstandingBalance(order);
       const due = typeof releaseDueAt === "string" && Number.isFinite(Date.parse(releaseDueAt)) ? releaseDueAt : null;
       return {
         status,
@@ -216,4 +221,112 @@ export function readyPaymentWait(
     return { kind: "auto", text: resend ? READY_WAITS_ON_RESEND : READY_WAITS_ON_PAYMENT };
   }
   return refused ? { kind: "retry", text: READY_REFUSED_FOR_PAYMENT } : null;
+}
+
+function record(value: unknown): Record<string, unknown> | null {
+  return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
+}
+
+/**
+ * Whether the shop gets its share of this job in cash — from the client at its
+ * counter, or from the rider of a cash delivery — so GRIDGO never pays the base.
+ * The same rule as gridgo-api `shopPaidInCash` (`src/shop-payment-method.js`),
+ * read from the fields the Owner's projection carries: a confirmed first
+ * payment decides first, then the method chosen last, since an order that moved
+ * shops can still name cash the client never paid.
+ *
+ * It decides how an online extra is paid (gridgo-api `docs/SHOP_MONEY_API.md`
+ * "Extras the client paid online"): on such a job GRIDGO pays the extra alone,
+ * separately, never with a payout part.
+ */
+export function shopPaidInCash(
+  order: Partial<Pick<Order, "cash" | "payments" | "paymentMethod" | "clientPayment" | "expressOrder">>,
+): boolean {
+  // No cash is taken for a voucher order that cannot be paid in cash, whatever its method says.
+  if (voucherCashBlocked(order)) return false;
+  if (record(order.cash)) return true;
+  const initial = order.payments?.initial;
+  if (initial?.status === "confirmed" && initial.confirmationSource) return initial.confirmationSource === "counter_cash";
+  if (order.paymentMethod === "qr_manual") return false;
+  if (order.paymentMethod === "counter_cash") return true;
+  const methods = record(order.clientPayment)?.methods;
+  if (Array.isArray(methods) && methods.includes("counter_cash")) return true;
+  // An Express cash pickup: GRIDGO sends the shop the cash to collect while the
+  // client is on the way, and whether cash was taken at the hand-over. The
+  // server's own `paymentRelease` is never projected to a shop.
+  const express = record(order.expressOrder);
+  const collect = record(express?.counterCollection)?.amountMinor;
+  if (typeof collect === "number" && collect > 0) return true;
+  return record(express?.handedOver)?.cashReceived === true;
+}
+
+type AcceptPayment = Partial<Pick<Order,
+  "cash" | "payments" | "paymentMethod" | "heldPayment" | "fulfillmentMode" | "clientPayment" | "expressOrder"
+>>;
+
+const RIDER_COLLECTION = "The rider pays your shop in cash when they collect the job.";
+
+/** Express can reach acceptance before the client chooses how to pay. Pickup alone never means cash. */
+export function acceptCashLine(order: AcceptPayment, view: "owner" | "staff" | "express"): string | null {
+  const standing = clientPaymentStanding(order);
+  if (standing === "confirmed" || standing === "sent" || standing === "not_received") return null;
+  const method = order.payments?.initial?.method ?? order.paymentMethod ?? null;
+  const cash = standing === "cash_due" || standing === "cash_to_rider" || standing === "cash"
+    || method === "cash" || method === "counter_cash" || shopPaidInCash(order);
+  if (!cash) return null;
+  if (standing === "cash_due" || order.paymentMethod === "counter_cash" || order.fulfillmentMode === "pickup") {
+    return view === "express" ? "Collect cash from the client at pickup." : "The client pays in cash at pickup.";
+  }
+  if (standing === "cash_to_rider" || order.fulfillmentMode === "delivery") {
+    // Only the regular Owner screen has a separate "How it reaches you" panel.
+    const delivery = "The client pays in cash when the rider delivers it.";
+    return view === "owner" ? delivery : `${RIDER_COLLECTION} ${delivery}`;
+  }
+  return "The client pays in cash.";
+}
+
+/** A hold confirms a payment, not the entire balance or the shop's payout. */
+export function acceptPaymentLine(order: AcceptPayment, staff = false): string | null {
+  const standing = clientPaymentStanding(order);
+  if (standing === "sent") return "The client's payment is being checked.";
+  if (standing === "not_received") return "GRIDGO is waiting for the client's payment.";
+  const cash = acceptCashLine(order, staff ? "staff" : "owner");
+  if (cash) return cash;
+
+  // Staff and Managers receive no installments. Without a hold, their QR method alone says nothing.
+  const installment = order.payments?.initial ?? order.payments?.downpayment;
+  if (installment && standing !== "confirmed") return null;
+  const held = heldPaymentView(order)?.status === "held";
+  if (hasOutstandingBalance(order)) {
+    if (held) return "GRIDGO is holding the client's downpayment. A balance is still due.";
+    return standing === "confirmed" ? "The client's downpayment is confirmed. A balance is still due." : null;
+  }
+  if (held) return "GRIDGO is holding the client's payment.";
+  return standing === "confirmed" ? "The client has paid." : null;
+}
+
+/** The lede on "Accept this job": what was ordered, the payment as far as it is known, the promise. */
+export function acceptLede(order: AcceptPayment, staff: boolean): string {
+  const payment = acceptPaymentLine(order, staff);
+  return staff
+    ? [payment, "Accepting confirms the shop can run it by the date below."].filter(Boolean).join(" ")
+    : ["The client chose this from your board, at your price.", payment, "Accepting confirms your shop can run it by the date below."]
+        .filter(Boolean)
+        .join(" ");
+}
+
+/**
+ * "How it reaches you" on a job the shop takes in cash, or null for a job
+ * GRIDGO pays out in parts. A cash delivery (payout plan 3, one `cash_shop`
+ * stage) is paid by the rider before pickup (gridgo-api
+ * `docs/CASH_ON_DELIVERY_API.md`); counter cash is taken at the shop. Neither
+ * is a GRIDGO payout, so the plan's parts must not be described.
+ */
+export function cashPayoutLine(
+  order: Partial<Pick<Order, "cash" | "payments" | "paymentMethod" | "clientPayment" | "expressOrder" | "fulfillmentMode">>,
+): string | null {
+  if (!shopPaidInCash(order)) return null;
+  return record(order.cash) || order.fulfillmentMode === "delivery"
+    ? `${RIDER_COLLECTION} GRIDGO sends no payout for it.`
+    : "Your shop takes the client's cash when they collect the job. GRIDGO sends no payout for it.";
 }

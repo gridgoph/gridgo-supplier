@@ -340,9 +340,13 @@ export function AskPriceOffer({ job, live, liveLoading, reload, refresh, rows, s
                     </Text>
                   ))}
                   {outcome.earnMinor ? (
-                    <View className="mt-1 flex-row items-baseline justify-between">
-                      <Text className="text-body-lg text-text-secondary">You earn if the client agrees</Text>
-                      <Text className="text-h2 font-bold text-text-primary">{formatPhpShort(outcome.earnMinor)}</Text>
+                    <View className="mt-1 flex-row items-baseline justify-between gap-3">
+                      <Text className="min-w-0 flex-1 text-body-lg text-text-secondary">
+                        You earn if the client agrees
+                      </Text>
+                      <Text className="shrink-0 text-h2 font-bold text-text-primary">
+                        {formatPhpShort(outcome.earnMinor)}
+                      </Text>
                     </View>
                   ) : null}
                 </View>

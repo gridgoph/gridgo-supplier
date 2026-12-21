@@ -157,6 +157,7 @@ it.each(["manager", "staff"] as const)("does not fetch or show Money to %s", asy
   expect(api.listJobs).not.toHaveBeenCalled();
   expect(api.getShopMoney).not.toHaveBeenCalled();
   expect(api.getShopMoneySettings).not.toHaveBeenCalled();
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
   expect(screen.queryByText("STILL TO REACH YOU")).toBeNull();
 });
 
@@ -172,4 +173,220 @@ it("keeps the confirmed period and its data together when a late week arrives", 
   await week;
   expect(statementMoney.getState().period).toBe("month");
   expect(statementMoney.getState().read?.balances.owedMinor).toBe(40000);
+});
+
+it("reloads the period last asked for when Money refreshes before Month answers, and still resets on shop change", async () => {
+  const { readShopMoney } = jest.requireActual("@/lib/shopMoney");
+  const monthRead = readShopMoney({ balances: { owedMinor: 91000, owingMinor: 0 } });
+  const weekRead = readShopMoney({ balances: { owedMinor: 40000, owingMinor: 0 } });
+
+  const first = await render(<MoneyScreen />);
+  expect(screen.getByText("GRIDGO owes you")).toBeTruthy();
+
+  let finishFirstMonth!: (value: ReturnType<typeof readShopMoney>) => void;
+  let finishReloadedMonth!: (value: ReturnType<typeof readShopMoney>) => void;
+  jest.mocked(api.getShopMoney)
+    .mockReturnValueOnce(new Promise((resolve) => { finishFirstMonth = resolve; }))
+    .mockReturnValueOnce(new Promise((resolve) => { finishReloadedMonth = resolve; }));
+
+  // Shop taps Month while the server is slow, then leaves and reopens Money before it answers.
+  await act(async () => {
+    const click = screen.getByLabelText("Month").props.onClick as (event: unknown) => void;
+    click({ nativeEvent: {}, persist: () => undefined, stopPropagation: () => undefined });
+  });
+  await first.unmount();
+
+  const second = await render(<MoneyScreen />);
+  expect(jest.mocked(api.getShopMoney).mock.calls.map(([p]) => p)).toEqual(["week", "month", "month"]);
+
+  // An older answer arriving out of order never overwrites the newer reload.
+  await act(async () => {
+    finishFirstMonth(weekRead);
+  });
+  expect(statementMoney.getState().period).toBe("week");
+
+  await act(async () => {
+    finishReloadedMonth(monthRead);
+  });
+  expect(statementMoney.getState().period).toBe("month");
+  expect(statementMoney.getState().read?.balances.owedMinor).toBe(91000);
+  await second.unmount();
+
+  // Changing shop clears the requested period too, so the next shop opens on week.
+  jest.mocked(api.getShopMoney).mockResolvedValueOnce(weekRead);
+  await act(async () => {
+    useSession.setState({ user: { ...owner, shopId: "another" } });
+  });
+  const third = await render(<MoneyScreen />);
+  expect(jest.mocked(api.getShopMoney).mock.calls.at(-1)?.[0]).toBe("week");
+  await third.unmount();
+});
+
+it("Try again reloads both jobs and balances after an offline first load", async () => {
+  jest.mocked(api.listJobs).mockRejectedValueOnce(new Error("offline"));
+  jest.mocked(api.getShopMoney).mockRejectedValueOnce(new Error("offline"));
+  jest.mocked(api.getShopMoneySettings).mockRejectedValueOnce(new Error("offline"));
+
+  const view = await render(<MoneyScreen />);
+  expect(screen.getByText("Your earnings are not reachable")).toBeTruthy();
+  expect(screen.getByText(/Couldn’t refresh Money/)).toBeTruthy();
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+
+  await fireEvent.press(screen.getByText("Try again"));
+  expect(api.listJobs).toHaveBeenCalledTimes(2);
+  expect(api.getShopMoney).toHaveBeenCalledTimes(2);
+  expect(api.getShopMoneySettings).toHaveBeenCalledTimes(2);
+  expect(await screen.findByText("Flyers")).toBeTruthy();
+  expect(await screen.findByText("GRIDGO owes you")).toBeTruthy();
+  expect(screen.queryByText(/Couldn’t refresh Money/)).toBeNull();
+  await view.unmount();
+});
+
+it("shows full-order scaled statement placeholders until balances arrive while jobs render underneath", async () => {
+  const { readShopMoney } = jest.requireActual("@/lib/shopMoney");
+  let finishBalances!: (value: ReturnType<typeof readShopMoney>) => void;
+  jest.mocked(api.getShopMoney).mockReturnValueOnce(new Promise((resolve) => {
+    finishBalances = resolve;
+  }));
+
+  const view = await render(<MoneyScreen />);
+  expect(screen.getByTestId("money-balances-skeleton")).toBeTruthy();
+  expect(screen.getByLabelText("Loading balances")).toBeTruthy();
+  expect(screen.getByTestId("money-balances-card-skeleton")).toBeTruthy();
+  expect(screen.getByTestId("money-period-skeleton")).toBeTruthy();
+  expect(screen.getByTestId("money-methods-skeleton")).toBeTruthy();
+  expect(screen.getByTestId("money-pay-by-job-skeleton")).toBeTruthy();
+  expect(screen.getByTestId("money-history-skeleton")).toBeTruthy();
+  expect(screen.getByTestId("money-job-earnings-skeleton")).toBeTruthy();
+  // Jobs keep rendering underneath while balances load.
+  expect(screen.getByText("Flyers")).toBeTruthy();
+  expect(screen.queryByTestId("shop-balances")).toBeNull();
+
+  await act(async () => {
+    finishBalances(readShopMoney({ balances: { owedMinor: 40000, owingMinor: 0 } }));
+  });
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  expect(screen.getByTestId("shop-balances")).toBeTruthy();
+  await view.unmount();
+});
+
+it("shows the balances placeholder during a retry after a failed first load and removes it if retry fails", async () => {
+  const { readShopMoney } = jest.requireActual("@/lib/shopMoney");
+  jest.mocked(api.listJobs).mockRejectedValueOnce(new Error("offline"));
+  jest.mocked(api.getShopMoney).mockRejectedValueOnce(new Error("offline"));
+  jest.mocked(api.getShopMoneySettings).mockRejectedValueOnce(new Error("offline"));
+
+  const view = await render(<MoneyScreen />);
+  expect(screen.getByText("Your earnings are not reachable")).toBeTruthy();
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+
+  // First retry stays in flight: placeholder shows while waiting, then clears if it fails again.
+  let failRetry!: (error: Error) => void;
+  jest.mocked(api.listJobs).mockRejectedValueOnce(new Error("offline"));
+  jest.mocked(api.getShopMoney).mockReturnValueOnce(new Promise((_, reject) => { failRetry = reject; }));
+  jest.mocked(api.getShopMoneySettings).mockRejectedValueOnce(new Error("offline"));
+
+  await fireEvent.press(screen.getByText("Try again"));
+  expect(screen.getByTestId("money-balances-skeleton")).toBeTruthy();
+
+  await act(async () => {
+    failRetry(new Error("offline"));
+  });
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  expect(screen.getByText("Your earnings are not reachable")).toBeTruthy();
+
+  // Second retry succeeds: placeholder stays while jobs and balances are pending, then clears.
+  let succeedJobs!: (jobs: api.Order[]) => void;
+  let succeedRetry!: (value: ReturnType<typeof readShopMoney>) => void;
+  jest.mocked(api.listJobs).mockReturnValueOnce(new Promise((resolve) => { succeedJobs = resolve; }));
+  jest.mocked(api.getShopMoney).mockReturnValueOnce(new Promise((resolve) => { succeedRetry = resolve; }));
+
+  await fireEvent.press(screen.getByText("Try again"));
+  expect(screen.getByTestId("money-balances-skeleton")).toBeTruthy();
+
+  await act(async () => {
+    succeedJobs([
+      {
+        id: "job",
+        title: "Flyers",
+        state: "production",
+        payoutMilestones: [
+          {
+            code: "production_started",
+            amountMinor: 40000,
+            sharePercent: 40,
+            status: "pending_pof",
+            pofFileIds: [],
+          },
+        ],
+      } as unknown as api.Order,
+    ]);
+    succeedRetry(readShopMoney({ balances: { owedMinor: 40000, owingMinor: 0 } }));
+  });
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  expect(screen.getByTestId("shop-balances")).toBeTruthy();
+  expect(screen.getByText("Flyers")).toBeTruthy();
+  await view.unmount();
+});
+
+it("shows no balances placeholder when the server lacks or refuses balances (403/404), including on refresh", async () => {
+  jest.mocked(api.getShopMoney).mockResolvedValueOnce(null);
+  const first = await render(<MoneyScreen />);
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  expect(screen.queryByTestId("shop-balances")).toBeNull();
+  expect(screen.queryByText(/Couldn’t refresh Money/)).toBeNull();
+  expect(screen.getByText("Flyers")).toBeTruthy();
+  await first.unmount();
+
+  // A subsequent refresh while the route is still absent stays quiet.
+  jest.mocked(api.getShopMoney).mockReturnValueOnce(new Promise(() => {}));
+  const second = await render(<MoneyScreen />);
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  await second.unmount();
+});
+
+it("does not show the retry placeholder over loaded jobs when a balances refresh runs and fails", async () => {
+  jest.mocked(api.getShopMoney).mockRejectedValueOnce(new Error("offline"));
+  const first = await render(<MoneyScreen />);
+  expect(screen.getByText("Flyers")).toBeTruthy();
+  expect(screen.getByText(/Couldn’t refresh Money/)).toBeTruthy();
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  await first.unmount();
+
+  let failRefresh!: (error: Error) => void;
+  jest.mocked(api.getShopMoney).mockReturnValueOnce(new Promise((_, reject) => { failRefresh = reject; }));
+  const second = await render(<MoneyScreen />);
+  // While the refresh is running, loaded jobs stay in place with no placeholder inserted above them.
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  expect(screen.getByText("Flyers")).toBeTruthy();
+
+  await act(async () => {
+    failRefresh(new Error("offline"));
+  });
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  expect(screen.getByText("Flyers")).toBeTruthy();
+  expect(screen.getByText(/Couldn’t refresh Money/)).toBeTruthy();
+  await second.unmount();
+});
+
+it("keeps loaded jobs steady without a placeholder when a 403/404 server later hits a connection failure and refreshes", async () => {
+  jest.mocked(api.getShopMoney).mockResolvedValueOnce(null);
+  const first = await render(<MoneyScreen />);
+  expect(screen.getByText("Flyers")).toBeTruthy();
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  await first.unmount();
+
+  // A later refresh fails on the connection.
+  jest.mocked(api.getShopMoney).mockRejectedValueOnce(new Error("offline"));
+  const second = await render(<MoneyScreen />);
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  expect(screen.getByText("Flyers")).toBeTruthy();
+  await second.unmount();
+
+  // Next refresh while jobs are already on screen still shows no placeholder.
+  jest.mocked(api.getShopMoney).mockReturnValueOnce(new Promise(() => {}));
+  const third = await render(<MoneyScreen />);
+  expect(screen.queryByTestId("money-balances-skeleton")).toBeNull();
+  expect(screen.getByText("Flyers")).toBeTruthy();
+  await third.unmount();
 });

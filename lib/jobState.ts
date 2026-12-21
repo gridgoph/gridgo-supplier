@@ -13,6 +13,7 @@ import { owesReceiptScan } from "@/lib/receiptScan";
 import { presentRefundTimelineNote, refundStanding, refundStatus } from "@/lib/refund";
 import { rescheduleNotice } from "@/lib/reschedule";
 import { shopFailureRefund, shopRelease } from "@/lib/shopRecovery";
+import { VOUCHER_CASH_BLOCKED_CHIP, voucherCashBlocked } from "@/lib/voucherCashBlocked";
 import {
   DO_NOT_PACK_YET,
   finishedStage,
@@ -191,6 +192,8 @@ export function presentJobStatus(
       return { label: check.status, tone: check.tone, icon: check.icon };
     }
   }
+  // A voucher order that cannot be paid in cash: never "Ready for the client".
+  if (voucherCashBlocked(order)) return { label: VOUCHER_CASH_BLOCKED_CHIP, tone: "warning", icon: "triangle-alert" };
   if (awaitsCounterCode(order)) return { label: "Ready for the client", tone: "success", icon: "circle-check" };
   // An Express job GRIDGO would take as ready has no photos under review.
   if (expressReadyNow(order)) return presentOrderState(order.state, order);
@@ -244,6 +247,9 @@ export function actionsForJob(order: JobActionOrder, now: Date = new Date()): Su
   // A job the shop let go, or one a declined deadline request stopped, is held
   // by GRIDGO while the client chooses; it refuses every step.
   if (shopRelease(order)) return [];
+  // A voucher order that cannot be paid in cash is never readied for the client or handed over:
+  // GRIDGO closes it, so the shop is asked for nothing.
+  if (voucherCashBlocked(order)) return [];
   if (order.rescheduleRequest && rescheduleNotice(order.rescheduleRequest).stopped) return [];
   // The hour to answer has run out; GRIDGO would refuse a late acceptance.
   if (acceptWindow(order, now).kind === "expired") return [];

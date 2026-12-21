@@ -226,7 +226,7 @@ export const RIDER_PACKS_SEQUENCE = [
     id: "checks",
     title: "The rider checks the unpacked products",
     detail:
-      "The rider counts every piece against the order and checks it against the spec, for visible defects and the paperwork, and looks over your packing materials.",
+      "The rider counts every piece against the order, checks it against the spec and for visible defects, looks over your packing materials, and checks that no invoice or receipt goes in.",
   },
   {
     id: "packs",
@@ -260,7 +260,7 @@ export const HANDOFF_SEQUENCE = [
     id: "checks",
     title: "You check it together",
     detail:
-      "The rider counts every piece against the order, then runs the six pickup checks with you: the count, the item against the spec, visible defects, the packing, the paperwork, and your sign-off.",
+      "The rider counts every piece against the order, then runs the six pickup checks with you: the count, the item against the spec, visible defects, the packing, no invoice or receipt in the package, and your sign-off.",
   },
   {
     id: "leaves",
@@ -271,16 +271,27 @@ export const HANDOFF_SEQUENCE = [
 ] as const;
 
 /**
- * The shop's own invoice stays out of the package. GRIDGO buys the job from the
- * shop and gives the customer GRIDGO's receipt, so a shop invoice in the box
- * tells the customer a price and a seller that are not theirs. The shop keeps
- * it for GRIDGO instead, which collects invoices from every shop monthly.
+ * What may go inside the package: nothing printed. The shop's own invoice or
+ * receipt stays out (decided on the 6 Dec "does paperwork go in the package?"
+ * question). GRIDGO buys the job from the shop and gives the customer GRIDGO's
+ * receipt in the app, so a shop invoice in the box tells the customer a price
+ * and a seller that are not theirs. The shop keeps it for GRIDGO instead, which
+ * collects them from every shop monthly. No GRIDGO app or dashboard prints a
+ * slip or parcel label to travel with it, so there is no GRIDGO paper to put
+ * in either.
+ *
+ * The rider checks the same rule at the counter (gridgo-rider
+ * `lib/pickupChecklist.ts`, `PACKAGE_PAPER_RULE`): `title` and `rule` are the
+ * same words in both apps, and `keep` is the same instruction said to the shop.
+ * `__tests__/packagePaperParity.test.ts` here and its twin in gridgo-rider pin
+ * them; change both together.
+ *
  * Drawn wherever the shop packs or hands over finished work.
  */
 export const PACKAGE_INVOICE_REMINDER = {
   title: "No invoice or receipt in the package",
-  keep: "Keep your invoice for GRIDGO. It collects invoices from each shop monthly.",
+  rule: "Nothing printed goes in the package.",
+  keep: "Keep your invoice or receipt for GRIDGO. It collects them from each shop monthly.",
   /** The reason, one tap away: the rule is the title. */
-  detail:
-    "Do not put your own invoice or receipt inside the package. GRIDGO buys this job from you and gives the customer its own receipt.",
+  detail: "GRIDGO buys this job from you and gives the customer its own receipt in the app.",
 } as const;

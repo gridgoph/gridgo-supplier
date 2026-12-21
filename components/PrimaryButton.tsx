@@ -32,8 +32,7 @@ export function PrimaryButton({ label, onPress, disabled, hint, fitLabel, testID
       accessibilityState={{ disabled: Boolean(disabled) }}
       testID={testID}
       className={[
-        "gg-btn-primary",
-        hint ? "h-auto min-h-14 flex-col gap-0 py-2" : "",
+        hint ? "gg-btn-bilingual bg-action-yellow" : "gg-btn-primary",
         disabled ? "gg-disabled" : "",
       ]
         .filter(Boolean)
@@ -42,14 +41,14 @@ export function PrimaryButton({ label, onPress, disabled, hint, fitLabel, testID
       {({ pressed }) => (
         <>
           <Text
-            className={hint ? "text-body-lg font-bold text-action-yellow-on" : "text-button text-action-yellow-on"}
+            className={hint ? "self-stretch text-center text-body-lg font-bold text-action-yellow-on" : "grow shrink text-center text-button text-action-yellow-on"}
             numberOfLines={fitLabel ? 1 : undefined}
             adjustsFontSizeToFit={fitLabel}
             style={fitLabel ? { flexShrink: 1 } : undefined}
           >
             {label}
           </Text>
-          {hint ? <Text className="text-caption text-action-yellow-on">{hint}</Text> : null}
+          {hint ? <Text className="self-stretch text-center text-caption text-action-yellow-on">{hint}</Text> : null}
           {/* 8% pressed overlay, per the interaction spec. */}
           {pressed ? <View className="gg-pressed absolute inset-0 rounded-field" /> : null}
         </>

@@ -1,5 +1,5 @@
 import { Text, View } from "react-native";
-import { Check } from "lucide-react-native";
+import { Check, TriangleAlert } from "lucide-react-native";
 
 import { Pressable } from "@/components/Pressable";
 import { useThemeColors } from "@/hooks/useTheme";
@@ -11,12 +11,15 @@ import {
   type Tracker,
   type TrackerStep,
 } from "@/lib/tracker";
+import { VOUCHER_CASH_ON_HOLD } from "@/lib/voucherCashBlocked";
 
 type Props = {
   tracker: Tracker;
   delivery: boolean;
   /** "Update progress" under Printing; left out when the count cannot be saved now. */
   onUpdateProgress?: () => void;
+  /** A voucher order that cannot be paid in cash: the ready step is on hold, never "Ready for pickup". */
+  held?: boolean;
 };
 
 /**
@@ -28,20 +31,24 @@ type Props = {
  * A done step is a green check, the current one a yellow dot, the rest an
  * empty ring; every step also says its state in words.
  */
-export function TrackerSteps({ tracker, delivery, onUpdateProgress }: Props) {
+export function TrackerSteps({ tracker, delivery, onUpdateProgress, held = false }: Props) {
   // "Sent" is the client's step; the shop's record starts at its own answer.
   const steps = tracker.steps.filter((step) => step.key !== "sent");
   return (
     <View className="gg-card gap-0" testID="tracker-steps">
-      {steps.map((step, index) => (
+      {steps.map((step, index) => {
+        const onHold = held && step.key === "ready" && step.status !== "upcoming";
+        return (
         <StepRow
           key={step.key}
           step={step}
-          title={stepTitle(step, delivery)}
+          held={onHold}
+          title={onHold ? VOUCHER_CASH_ON_HOLD : stepTitle(step, delivery)}
           last={index === steps.length - 1}
           onUpdateProgress={step.key === "printing" && step.status === "current" ? onUpdateProgress : undefined}
         />
-      ))}
+        );
+      })}
     </View>
   );
 }
@@ -51,21 +58,27 @@ function StepRow({
   title,
   last,
   onUpdateProgress,
+  held = false,
 }: {
+  held?: boolean;
   step: TrackerStep;
   title: string;
   last: boolean;
   onUpdateProgress?: () => void;
 }) {
   const colors = useThemeColors();
-  const detail = stepDetail(step);
-  const done = step.status === "done";
-  const current = step.status === "current";
-  const state = done ? "done" : current ? "now" : step.status === "cancelled" ? "cancelled" : "not yet";
+  const detail = held ? null : stepDetail(step);
+  const done = step.status === "done" && !held;
+  const current = step.status === "current" && !held;
+  const state = held ? "on hold" : done ? "done" : current ? "now" : step.status === "cancelled" ? "cancelled" : "not yet";
   return (
     <View className="flex-row gap-3" accessible accessibilityLabel={[title, state, detail].filter(Boolean).join(", ")}>
       <View className="items-center">
-        {done ? (
+        {held ? (
+          <View className="h-6 w-6 items-center justify-center rounded-pill border-2 border-warning" testID={`tracker-held-${step.key}`}>
+            <TriangleAlert size={12} color={colors.warning} strokeWidth={2.5} />
+          </View>
+        ) : done ? (
           <View className="h-6 w-6 items-center justify-center rounded-pill bg-success">
             <Check size={14} color={colors.accentOn} strokeWidth={3} />
           </View>
@@ -80,7 +93,7 @@ function StepRow({
       </View>
       <View className={last ? "min-w-0 flex-1 gap-0.5" : "min-w-0 flex-1 gap-0.5 pb-4"}>
         <Text
-          className={done || current ? "text-body-lg font-bold text-text-primary" : "text-body-lg text-text-muted"}
+          className={held || done || current ? "text-body-lg font-bold text-text-primary" : "text-body-lg text-text-muted"}
           testID={`tracker-step-${step.key}`}
         >
           {title}

@@ -17,9 +17,11 @@ import {
   PROPOSED_CHANGE_MAX,
   canRequestChange,
   changeReasonError,
+  extraPaidWhenLine,
   itemInstructions,
   proposedChangeError,
 } from "@/lib/orderChanges";
+import { shopPaidInCash } from "@/lib/payment";
 import { orderProductionItems } from "@/lib/productionSpecs";
 import { useJob } from "@/hooks/useJob";
 import { askConfirm } from "@/store/sheets";
@@ -29,7 +31,6 @@ const WHAT_HAPPENS = [
   "The client approves or declines. Until they approve, make the job as ordered.",
   "With an extra, the client pays for the change after approving. GRIDGO adds its own fee on top for them; it never comes out of your extra.",
   "Start the change only once the job says it is agreed. If the client declines, make the job as ordered.",
-  "Your extra is paid with your last payout part.",
 ] as const;
 
 function newKey(): string {
@@ -210,7 +211,7 @@ export default function RequestChangeScreen() {
 
           <View className="gg-panel gap-2">
             <Text className="text-body font-medium text-text-primary">What happens next</Text>
-            {WHAT_HAPPENS.map((line) => (
+            {[...WHAT_HAPPENS, extraPaidWhenLine({ shopPaidInCash: shopPaidInCash(job) })].map((line) => (
               <Text key={line} className="text-body text-text-secondary">
                 {line}
               </Text>

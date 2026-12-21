@@ -16,7 +16,7 @@ import {
   SettlementCard,
   SettlementNote,
 } from "@/components/money/WeeklySettlementCards";
-import { spacing } from "@/constants/theme";
+import { pagePadding, spacing } from "@/constants/theme";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useShopMoney } from "@/hooks/useShopMoney";
 import { useThemeColors } from "@/hooks/useTheme";
@@ -129,9 +129,9 @@ function WeeklyMoney({
   return (
     <View className="gg-screen">
       <ScrollView
+        testID="weekly-money-scroll"
         className="flex-1"
-        contentContainerStyle={{ flexGrow: 1 }}
-        contentContainerClassName="gg-page"
+        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: pagePadding }}
         showsVerticalScrollIndicator={false}
         bounces={false}
       >

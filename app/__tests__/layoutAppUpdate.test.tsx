@@ -17,13 +17,14 @@ jest.mock("@/components/ClerkSessionBridge", () => ({
 // The opening finishes on its own, the way it does on a phone.
 jest.mock("@/components/BrandIntro", () => {
   const { useEffect } = jest.requireActual("react");
+  const { View } = jest.requireActual("react-native");
   return {
     BrandIntro: ({ onDone }: { onDone: () => void }) => {
       useEffect(() => {
         const timer = setTimeout(onDone, 50);
         return () => clearTimeout(timer);
       }, [onDone]);
-      return null;
+      return <View testID="brand-intro" />;
     },
   };
 });
@@ -33,7 +34,8 @@ jest.mock("@/hooks/useSupportChatUnread", () => ({ useSupportChatUnread: jest.fn
 jest.mock("@/hooks/usePushNotifications", () => ({ usePushNotifications: jest.fn() }));
 jest.mock("@/hooks/useIncomingCallScreen", () => ({ useIncomingCallScreen: jest.fn() }));
 jest.mock("@/hooks/useExpressAlertScreen", () => ({ useExpressAlertScreen: jest.fn() }));
-jest.mock("@/hooks/useAppFonts", () => ({ useAppFonts: jest.fn() }));
+// Satoshi is registered: no screen is laid out before it (dev-supplier-signin-20261218).
+jest.mock("@/hooks/useAppFonts", () => ({ useAppFonts: jest.fn(() => true) }));
 jest.mock("@/hooks/useTheme", () => ({
   useHydrateTheme: jest.fn(),
   useThemeName: () => "light",
@@ -83,7 +85,12 @@ jest.mock("expo-router", () => {
         navigator.pop = null;
       };
     }, []);
-    return <Pushed.Provider value={pushed}>{children}</Pushed.Provider>;
+    const { View } = jest.requireActual("react-native");
+    return (
+      <View testID="root-stack">
+        <Pushed.Provider value={pushed}>{children}</Pushed.Provider>
+      </View>
+    );
   }
   function Screen({ name }: { name: string }) {
     const pushed: string[] = React.useContext(Pushed);
@@ -205,6 +212,38 @@ describe("root layout, forced update check in Expo Go", () => {
     );
     expect(useAppUpdate.getState().snooze).toBeNull();
     expect(useAppUpdate.getState().offer?.latest.versionCode).toBe(95);
+    await view.unmount();
+  });
+});
+
+// dev-supplier-signin-20261218: a welcome laid out before Expo Go had Satoshi was measured in the
+// fallback face and drawn in Satoshi, cut short ("GRIDG", "Sign"). The opening covers the wait.
+describe("root layout before the fonts are in", () => {
+  const { useAppFonts } = jest.requireMock("@/hooks/useAppFonts") as { useAppFonts: jest.Mock };
+  afterEach(() => useAppFonts.mockReturnValue(true));
+
+  it("lays out nothing on a phone, opening included, and holds the splash until Satoshi is registered", async () => {
+    const SplashScreen = jest.requireMock("expo-splash-screen") as { hideAsync: jest.Mock };
+    SplashScreen.hideAsync.mockClear();
+    useAppFonts.mockReturnValue(false);
+    const view = await render(<RootLayout />);
+    expect(screen.queryByTestId("root-stack")).toBeNull();
+    expect(screen.queryByTestId("brand-intro")).toBeNull();
+    expect(SplashScreen.hideAsync).not.toHaveBeenCalled();
+
+    useAppFonts.mockReturnValue(true);
+    await view.rerender(<RootLayout />);
+    expect(screen.getByTestId("root-stack")).toBeTruthy();
+    expect(screen.getByTestId("brand-intro")).toBeTruthy();
+    expect(SplashScreen.hideAsync).toHaveBeenCalledTimes(1);
+    await view.unmount();
+  });
+
+  it("does not wait on the web, which reflows when a font arrives", async () => {
+    jest.replaceProperty(Platform, "OS", "web");
+    useAppFonts.mockReturnValue(false);
+    const view = await render(<RootLayout />);
+    expect(screen.getByTestId("root-stack")).toBeTruthy();
     await view.unmount();
   });
 });

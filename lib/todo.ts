@@ -4,6 +4,7 @@ import { printColourLabel, awaitsCounterCode, expressView, isExpressDocumentOrde
 import { clientPaymentStanding, heldPaymentView, unconfirmedPaymentLabel } from "@/lib/payment";
 import { clientPaymentLine, paymentMethodsLine, readClientPayment } from "@/lib/shopMoney";
 import { actionsForJob, primaryAction, type SupplierActionKind, type SupplierActionRoute } from "@/lib/jobState";
+import { VOUCHER_CASH_BLOCKED_PAYMENT, voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 /**
  * The words To do puts on a job (gridgo-supplier#269): how the client paid,
@@ -45,6 +46,8 @@ export function paymentLine(
 ): string | null {
   const hold = heldPaymentView(order);
   if (hold) return hold.label;
+  // Cash cannot be taken for it, whatever the method says: never "Cash to collect at pickup".
+  if (voucherCashBlocked(order)) return VOUCHER_CASH_BLOCKED_PAYMENT;
   // A payment GRIDGO does not hold yet reads exactly as the status chip does
   // (`unconfirmedPaymentLabel`), plus a voucher part GRIDGO recorded.
   const standing = clientPaymentStanding(order);
