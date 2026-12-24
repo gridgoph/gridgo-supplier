@@ -42,7 +42,7 @@ On a physical device, use your machine's LAN IP instead of `127.0.0.1`.
 
 Typecheck: `npx tsc --noEmit`. Script definitions and the Metro port live in [package.json](package.json).
 
-For native push, use an installed development build. Connect an authorized Android device over USB, build with `npm run android`, then use `npm run start:usb` for later Metro sessions. Supply `GOOGLE_SERVICES_JSON` when building with Firebase; see [Push notifications](AGENTS.md#push-notifications) for configuration and Expo Go limitations.
+For native push, use an installed development build. Connect an authorized Android device over USB, build with `npm run android`, then use `npm run start:usb` for later Metro sessions. Supply `GOOGLE_SERVICES_JSON` when building with Firebase; see [Push notifications](ENGINEERING.md#push-notifications) for configuration and Expo Go limitations.
 
 ## Update prompt
 
@@ -66,7 +66,7 @@ From the **Android emulator**, `127.0.0.1` is the emulator itself. Use:
 EXPO_PUBLIC_API_URL=http://10.0.2.2:8787 npm start
 ```
 
-For a physical device over Wi-Fi, use the host machine’s reachable LAN address. API URL precedence and build-time configuration are documented in [AGENTS.md](AGENTS.md#mvp-stack-current-phase).
+For a physical device over Wi-Fi, use the host machine’s reachable LAN address. API URL precedence and build-time configuration are documented in [ENGINEERING.md](ENGINEERING.md#session-and-api-integration).
 
 
 ### Release notifications

@@ -6,7 +6,7 @@
 
 - Tinker PRD (supplier role)
 - **Supplier presentation 2026-08-04** (primary narrative for this surface)
-- Clerk identity and local `gridgo-api`; access details: [Supplier Clerk Design](docs/superpowers/specs/2026-08-14-supplier-clerk-design.md)
+- Clerk identity and local `gridgo-api`; access details: [Access model](ENGINEERING.md#access-model)
 
 ## Job to be done
 
@@ -17,7 +17,7 @@ Join GRIDGO’s B2B marketplace and receive orders from businesses/schools/netwo
 | Benefit (deck) | MVP feature |
 |---|---|
 | Client acquisition | Assignment inbox of GRIDGO-matched jobs |
-| Guaranteed payout | Payout status from demo ledger (real escrow later) |
+| Guaranteed payout | Payout milestone status and shop money ledger |
 | QA & centralized communication | Single job timeline / notes (no Messenger chaos) |
 | Inventory management | Schedule, category capacity, and shop closures; full tracker later |
 
