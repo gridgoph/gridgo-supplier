@@ -17,9 +17,6 @@ import { voucherCashBlocked } from "@/lib/voucherCashBlocked";
  * closes a pickup order by typing the client's six-digit counter code.
  */
 
-export type ExpressPaper = "a4" | "short" | "long";
-export type ExpressLayout = "fit_to_paper" | "actual_size_centered" | "actual_size_original_position";
-
 /** One file as the shop prints it. Every field is read defensively. */
 export type ExpressPrint = {
   fileId: string | null;
