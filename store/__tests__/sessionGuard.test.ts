@@ -272,7 +272,7 @@ describe("root stack auth guard wiring", () => {
     expect(src).toMatch(/guard=\{legalBlocked\}[\s\S]*name="legal\/review"/);
     expect(src).toMatch(/Stack\.Protected[\s\S]*name="job\/\[id\]"/);
     expect(src).toMatch(/Stack\.Protected[\s\S]*name="payout"/);
-    expect(src).toMatch(/Stack\.Protected[\s\S]*__DEV__\s*\?\s*\(\s*<Stack\.Screen\s+name="design-system"/);
+    expect(src).toMatch(/<Stack\.Protected\s+guard=\{__DEV__\}\s*>\s*<Stack\.Screen\s+name="design-system"/);
     // Tabs are for every signed-in shop; job money screens stay matchable.
     const tabsAt = src.indexOf('name="(tabs)"');
     const matchableAt = src.indexOf("guard={matchable && !legalBlocked}");
