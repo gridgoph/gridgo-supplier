@@ -177,16 +177,6 @@ export function timeLabel(minute: number): string {
   return `${twelve}:${String(rest).padStart(2, "0")} ${hour < 12 ? "AM" : "PM"}`;
 }
 
-/** "9 hours", "9½ hours", "8 hours 15 minutes". */
-export function dayLengthLabel(minutes: number): string {
-  const hours = Math.floor(minutes / 60);
-  const rest = minutes % 60;
-  if (rest === 0) return `${hours} ${hours === 1 ? "hour" : "hours"}`;
-  if (rest === 30) return `${hours}½ hours`;
-  if (hours === 0) return `${rest} minutes`;
-  return `${hours} ${hours === 1 ? "hour" : "hours"} ${rest} minutes`;
-}
-
 /* ------------------------------------------------------------- weekly hours */
 
 /**

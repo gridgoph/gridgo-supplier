@@ -74,10 +74,6 @@ export const HOLDER_OPTIONS: readonly Option<api.PayoutHolder>[] = [
   { value: "staff", label: "Staff", detail: "Trabahante" },
 ];
 
-export function providerLabel(provider: api.PayoutProvider): string {
-  return PROVIDER_OPTIONS.find((option) => option.value === provider)?.label ?? provider;
-}
-
 /** GCash and Maya accounts are mobile numbers; a bank account is whatever the bank says. */
 export function isWallet(provider: api.PayoutProvider | null): boolean {
   return provider === "gcash" || provider === "maya";

@@ -539,6 +539,3 @@ export function nextPinChangeLine(pin: HomePinRecord, now: Date = new Date()): s
   const day = new Date(at).toLocaleDateString("en-PH", { month: "short", day: "numeric" });
   return `You can move your pin again on ${day}.`;
 }
-
-/** Home printers print documents only, on GRIDGO's standard papers. */
-export const HOME_PAPERS_ALLOWED = ["short", "a4", "long"] as const;

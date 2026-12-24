@@ -135,11 +135,6 @@ export function joinTeamLink(token: string): string {
   return `${JOIN_TEAM_URL}#token=${encodeURIComponent(token)}`;
 }
 
-/** The message a shared link travels with, in any chat app. */
-export function joinMessage(url: string): string {
-  return `Join my shop's team on GRIDGO: ${url}`;
-}
-
 /**
  * The invite token in anything a person pastes or a camera reads: a full join
  * link, the app's own scheme, `token=…` alone, or the bare token. Null when

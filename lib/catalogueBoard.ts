@@ -1,10 +1,7 @@
 import type { CatalogListQuery } from "@/lib/api";
 import {
-  boardContextFor,
-  gridgoNeeds,
   subcategoryName,
   type Listing,
-  type ServiceLine,
 } from "@/lib/listings";
 import type { ServiceCatalog } from "@/lib/taxonomy";
 
@@ -168,10 +165,6 @@ export const EMPTY_CUT_SENTENCE =
 
 /** What the skeleton says it is doing while a hunt is out. */
 export const HUNTING_LABEL = "Hunting your board";
-
-export function listingNeedsWork(listing: Listing, services: ServiceLine[]): boolean {
-  return gridgoNeeds(listing, boardContextFor(listing, services)).length > 0;
-}
 
 /**
  * A board this small is read at a glance, so the rail draws only the count

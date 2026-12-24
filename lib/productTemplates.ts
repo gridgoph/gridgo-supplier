@@ -553,12 +553,6 @@ export function fromPriceLine(rows: DraftRow[], unit: TemplateUnit | null): stri
   return `${prices.length > 1 ? "From " : ""}${formatPhp(low)} ${unitLabel(unit)}`;
 }
 
-/** Ticked option labels, in the template's order. */
-export function tickedLabels(template: ProductTemplate, rows: DraftRow[]): string[] {
-  const on = new Set(rows.filter((r) => r.on).map((r) => r.optionKey));
-  return template.options.filter((o) => on.has(o.key)).map((o) => o.label);
-}
-
 /** Is a ticked price outside GRIDGO's usual range? A hint for the review, never a block. */
 export function outsideUsualRange(template: ProductTemplate, row: DraftRow): boolean {
   if (!row.on || !template.priceRange) return false;
@@ -700,7 +694,6 @@ export const SETUP_FILE_TYPES = [
   "audio/*",
 ];
 export const SETUP_FILES_MAX = 10;
-export const SETUP_FILE_MAX_BYTES = 20 * 1024 * 1024;
 
 /* --------------------------------------------------------------------------
    Ready time

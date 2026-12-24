@@ -1451,14 +1451,6 @@ export async function finishSupplierSignup(expectedVersion: number): Promise<unk
   });
 }
 
-/** Attach a stored `supplier_shop_image` as the shop's logo. */
-export async function attachShopLogo(fileId: string): Promise<void> {
-  await request(`/files/${encodeURIComponent(fileId)}/attach`, {
-    method: "POST",
-    body: JSON.stringify({ slot: "logo" }),
-  });
-}
-
 /**
  * The unbranded sample picture GRIDGO hands every generated document listing,
  * fetched with the session so it can be uploaded once per listing.

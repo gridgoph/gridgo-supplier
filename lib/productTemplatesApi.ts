@@ -60,12 +60,6 @@ export async function loadTemplateCatalogue(
   return attempt("load GRIDGO products", async () => normalizeCatalogue(await api.listProductTemplates(query)));
 }
 
-/** Is the template flow open on this GRIDGO? Quiet: anything but a clear yes is no. */
-export async function templatesOpen(): Promise<boolean> {
-  const result = await loadTemplateCatalogue();
-  return result.status === "ok" && result.value.templates.length > 0;
-}
-
 export type ProductPreview = { listing: Listing | null; readyBy: ProductionTimePreview | null };
 
 /** The client's view and a ready-by example for a table not saved yet. */

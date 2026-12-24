@@ -17,9 +17,6 @@ import type { Order } from "@/lib/api";
 
 export type ReceiptScan = { required: boolean; attached: boolean };
 
-/** GRIDGO's upload limit for a scan (`supplier_invoice`): 15 MiB. */
-export const RECEIPT_SCAN_MAX_BYTES = 15 * 1024 * 1024;
-
 /**
  * Why "Ready for dispatch" waits, when GRIDGO sent no sentence of its own.
  * GRIDGO's own (in `missing` and in its refusal) is the same idea in its words.
