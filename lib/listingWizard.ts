@@ -15,9 +15,6 @@ import { DEFAULT_DAYS_CHOICE, choiceProblem, type ProductionChoice } from "@/lib
 
 /**
  * The add-a-listing interview, in the order a shop walks it.
- *
- * A later PrintZone process step may be inserted after interview notes land.
- * Do not stub a fake step for it here — the rail is these seven until then.
  */
 
 export const WIZARD_STEPS = [

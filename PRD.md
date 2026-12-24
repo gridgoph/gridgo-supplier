@@ -19,7 +19,7 @@ Join GRIDGO’s B2B marketplace and receive orders from businesses/schools/netwo
 | Client acquisition | Assignment inbox of GRIDGO-matched jobs |
 | Guaranteed payout | Payout milestone status and shop money ledger |
 | QA & centralized communication | Single job timeline / notes (no Messenger chaos) |
-| Inventory management | Schedule, category capacity, and shop closures; full tracker later |
+| Inventory management | Schedule, category capacity, and shop closures |
 
 ## Onboarding path (deck)
 
