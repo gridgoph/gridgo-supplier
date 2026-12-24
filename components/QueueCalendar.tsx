@@ -23,11 +23,9 @@ import {
 /**
  * The shop's month, as a wall of dots.
  *
- * Palette is pinned to the captain's board: gold numeral, white month,
- * muted year, weekday and clock on the right, then a 7-wide circle grid.
- * Surrounding chrome stays GRIDGO's. The one risk is the grid itself —
- * every cell is a disc, and a day being worked fills from the bottom like
- * a cup, not a pie.
+ * Gold numeral, white month, muted year, weekday and clock on the right, then
+ * a 7-wide circle grid. Surrounding chrome stays GRIDGO's. Every cell is a
+ * disc, and a day being worked fills from the bottom like a cup, not a pie.
  *
  *   canvas / black   #000000
  *   gold             actionYellow #FFDE58

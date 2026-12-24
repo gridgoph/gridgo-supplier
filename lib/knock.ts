@@ -148,7 +148,7 @@ export function knockRows(knock: ShopKnock): KnockRow[] {
     { key: "job", label: "Job", value: knockJobLine(knock) },
     { key: "size", label: "Size and qty", value: knockSizeLine(knock) },
     { key: "handoff", label: "Get it", value: knockHandoffLine(knock) },
-    // Every Express job is needed now (CEO answer Q7).
+    // Express jobs currently display "Now".
     { key: "needed", label: "Needed", value: "Now" },
   ];
   if (typeof knock.listPriceMinor === "number" && Number.isFinite(knock.listPriceMinor)) {
