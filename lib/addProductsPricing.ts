@@ -265,7 +265,7 @@ export function normalizeCellInput(raw: string): string {
 }
 
 /**
- * Inline validation for one price box (CEO Q5: whole pesos only).
+ * Inline validation for one price box (whole pesos only).
  * Returns null for an empty box (not offered) or a positive whole-peso integer
  * up to 7 digits; otherwise returns the inline error copy.
  */
@@ -550,7 +550,7 @@ export function defaultServiceDraft(service: AddProductsService): ServicePriceDr
 }
 
 /**
- * Single condition for whether Stickers' "Per logo" tab is hidden (CEO Q6).
+ * Whether Stickers' "Per logo" tab is hidden.
  * While Per logo is hidden (`status !== "open"`), Stickers uses "Set your price
  * per sheet."; once Per logo opens, the server's two-way line returns.
  */
@@ -559,7 +559,7 @@ export function isPerLogoTabHidden(service: AddProductsService): boolean {
   return Boolean(perLogo && perLogo.status !== "open");
 }
 
-/** Subtitle under the Price screen title, applying the CEO Q6 Stickers rule in one place. */
+/** Subtitle under the Price screen title, using the Stickers per-sheet line when Per logo is hidden. */
 export function priceTableSubtitle(service: AddProductsService): string {
   if (!service.table) return "";
   if (isPerLogoTabHidden(service)) return STICKERS_PER_SHEET_ONLY_SUBTITLE;

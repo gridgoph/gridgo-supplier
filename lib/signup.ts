@@ -5,10 +5,7 @@ import type { SignupDraft } from "@/store/signupDraft";
 /**
  * The draft a shop filled in, as the platform wants it.
  *
- * Ranking is the part worth being careful about. The captain's model is that a
- * shop declares what it does **best first**, so the order of the list *is* the
- * data: rank is position, and nothing else records it. The platform requires
- * ranks to run 1..n with no gaps, which a reorderable list gives for free.
+ * The order of the list is the data: rank is position (1..n with no gaps).
  *
  * Field-level checking lives in `lib/onboardingSteps.ts`, next to the steps it
  * belongs to. This module only turns a complete draft into a request, and

@@ -141,8 +141,8 @@ export function formatWaitingDistance(meters: number): string {
 }
 
 /**
- * CEO decision (api#583 Q7, 8 Dec 2026): "Now" for every Express job until a
- * needed-by time exists; future values like "by 4 PM" render as given.
+ * Returns "Now" when no needed-by time is given; values like "by 4 PM" render
+ * as given.
  */
 export function formatWaitingNeeded(needed: string | null | undefined): string {
   const trimmed = (needed ?? "").trim();

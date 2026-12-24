@@ -36,12 +36,9 @@ type Props = {
 /**
  * One thing a client picks, shown to the shop the way the client will see it.
  *
- * The captain's reference is a food-order sheet, and the fix for an editor that
- * reads like a content management system is not softer labels — it is to put
- * the client's own view inside the card. So the card is in two halves: above
- * the rule is exactly what a client gets (the name, a Pick 1 or Optional chip,
- * and the choices with their money right-aligned in one column); below it are
- * the shop's controls. A shop reads the top half and knows what it has built.
+ * The card is in two halves: above the rule is the client's view (the name, a
+ * Pick 1 or Optional chip, and the choices with their money right-aligned in
+ * one column); below it are the shop's controls.
  *
  * The money column is the tell. Right-aligned and in one line of sight, `+₱200`
  * under `+₱400` is a price list; scattered inline it is a form. Steps are

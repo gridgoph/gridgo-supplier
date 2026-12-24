@@ -342,9 +342,7 @@ function proofAmount(job: Order): number | undefined {
 /**
  * The greeting.
  *
- * One line, because the captain traded fold space for it and it has to earn
- * that. Time of day is the part that makes an app feel like it knows a person
- * is standing there; anything more would be filler.
+ * One line showing a time-of-day greeting and the first name when available.
  */
 export function greeting(name: string | undefined, now: Date = new Date()): string {
   const hour = now.getHours();

@@ -11,7 +11,7 @@ Scaffolded from `gridgo-client` with shared design tokens and logo assets, using
 - Pickup handoff
 - Payout notifications
 
-The mobile app also includes schedule, capacity, accreditation, and the shop’s listing board. See [PRD.md](PRD.md) for product scope and job-evidence behavior.
+The mobile app also includes schedule, capacity, accreditation, and the shop’s listing board. See [ENGINEERING.md](ENGINEERING.md) for implementation details and job-evidence behavior.
 
 ## Local development
 

@@ -115,9 +115,8 @@ export function ServiceRow({ service, ticked, onToggle, editSaved = false }: Pro
 }
 
 /**
- * The single CEO-approved extra choice on the Documents Services screen (Q5):
- * offered ticked by default under Document printing so the Express pair
- * (Document printing + Plans) pages "1 of 2, 2 of 2" as drawn.
+ * Companion choice on the Documents Services screen: offered ticked by default
+ * under Document printing to include Plans as an Express pair.
  */
 export function ExpressPairChoice({
   companion,

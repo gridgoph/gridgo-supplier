@@ -835,10 +835,7 @@ export function addOns(listing: Listing): SpecGroup[] {
 /**
  * How a client will be asked, said in three words.
  *
- * The captain's reference is a food-order sheet, and that is the right one: a
- * required single-select group is "Pick 1" and an optional one is something you
- * may add. Saying it the same way on the shop's editor and on the client's
- * order is what stops a shop being surprised by its own listing.
+ * A required single-select group is "Pick 1" and an optional one is "Optional".
  */
 export function pickLine(group: SpecGroup): string {
   return group.required ? "Pick 1" : "Optional";
