@@ -67,10 +67,9 @@ import {
 export { ApiError } from "@/lib/apiErrors";
 
 /**
- * GRIDGO demo API client.
+ * GRIDGO API client.
  *
- * Points at the local `gridgo-api` server. Replace this module's base URL and
- * auth storage later when Clerk / Supabase land — keep call sites stable.
+ * Points at `gridgo-api` and attaches the current Clerk session token.
  */
 
 export type Role = "client" | "supplier" | "rider" | "ops_admin" | "super_admin";
