@@ -5,7 +5,6 @@ import * as api from "@/lib/api";
 import { newUploadItem, uploadFile, type UploadItem } from "@/lib/files";
 import { liveGeneration } from "@/lib/live";
 import { normalizeListings } from "@/lib/listings";
-import type { PickedDocument } from "@/store/signupDraft";
 
 /**
  * What guided sign-up finishes by itself once the shop exists
@@ -65,17 +64,4 @@ export async function addSamplePhotos(): Promise<number> {
     }
   }
   return added;
-}
-
-/** The logo picked during sign-up, attached once the shop can own it. */
-export async function attachSignupLogo(logo: PickedDocument | null | undefined): Promise<boolean> {
-  if (!logo) return false;
-  try {
-    const uploaded = await uploadFile(newUploadItem({ key: "signup-logo", ...logo }), "supplier_shop_image", () => {});
-    if (!uploaded.ok) return false;
-    await api.attachShopLogo(uploaded.fileId);
-    return true;
-  } catch {
-    return false;
-  }
 }

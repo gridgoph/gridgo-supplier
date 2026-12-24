@@ -811,13 +811,15 @@ function RootStack({ introDone }: { introDone: boolean }) {
         />
         {/* The catalogue draws its own headers for the list and one category. */}
         <Stack.Screen name="services" options={{ headerShown: false }} />
-        <Stack.Screen
-          name="design-system"
-          options={{
-            title: "Design system",
-            headerBackButtonDisplayMode: "minimal",
-          }}
-        />
+        <Stack.Protected guard={__DEV__}>
+          <Stack.Screen
+            name="design-system"
+            options={{
+              title: "Design system",
+              headerBackButtonDisplayMode: "minimal",
+            }}
+          />
+        </Stack.Protected>
       </Stack.Protected>
     </Stack>
     {/* Over a pushed screen (a job, the team), who the shop phone is acting as. */}

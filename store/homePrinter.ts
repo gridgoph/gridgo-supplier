@@ -65,8 +65,3 @@ export const useHomePrinter = create<HomePrinterState>()((set, get) => ({
     set({ home: null, error: null });
   },
 }));
-
-/** True once GRIDGO said this signed-in owner prints from home. */
-export function isHomePrinter(home: HomePrinterRead | false | null): home is HomePrinterRead {
-  return Boolean(home);
-}

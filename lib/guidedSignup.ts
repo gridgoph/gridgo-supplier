@@ -1,6 +1,5 @@
 import * as api from "@/lib/api";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
-import { isPhoneish } from "@/lib/onboardingSteps";
 import { isPlaced, pinProblem, type ShopPin } from "@/lib/shopLocation";
 
 /**
@@ -442,11 +441,6 @@ export function shopValue(fields: ShopFields, manager: boolean): Record<string, 
     phone: philippineMobile(fields.phone) ?? fields.phone.trim(),
     ...(manager ? { ownerPhone: philippineMobile(fields.ownerPhone) ?? fields.ownerPhone.trim() } : {}),
   };
-}
-
-/** Kept loose on purpose: the step only needs a typo check, GRIDGO decides. */
-export function looksLikeMobile(value: string): boolean {
-  return isPhoneish(value) && philippineMobile(value) !== null;
 }
 
 /* --------------------------------------------------------------------------

@@ -39,14 +39,6 @@ export const TIERS_OF: Record<TierSet, readonly ColourTier[]> = {
 /** GRIDGO's shipped A3 monochrome limit, 10% of the sheet. Super Admin can move it. */
 export const DEFAULT_A3_LIMIT_BPS = 1000;
 
-export function isColourTier(value: unknown): value is ColourTier {
-  return (
-    typeof value === "string" &&
-    ((LARGE_FORMAT_TIERS as readonly string[]).includes(value) ||
-      (A3_TIERS as readonly string[]).includes(value))
-  );
-}
-
 /** Basis points as a percent a person reads: 1800 → "18%", 1250 → "12.5%". */
 export function bpsPercent(bps: number): string {
   const percent = bps / 100;

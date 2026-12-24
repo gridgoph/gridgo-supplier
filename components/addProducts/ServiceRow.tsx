@@ -22,8 +22,8 @@ type Props = {
 
 /**
  * One service on the Services step: a tick for an open service, "Added" for
- * one the shop already sells (editing it is a later release), and a greyed
- * SOON row for one GRIDGO has not opened.
+ * one the shop already sells (editable when opened from Home with `editSaved`),
+ * and a greyed SOON row for one GRIDGO has not opened.
  */
 export function ServiceRow({ service, ticked, onToggle, editSaved = false }: Props) {
   const colors = useThemeColors();

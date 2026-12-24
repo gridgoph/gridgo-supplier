@@ -226,11 +226,6 @@ function declinedNotice(request: RescheduleRequest, original: string): Reschedul
   }
 }
 
-/** One short word for the shop's record. */
-export function rescheduleRecordLabel(request: RescheduleRequest): string {
-  return rescheduleNotice(request).chip.label;
-}
-
 // ---------------------------------------------------------------------------
 // Notices
 // ---------------------------------------------------------------------------

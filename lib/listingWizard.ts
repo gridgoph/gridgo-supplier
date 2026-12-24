@@ -4,7 +4,6 @@ import {
   NAME_NEEDED,
   PHOTO_NEEDED,
   effectiveFormatCodes,
-  editorGuidance,
   isPrinterCapSet,
   needsPrinterCap,
   type BoardContext,
@@ -16,9 +15,6 @@ import { DEFAULT_DAYS_CHOICE, choiceProblem, type ProductionChoice } from "@/lib
 
 /**
  * The add-a-listing interview, in the order a shop walks it.
- *
- * A later PrintZone process step may be inserted after interview notes land.
- * Do not stub a fake step for it here — the rail is these seven until then.
  */
 
 export const WIZARD_STEPS = [
@@ -111,13 +107,6 @@ export function wizardProductionTime(
 export function speedReady(listing: Listing, draft: ListingDraft, context: BoardContext): boolean {
   const choice = wizardProductionTime(listing, draft, context);
   return choice ? choiceProblem(choice, listing.productionDayMinutes ?? undefined) == null : true;
-}
-
-export function speedGuidance(listing: Listing, draft: ListingDraft, context: BoardContext): string | null {
-  const merged = applyDraft(listing, draft);
-  return editorGuidance(merged, context).find((line) =>
-    line.includes("production time") || line.includes("working days") || line.includes("usual"),
-  ) ?? null;
 }
 
 export function artworkBlocker(listing: Listing, draft: ListingDraft, context: BoardContext): string | null {

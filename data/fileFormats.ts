@@ -79,16 +79,6 @@ export const PUBLISHED_FILE_FORMATS: readonly PublishedFileFormat[] = [
   },
 ] as const;
 
-/** Files GRIDGO will store from a client upload. */
-export const UPLOADED_FILE_FORMATS = PUBLISHED_FILE_FORMATS.filter(
-  (format) => format.inputKind === "file" && format.uploadable,
-);
-
-/** Places a client can point at instead of uploading. */
-export const LINK_FILE_FORMATS = PUBLISHED_FILE_FORMATS.filter(
-  (format) => format.inputKind === "url",
-);
-
 /** A code's shop-facing name, falling back to the code so nothing renders blank. */
 export function fileFormatName(code: string, formats: readonly PublishedFileFormat[] = PUBLISHED_FILE_FORMATS): string {
   return formats.find((format) => format.code === code)?.name ?? code;

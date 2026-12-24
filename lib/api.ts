@@ -67,10 +67,9 @@ import {
 export { ApiError } from "@/lib/apiErrors";
 
 /**
- * GRIDGO demo API client.
+ * GRIDGO API client.
  *
- * Points at the local `gridgo-api` server. Replace this module's base URL and
- * auth storage later when Clerk / Supabase land — keep call sites stable.
+ * Points at `gridgo-api` and attaches the current Clerk session token.
  */
 
 export type Role = "client" | "supplier" | "rider" | "ops_admin" | "super_admin";
@@ -1448,14 +1447,6 @@ export async function finishSupplierSignup(expectedVersion: number): Promise<unk
   return request<unknown>("/me/supplier-signup/finish", {
     method: "POST",
     body: JSON.stringify({ expectedVersion }),
-  });
-}
-
-/** Attach a stored `supplier_shop_image` as the shop's logo. */
-export async function attachShopLogo(fileId: string): Promise<void> {
-  await request(`/files/${encodeURIComponent(fileId)}/attach`, {
-    method: "POST",
-    body: JSON.stringify({ slot: "logo" }),
   });
 }
 

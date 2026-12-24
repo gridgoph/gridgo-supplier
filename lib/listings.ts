@@ -1269,10 +1269,6 @@ export function boardBlockers(listing: Listing, context: BoardContext): string[]
   return [...gridgo, ...extras];
 }
 
-export function isComplete(listing: Listing, context: BoardContext): boolean {
-  return gridgoNeeds(listing, context).length === 0;
-}
-
 /**
  * Every state a listing can be in, in the one set of words the board, the
  * editor, the preview and the alerts all use. A listing GRIDGO took down is
