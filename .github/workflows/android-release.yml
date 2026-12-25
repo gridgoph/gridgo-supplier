@@ -106,11 +106,13 @@ jobs:
         if: steps.scope.outputs.docs_only != 'true'
         run: npx tsc --noEmit
 
-      # package.json caps Jest at two workers for shared laptops. The runner
-      # has four cores to itself, so it sets its own count.
+      # package.json caps Jest at two workers, replaced at 512 MB, for shared
+      # laptops. Here that costs time: this runs Jest's own default for a
+      # four-core runner, three workers that are never replaced. Keep the `=`,
+      # Jest refuses the limit as a separate word.
       - name: Unit tests
         if: steps.scope.outputs.docs_only != 'true'
-        run: npm test -- --ci --maxWorkers=4
+        run: npm test -- --ci --maxWorkers=3 --workerIdleMemoryLimit=100%
 
       # Every pending note reaches shops' phones in the update prompt, so a
       # malformed one fails the pull request, not the release step after a
