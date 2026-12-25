@@ -86,6 +86,8 @@
   "private": true,
   "jest": {
     "preset": "jest-expo",
+    "maxWorkers": 2,
+    "workerIdleMemoryLimit": "512MB",
     "resolver": "react-native-worklets/jest/resolver",
     "setupFilesAfterEnv": [
       "<rootDir>/jest.setup.js"
