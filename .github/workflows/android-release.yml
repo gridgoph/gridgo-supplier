@@ -64,7 +64,21 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
+      # Two commits deep, so a pull request's merge commit can be compared with
+      # its base below.
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      # Only a pull request into dev can take the short path. On every other
+      # run this step is skipped, its output is empty, and everything runs.
+      - name: Check whether only guides changed
+        id: scope
+        if: github.event_name == 'pull_request' && github.base_ref == 'dev'
+        continue-on-error: true
+        env:
+          PR_HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: bash scripts/ci-docs-only.sh
 
       - uses: actions/setup-node@v4
         with:
@@ -89,10 +103,16 @@ jobs:
         run: npx expo config --type public > /dev/null
 
       - name: Typecheck
+        if: steps.scope.outputs.docs_only != 'true'
         run: npx tsc --noEmit
 
+      # package.json caps Jest at two workers, replaced at 512 MB, for shared
+      # laptops. Here that costs time: this runs Jest's own default for a
+      # four-core runner, three workers that are never replaced. Keep the `=`,
+      # Jest refuses the limit as a separate word.
       - name: Unit tests
-        run: npm test -- --ci
+        if: steps.scope.outputs.docs_only != 'true'
+        run: npm test -- --ci --maxWorkers=3 --workerIdleMemoryLimit=100%
 
       # Every pending note reaches shops' phones in the update prompt, so a
       # malformed one fails the pull request, not the release step after a
