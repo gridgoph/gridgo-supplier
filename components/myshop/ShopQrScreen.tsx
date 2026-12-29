@@ -68,9 +68,7 @@ function Sign({ row }: { row: ShopCode }) {
   return (
     <View className="gap-4">
       <View className="flex-row flex-wrap items-center justify-between gap-2">
-        <View className="rounded-sm bg-action-yellow-on px-2 py-1">
-          <Text className="text-h2 font-black text-white">GRID<WordmarkGo /></Text>
-        </View>
+        <Text className="text-h2 font-black text-action-yellow-on">GRID<WordmarkGo onYellow /></Text>
         <View className="rounded-pill bg-action-yellow-on px-3 py-2">
           <Text className="text-caption font-bold text-action-yellow">Official partner</Text>
         </View>
