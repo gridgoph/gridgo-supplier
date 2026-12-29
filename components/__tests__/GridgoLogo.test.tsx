@@ -153,3 +153,13 @@ it("keeps the regular GO colour and uses the tester yellow only when selected", 
   expect(colors.light.previewGo).toBe("#f7bf00");
   expect(colors.dark.previewGo).toBe("#ffde58");
 });
+
+
+it("keeps yellow GO as lettering on the yellow intro", async () => {
+  const { PreviewBrand, WordmarkGo } = jest.requireActual("@/components/PreviewWordmark");
+  await render(<PreviewBrand value><WordmarkGo onYellow /></PreviewBrand>);
+  const go = StyleSheet.flatten(screen.getByTestId("wordmark-go").props.style);
+  expect(go.color).toBe("#f7bf00");
+  expect(go.backgroundColor).toBeUndefined();
+  expect(go.textShadowRadius).toBeGreaterThan(0);
+});

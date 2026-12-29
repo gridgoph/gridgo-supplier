@@ -15,7 +15,11 @@ export function WordmarkGo({ onYellow = false }: { onYellow?: boolean }) {
       className={preview ? undefined : onYellow ? "text-action-yellow-on-muted" : "text-brand"}
       style={preview ? {
         color: colors.previewGo,
-        ...(onYellow ? { backgroundColor: colors.actionYellowOn } : {}),
+        ...(onYellow ? {
+          textShadowColor: colors.actionYellowOn,
+          textShadowOffset: { width: 0, height: 0 },
+          textShadowRadius: 2,
+        } : {}),
       } : undefined}
     >GO</Text>
   );
