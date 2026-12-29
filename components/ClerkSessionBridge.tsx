@@ -1,5 +1,5 @@
 import { useAuth, useClerk, useUser } from "@clerk/expo";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { canApplyAsClient } from "@/lib/afterClerkAuth";
 import * as api from "@/lib/api";
@@ -43,6 +43,18 @@ export function ClerkSessionBridge({ children }: Props) {
       useSession.getState().clearSignInRefusal();
     }
   }, [teamRemoved, isSignedIn, sessionId]);
+  // Clerk can replace the active session without an intervening signed-out
+  // render. Drop the previous shop and invalidate its reads before painting.
+  const projectedSession = useRef(sessionId);
+  useLayoutEffect(() => {
+    if (!isLoaded) return;
+    const previous = projectedSession.current;
+    projectedSession.current = sessionId;
+    if (isSignedIn && previous && previous !== sessionId && !sessionEnded) {
+      useSession.getState().setClerkIdentity({ kind: "loading" });
+    }
+  }, [isLoaded, isSignedIn, sessionId, sessionEnded]);
+
   const getTokenRef = useRef(getToken);
   useEffect(() => {
     getTokenRef.current = getToken;
@@ -175,7 +187,7 @@ export function ClerkSessionBridge({ children }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [isLoaded, isSignedIn, user, sessionEnded]);
+  }, [isLoaded, isSignedIn, sessionId, user, sessionEnded]);
 
   return children;
 }

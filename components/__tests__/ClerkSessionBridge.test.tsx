@@ -64,6 +64,22 @@ describe("ClerkSessionBridge supplier projection", () => {
     jest.restoreAllMocks();
   });
 
+  it("drops a tester when Clerk switches sessions without signing out first", async () => {
+    const user = { id: "first", role: "supplier" as const, name: "", email: "" };
+    useSession.getState().adoptClerkUser({
+      ...user, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } },
+    });
+    jest.spyOn(api, "me").mockResolvedValue({ ...user, id: "second" });
+    const tree = () => <ClerkSessionBridge><Text>Shell</Text></ClerkSessionBridge>;
+    const view = await render(tree());
+    expect(useSession.getState().user?.designPreview?.enabled).toBe(true);
+    mockSessionId = "sess_next";
+    await view.rerender(tree());
+    await waitFor(() => expect(useSession.getState().user?.id).toBe("second"));
+    expect(useSession.getState().user?.designPreview).toBeUndefined();
+    await view.unmount();
+  });
+
   it("keeps a signed-in client on application and team routes only", async () => {
     jest.spyOn(api, "me").mockResolvedValue({
       id: "client", name: "Client", email: "client@example.com", role: "client",

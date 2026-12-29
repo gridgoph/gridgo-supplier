@@ -1,3 +1,4 @@
+import { appHeaders } from "@/lib/appIdentity";
 import type { NewDeal, NewOrder, NewOrderSummary, NewReply } from "@/lib/newOrders";
 import { shopHeaders } from "@/lib/shopContext";
 import type { Deal, PrintRequest, RequestSummary, ShopReply } from "@/lib/printRequests";
@@ -94,6 +95,7 @@ export type CategoryRank = {
 export type ShopLocation = { lat: number; lng: number; label: string };
 
 export type User = {
+  designPreview?: import("@/lib/appIdentity").DesignPreview;
   id: string;
   email: string;
   name: string;
@@ -1245,6 +1247,7 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const { ignoreUnauthorized, artworkRedirect, targetShopId, signal, ...fetchInit } = init;
   const headers: Record<string, string> = {
     Accept: "application/json",
+    ...appHeaders(),
     ...(fetchInit.headers as Record<string, string> | undefined),
   };
   if (fetchInit.body && !headers["Content-Type"]) headers["Content-Type"] = "application/json";
@@ -1650,7 +1653,7 @@ export async function registerDeviceUnclaimed(
     const res = await fetch(`${getApiBase()}/devices`, {
       signal: controller.signal,
       method: "POST",
-      headers: { Accept: "application/json", "Content-Type": "application/json" },
+      headers: { ...appHeaders(), Accept: "application/json", "Content-Type": "application/json" },
       body: JSON.stringify(deviceBody(token, platform, tokenProvider)),
     });
     if (!res.ok) {

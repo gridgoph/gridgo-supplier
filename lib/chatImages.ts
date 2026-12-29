@@ -1,3 +1,4 @@
+import { appHeaders } from "@/lib/appIdentity";
 import { Platform } from "react-native";
 
 import { shopHeaders } from "@/lib/shopContext";
@@ -128,7 +129,7 @@ async function postChatFile(
     xhr.setRequestHeader("Authorization", `Bearer ${token}`);
     if (turn) xhr.setRequestHeader("X-GRIDGO-Worker-Token", turn);
     xhr.setRequestHeader("X-GRIDGO-Role", "supplier");
-    for (const [key, value] of Object.entries(shopHeaders())) xhr.setRequestHeader(key, value);
+    for (const [key, value] of Object.entries({ ...appHeaders(), ...shopHeaders() })) xhr.setRequestHeader(key, value);
     if (onProgress && xhr.upload) {
       xhr.upload.onprogress = (event) => {
         if (generation === liveGeneration() && event.lengthComputable && event.total > 0) onProgress(event.loaded / event.total);
