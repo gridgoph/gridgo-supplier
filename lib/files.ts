@@ -1,3 +1,4 @@
+import { appHeaders } from "@/lib/appIdentity";
 import { getRandomBytes, randomUUID } from "expo-crypto";
 import { Platform } from "react-native";
 
@@ -256,6 +257,7 @@ export async function uploadFile(
           Accept: "application/json",
           "Idempotency-Key": uploadKey,
           ...workerHeader(turn),
+          ...appHeaders(),
           ...shopHeaders(),
         },
         onProgress,

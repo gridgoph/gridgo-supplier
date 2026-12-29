@@ -22,6 +22,8 @@ import { useSignInNotice } from "@/store/signInNotice";
 import { liveGeneration, setLiveOwner } from "@/lib/live";
 import { create } from "zustand";
 
+import { accountHold } from "@/lib/accountHold";
+import type { DesignPreview } from "@/lib/appIdentity";
 import type { User } from "@/lib/api";
 import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
@@ -232,6 +234,19 @@ type SessionState = {
   clearSessionWait: () => void;
 };
 
+/** Only the current authenticated projection can opt this person in. */
+export function designPreview({ user, identity, authSource }: SessionState): DesignPreview | null {
+  if (authSource !== "clerk" || identity.kind !== "supplier" || !user?.id ||
+      user.role !== APP_ROLE || user.worker || accountHold(user) ||
+      (user.shopStatus && user.shopStatus !== "active")) return null;
+  const preview = user.designPreview;
+  const minimum = preview?.minimumBuilds;
+  if (preview?.enabled !== true || !minimum ||
+      !Number.isSafeInteger(minimum.android) || minimum.android < 0 ||
+      !Number.isSafeInteger(minimum.ios) || minimum.ios < 0) return null;
+  return preview;
+}
+
 export const useSession = create<SessionState>((set, get) => ({
   user: null,
   loading: false,
@@ -279,7 +294,10 @@ export const useSession = create<SessionState>((set, get) => ({
       set({ identity: { kind: "signed_out" } });
     }
   },
-  setClerkIdentity: (identity) =>
+  setClerkIdentity: (identity) => {
+    // A pending team member has no projected user. A switch from that
+    // session to a new login would otherwise leave the live key unchanged.
+    ++refreshVersion;
     set((state) => ({
       user: null,
       loading: identity.kind === "loading",
@@ -292,7 +310,8 @@ export const useSession = create<SessionState>((set, get) => ({
         identity.kind === "loading" || identity.kind === "signed_out"
           ? state.sessionWait
           : null,
-    })),
+    }));
+  },
   adoptClerkUser: (user) => {
     if (user.role === APP_ROLE && user.shopStatus === "pending") {
       set({
@@ -333,6 +352,7 @@ export const useSession = create<SessionState>((set, get) => ({
   },
   clearClerkIdentity: () => {
     if (get().authSource !== "clerk") return;
+    ++refreshVersion;
     api.setTokenProvider(null);
     api.setToken(null);
     set({
@@ -394,15 +414,20 @@ export const useSession = create<SessionState>((set, get) => ({
   },
   recheckTeam: async () => {
     if (get().authSource !== "clerk") return;
+    const generation = liveGeneration();
+    const version = ++refreshVersion;
+    const current = () => version === refreshVersion && generation === liveGeneration() && get().authSource === "clerk";
     try {
       const user = await api.me({ ignoreUnauthorized: true });
+      if (!current()) return;
       const now = get();
-      if (now.user && now.user.id === user.id && user.shopStatus !== "pending") {
+      if (now.user && now.user.id === user.id && user.role === APP_ROLE && user.shopStatus !== "pending") {
         set({ user });
         return;
       }
       get().adoptClerkUser(user);
     } catch (error) {
+      if (!current()) return;
       const code = apiErrorCode(error);
       if (code === "shop_access_removed") get().teamAccessRemoved();
       // Anything else leaves the screen as it is; the next check tries again.

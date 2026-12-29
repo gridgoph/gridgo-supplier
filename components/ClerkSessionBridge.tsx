@@ -1,5 +1,5 @@
 import { useAuth, useClerk, useUser } from "@clerk/expo";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
 
 import { canApplyAsClient } from "@/lib/afterClerkAuth";
 import * as api from "@/lib/api";
@@ -12,6 +12,7 @@ import {
   signedOutWithNotice,
   useSession,
 } from "@/store/session";
+import { useShopWorker } from "@/store/shopWorker";
 
 type Props = { children: ReactNode };
 
@@ -43,8 +44,9 @@ export function ClerkSessionBridge({ children }: Props) {
       useSession.getState().clearSignInRefusal();
     }
   }, [teamRemoved, isSignedIn, sessionId]);
+  const projectedSession = useRef(sessionId);
   const getTokenRef = useRef(getToken);
-  useEffect(() => {
+  useLayoutEffect(() => {
     getTokenRef.current = getToken;
   }, [getToken]);
 
@@ -55,14 +57,22 @@ export function ClerkSessionBridge({ children }: Props) {
 
   // Clerk recreates `getToken` often. Keep one provider so an in-flight listing
   // save is not asked for a token from a function that is about to be replaced.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isLoaded) return;
     if (!isSignedIn || sessionEnded) {
+      projectedSession.current = null;
       api.setTokenProvider(null);
       return;
     }
+    // Clerk can replace the active session without an intervening signed-out
+    // render. Drop the previous shop and invalidate its reads before painting.
+    if (projectedSession.current && projectedSession.current !== sessionId) {
+      useShopWorker.getState().reset();
+      useSession.getState().setClerkIdentity({ kind: "loading" });
+    }
+    projectedSession.current = sessionId;
     api.setTokenProvider(clerkTokenProvider((tokenOptions) => getTokenRef.current(tokenOptions)));
-  }, [isLoaded, isSignedIn, sessionEnded]);
+  }, [isLoaded, isSignedIn, sessionId, sessionEnded]);
 
   useEffect(() => {
     let cancelled = false;
@@ -175,7 +185,7 @@ export function ClerkSessionBridge({ children }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [isLoaded, isSignedIn, user, sessionEnded]);
+  }, [isLoaded, isSignedIn, sessionId, user, sessionEnded]);
 
   return children;
 }

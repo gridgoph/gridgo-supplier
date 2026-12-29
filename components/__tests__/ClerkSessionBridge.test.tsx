@@ -6,6 +6,7 @@ import { ClerkSessionBridge } from "@/components/ClerkSessionBridge";
 import * as api from "@/lib/api";
 import { launchHref } from "@/lib/launch";
 import { setClerkSignOutHandler, useSession } from "@/store/session";
+import { useShopWorker } from "@/store/shopWorker";
 
 let mockRole = "supplier";
 let mockIsSignedIn = true;
@@ -62,6 +63,27 @@ describe("ClerkSessionBridge supplier projection", () => {
     api.setTokenProvider(null);
     setClerkSignOutHandler(null);
     jest.restoreAllMocks();
+  });
+
+  it("drops a tester when Clerk switches sessions without signing out first", async () => {
+    const user = { id: "first", role: "supplier" as const, name: "", email: "" };
+    useSession.getState().adoptClerkUser({
+      ...user, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } },
+    });
+    jest.spyOn(api, "me").mockResolvedValue({ ...user, id: "second" });
+    const tree = () => <ClerkSessionBridge><Text>Shell</Text></ClerkSessionBridge>;
+    const view = await render(tree());
+    expect(useSession.getState().user?.designPreview?.enabled).toBe(true);
+    api.setWorkerToken("previous-worker");
+    useShopWorker.setState({ shared: true, shopName: "Previous shop" });
+    mockSessionId = "sess_next";
+    await view.rerender(tree());
+    await waitFor(() => expect(useSession.getState().user?.id).toBe("second"));
+    expect(useSession.getState().user?.designPreview).toBeUndefined();
+    expect(api.currentWorkerToken()).toBeNull();
+    expect(useShopWorker.getState()).toMatchObject({ shared: false, shopName: null });
+    expect(useSession.getState().identity.kind).toBe("supplier");
+    await view.unmount();
   });
 
   it("keeps a signed-in client on application and team routes only", async () => {

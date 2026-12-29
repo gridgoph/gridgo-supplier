@@ -1,3 +1,4 @@
+import { appHeaders } from "@/lib/appIdentity";
 import { cacheDirectory, downloadAsync } from "expo-file-system/legacy";
 import { Platform } from "react-native";
 
@@ -24,7 +25,7 @@ import { normalizeListings } from "@/lib/listings";
 async function sampleItem(key: string): Promise<UploadItem | null> {
   const { url, token } = await api.guidedSignupSampleUrl();
   if (!token) return null;
-  const headers = { Authorization: `Bearer ${token}`, "X-GRIDGO-Role": "supplier" };
+  const headers = { ...appHeaders(), Authorization: `Bearer ${token}`, "X-GRIDGO-Role": "supplier" };
   if (Platform.OS === "web") {
     const response = await fetch(url, { headers });
     if (!response.ok) return null;
