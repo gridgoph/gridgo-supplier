@@ -1,5 +1,6 @@
 import { appHeaders } from "@/lib/appIdentity";
 import type { NewDeal, NewOrder, NewOrderSummary, NewReply } from "@/lib/newOrders";
+import { printTypes, readShopCode, type ShopCode, type ShopPrint } from "@/lib/shopCode";
 import { shopHeaders } from "@/lib/shopContext";
 import type { Deal, PrintRequest, RequestSummary, ShopReply } from "@/lib/printRequests";
 import { withDeadline } from "@/lib/withDeadline";
@@ -1235,6 +1236,7 @@ type RequestOptions = RequestInit & {
    */
   ignoreUnauthorized?: boolean;
   artworkRedirect?: boolean;
+  printType?: string;
   /** A shop being opened. Refusals here do not end access to the current one. */
   targetShopId?: string;
 };
@@ -1244,7 +1246,7 @@ export const API_REQUEST_MS = 20_000;
 
 async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
   const generation = liveGeneration();
-  const { ignoreUnauthorized, artworkRedirect, targetShopId, signal, ...fetchInit } = init;
+  const { ignoreUnauthorized, artworkRedirect, printType, targetShopId, signal, ...fetchInit } = init;
   const headers: Record<string, string> = {
     Accept: "application/json",
     ...appHeaders(),
@@ -1288,8 +1290,8 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
       const sentAt = Date.now();
       // Expo's native fetch exposes manual redirects. Keep the worker token on the
       // API origin and hand only the short-lived storage URL to the viewer.
-      const transport = artworkRedirect && Platform.OS !== "web"
-        // eslint-disable-next-line @typescript-eslint/no-require-imports -- load native fetch only for guarded artwork.
+      const transport = (artworkRedirect || printType) && Platform.OS !== "web"
+        // eslint-disable-next-line @typescript-eslint/no-require-imports -- guard private requests against redirects.
         ? (require("expo/fetch") as typeof import("expo/fetch")).fetch
         : fetch;
       res = await Promise.race([transport(`${getApiBase()}${path}`, {
@@ -1303,6 +1305,15 @@ async function request<T>(path: string, init: RequestOptions = {}): Promise<T> {
         return res.headers.get("location") as T;
       }
       if (artworkRedirect && res.ok) throw new Error("Expected an artwork redirect");
+      if (printType && res.ok) {
+        if (res.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !== printType) {
+          throw new Error("The print file was not available.");
+        }
+        const bytes = await Promise.race([res.arrayBuffer(), aborted]);
+        assertLiveGeneration(generation);
+        if (!bytes.byteLength) throw new Error("The print file was empty.");
+        return bytes as T;
+      }
       const text = await Promise.race([res.text(), aborted]);
       assertLiveGeneration(generation);
       data = null;
@@ -1683,6 +1694,23 @@ export async function unregisterDevice(token: string): Promise<void> {
   await request("/devices/unregister", {
     method: "POST",
     body: JSON.stringify({ token }),
+  });
+}
+
+/** The normal shop header pins all three operations to the selected shop. */
+export async function getShopCode(shopId: string): Promise<ShopCode> {
+  return readShopCode(await request("/me/shop-code"), shopId);
+}
+
+export async function requestShopSign(shopId: string): Promise<ShopCode> {
+  return readShopCode(await request("/me/shop-code/sign", { method: "POST", body: "{}" }), shopId);
+}
+
+export function downloadShopPrint(file: ShopPrint): Promise<ArrayBuffer> {
+  return request(`/me/shop-code/${file}`, {
+    printType: printTypes[file],
+    headers: { Accept: printTypes[file] },
+    redirect: "manual",
   });
 }
 
