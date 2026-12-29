@@ -140,3 +140,16 @@ describe("GridgoLogo", () => {
     expect(roles).toEqual(["client", "business", "supplier", "rider", "admin"]);
   });
 });
+
+it("keeps the regular GO colour and uses the tester yellow only when selected", async () => {
+  const { PreviewBrand } = jest.requireActual("@/components/PreviewWordmark");
+  const { colors } = jest.requireActual("@/constants/theme");
+  const logo = (enabled: boolean) => <PreviewBrand value={enabled}><GridgoLogo /></PreviewBrand>;
+  const view = await render(logo(false));
+  const go = () => screen.getByTestId("wordmark-go");
+  expect(go()?.props.style).toBeUndefined();
+  await view.rerender(logo(true));
+  expect(go()?.props.style).toMatchObject({ color: colors.light.previewGo });
+  expect(colors.light.previewGo).toBe("#f7bf00");
+  expect(colors.dark.previewGo).toBe("#ffde58");
+});

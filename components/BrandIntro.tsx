@@ -1,3 +1,4 @@
+import { WordmarkGo } from "@/components/PreviewWordmark";
 import { useCallback, useContext, useEffect, useRef, useState } from "react";
 import { Platform, Pressable, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { StatusBar } from "expo-status-bar";
@@ -353,7 +354,7 @@ export function BrandIntro({ onDone }: Props) {
               className="font-bold text-action-yellow-on"
               style={{ fontSize: 48, letterSpacing: 6 }}
             >
-              GRID<Text className="text-action-yellow-on-muted">GO</Text>
+              GRID<WordmarkGo onYellow />
             </Text>
             {/*
               Three apps share this opening, so the role is what tells a person

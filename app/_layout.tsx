@@ -25,6 +25,7 @@ import {
 
 import { BrandIntro } from "@/components/BrandIntro";
 import { HeaderActions } from "@/components/HeaderActions";
+import { PreviewBrand } from "@/components/PreviewWordmark";
 import { RequiredUpdate } from "@/components/RequiredUpdate";
 import { requiresUpdate } from "@/lib/appIdentity";
 import { SessionShell } from "@/components/SessionShell";
@@ -119,7 +120,8 @@ export default function RootLayout() {
   // Not over a tapped notification: an Express offer's clock is already
   // running, and the opening would cover it for about four seconds.
   const [introPlaying, setIntroPlaying] = useState(() => !launchedFromNotification());
-  const mustUpdate = useSession((state) => requiresUpdate(designPreview(state)));
+  const preview = useSession(designPreview);
+  const mustUpdate = requiresUpdate(preview);
   usePlayUpdateCheck(!mustUpdate && !introPlaying && fontsReady);
 
   if (bounceToIsolatedDevWebHost(GRIDGO_DEV_WEB_HOST)) {
@@ -136,6 +138,7 @@ export default function RootLayout() {
     // rather than the navigator's.
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
       <ClerkSessionBridge>
+        <PreviewBrand value={preview !== null}>
         <GestureHandlerRootView style={{ flex: 1 }}>
             {/*
               One keyboard, one behaviour. Without this provider the two
@@ -185,6 +188,7 @@ export default function RootLayout() {
             </SafeAreaProvider>
           </KeyboardProvider>
         </GestureHandlerRootView>
+        </PreviewBrand>
       </ClerkSessionBridge>
     </ClerkProvider>
   );
