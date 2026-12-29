@@ -216,3 +216,9 @@ A positive minimum above this phone's build replaces the navigator with `Require
 An approved owner in the design preview can open My shop QR from My shop. Both the QR and sign routes use the same access selector. A pending shop taking jobs, a manager, staff member or PIN worker has no access. The shop code response must match the selected shop and the permanent code-only URL. The API supplies all counts and the official sign status.
 
 The QR on screen uses high error correction and a four-module quiet zone. The PDF and SVG files come through the authenticated supplier API as bytes. Android saves to a chosen folder, iOS opens a local file in the share sheet and removes the temporary copy, and web downloads a blob. Never open an authenticated endpoint in a browser.
+
+## Paper and prices
+
+The authenticated design preview opens `/paper-prices` from My shop. Personal staff sign-ins see only the three service switches. An owner or manager can also open the document, plan and scanner screens. Home asks about width only while the selected shop returns `needsPrinterWidth`. Changing the acting account, shop or role replaces the form and its unsaved edits.
+
+The contract is `gridgo-api/docs/PAPER_PRICES_API.md`. Read and patch the same listing and service lines through `lib/api.ts`. The form keeps the opaque version and sends only changes. The server handles listing review. Approved prices still apply during review. Keep B&W, light colour and full colour separate, preserve existing centavos, and share paired plan boxes only for Add products tables. The size switches are independent even for those pairs. Narrowing a printer or scanner leaves stored wider prices alone. A conflict keeps the edited values visible until the shop explicitly reloads. Market prices and the shop setup sheet are separate work.

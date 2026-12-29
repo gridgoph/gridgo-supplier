@@ -28,14 +28,32 @@ export function CounterQr({ url, edge }: { url: string; edge: number }) {
   );
 }
 
-type Icon = "lock" | "scan" | "document" | "gift";
+type Icon = "plans" | "paper" | "price" | "lock" | "scan" | "document" | "gift";
 
-export function ShopQrIcon({ name }: { name: Icon }) {
+export function ShopQrIcon({ name, size = 32 }: { name: Icon; size?: number }) {
   const outline = useThemeColors().textPrimary;
   return (
-    <Svg width={32} height={32} viewBox="0 0 44 44">
+    <Svg width={size} height={size} viewBox="0 0 44 44">
       <G fill={white} stroke={ink} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round">
-        {name === "lock" ? <>
+        {name === "plans" ? <>
+          <Rect x={4} y={9} width={28} height={27} rx={3} />
+          <Path d="M10 16h11v13H10Zm0 6h6v7M21 20h5" fill="none" />
+          <Rect x={31} y={6} width={9} height={32} rx={4.5} fill={yellow} />
+          <Path d="M35.5 13v18" strokeWidth={2} />
+        </> : name === "paper" ? <>
+          <Path d="M12 5h15l6 6v21H12Z" />
+          <Path d="M26 5v7h7" fill={yellow} />
+          <Path d="M17 17h11m-11 5h11m-11 5h7" />
+          <Rect x={4} y={31} width={36} height={8} rx={3} fill={yellow} />
+        </> : name === "price" ? (
+          <G transform="rotate(8 22 22)">
+            <Path d="M8 6h28v33l-7-4-7 4-7-4-7 4Z" />
+            <Path d="M6 6h32" strokeWidth={4} />
+            <Path d="M13 27h18m-18 5h10" strokeWidth={2} />
+            <Circle cx={22} cy={16} r={9.2} fill={yellow} />
+            <Path d="M20 21V11h3a3.4 3.4 0 0 1 0 6.8h-3M17 14h11m-11 2h11" fill="none" strokeWidth={1.6} />
+          </G>
+        ) : name === "lock" ? <>
           <Path d="M13 21v-6a9 9 0 0 1 18 0v6" stroke={outline} fill="none" strokeWidth={3} />
           <Rect x={7} y={19} width={30} height={21} rx={5} fill={yellow} />
           <Path d="M22 27v5" strokeWidth={3.5} />

@@ -118,12 +118,15 @@ describe("the shop's account", () => {
     expect(await screen.findByText("AB-0001, for your counter")).toBeTruthy();
     await fireEvent.press(screen.getByLabelText("My shop QR"));
     expect(router.push).toHaveBeenCalledWith("/shop-qr");
+    await fireEvent.press(screen.getByLabelText("Paper and prices"));
+    expect(router.push).toHaveBeenCalledWith("/paper-prices");
   });
 
   it("leads with the shop and the person", async () => {
     view = await render(<AccountScreen />);
 
     expect(screen.queryByLabelText("My shop QR")).toBeNull();
+    expect(screen.queryByLabelText("Paper and prices")).toBeNull();
     expect(getShopCode).not.toHaveBeenCalled();
     expect(await screen.findByText("Lovis Printshop")).toBeTruthy();
     expect(screen.getByText("Ben Santos")).toBeTruthy();

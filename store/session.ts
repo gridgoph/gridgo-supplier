@@ -247,6 +247,15 @@ export function designPreview({ user, identity, authSource }: SessionState): Des
   return preview;
 }
 
+/** Personal preview accounts only. The API also limits Staff to service switches. */
+export function paperAccess(state: SessionState): string | null {
+  const preview = designPreview(state);
+  const role = state.user?.shopRole;
+  if (!preview || requiresUpdate(preview) ||
+      (role !== undefined && role !== "owner" && role !== "manager" && role !== "staff")) return null;
+  return activeShopId(state.user);
+}
+
 /** Shop codes belong to approved owners only, even if a pending shop can take jobs. */
 export function shopCodeAccess(state: SessionState): string | null {
   const preview = designPreview(state);

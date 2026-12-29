@@ -1,5 +1,6 @@
 import { appHeaders } from "@/lib/appIdentity";
 import type { NewDeal, NewOrder, NewOrderSummary, NewReply } from "@/lib/newOrders";
+import { readPaperPrices, type PaperPatch, type PaperPrices } from "@/lib/paperPrices";
 import { printTypes, readShopCode, type ShopCode, type ShopPrint } from "@/lib/shopCode";
 import { shopHeaders } from "@/lib/shopContext";
 import type { Deal, PrintRequest, RequestSummary, ShopReply } from "@/lib/printRequests";
@@ -1695,6 +1696,16 @@ export async function unregisterDevice(token: string): Promise<void> {
     method: "POST",
     body: JSON.stringify({ token }),
   });
+}
+
+export async function getPaperPrices(shopId: string): Promise<PaperPrices> {
+  return readPaperPrices(await request("/me/paper-prices"), shopId);
+}
+
+export async function savePaperPrices(shopId: string, patch: PaperPatch): Promise<PaperPrices> {
+  return readPaperPrices(await request("/me/paper-prices", {
+    method: "PATCH", body: JSON.stringify(patch),
+  }), shopId);
 }
 
 /** The normal shop header pins all three operations to the selected shop. */
