@@ -12,7 +12,7 @@ const NEW_FLOW = "/shop/add-products" satisfies Href;
  * today's `app/shop/add.tsx` otherwise. Leaving focus clears the local flag so
  * a pending or failed check on the next visit always defaults to today's flow.
  */
-export function useAddProductsHref(): Href {
+export function useAddProductsHref(): typeof OLD_FLOW | typeof NEW_FLOW {
   const [enabled, setEnabled] = useState(false);
   useFocusEffect(
     useCallback(() => {

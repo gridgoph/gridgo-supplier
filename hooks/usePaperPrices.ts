@@ -11,7 +11,7 @@ import { actingContextKey, paperAccess, useSession } from "@/store/session";
 import { askConfirm, askPick } from "@/store/sheets";
 import { useToasts } from "@/store/toasts";
 
-const overview = "/paper-prices" as Href;
+const overview = "/paper-prices";
 export function usePaperPrices(shopId: string, actor: string, editor: boolean, service?: Service) {
   const navigation = useNavigation();
   const [row, setRow] = useState<PaperPrices | null>(null);
@@ -139,7 +139,8 @@ export function usePaperPrices(shopId: string, actor: string, editor: boolean, s
 
   function back() {
     if (router.canGoBack()) router.back();
-    else router.replace(service ? overview : "/account" as Href);
+    else if (service) router.replace(overview);
+    else router.replace("/account");
   }
 
   async function save() {
