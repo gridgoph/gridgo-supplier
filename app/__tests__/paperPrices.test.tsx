@@ -10,22 +10,24 @@ import * as sheets from "@/store/sheets";
 import { paper, staffPaper } from "@/test/fixtures/paperPrices";
 
 jest.mock("expo-router", () => {
-  const navigation = { dispatch: jest.fn() };
+  const navigation = { dispatch: jest.fn(), isFocused: () => mockFocused };
   return {
     router: { push: jest.fn(), back: jest.fn(), canGoBack: () => true },
     useNavigation: () => navigation,
-    useFocusEffect: (run: () => void) => jest.requireActual("react").useEffect(run, [run]),
+    useFocusEffect: (run: () => void) => jest.requireActual("react").useEffect(() => mockFocused ? run() : undefined, [run, mockFocused]),
   };
 });
 jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }));
 jest.mock("@/hooks/useAddProductsHref", () => ({ useAddProductsHref: () => "/shop/add" }));
 
+let mockFocused = true;
 const owner: api.User = {
   id: "owner", shopId: "shop", name: "", email: "", role: "supplier", verificationStatus: "approved",
   designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } },
 };
 const press = (label: string) => fireEvent.press(screen.getByLabelText(label));
 beforeEach(() => {
+  mockFocused = true;
   jest.clearAllMocks();
   useSession.getState().adoptClerkUser(owner);
   jest.spyOn(api, "getPaperPrices").mockResolvedValue(paper);
@@ -145,10 +147,11 @@ it("edits only the selected scanner and honours the minimum", async () => {
 });
 
 it("keeps separate listings visible, protects a locked table and links to Add products", async () => {
-  const locked = { ...paper.listings[0], itemId: "locked", name: "Second listing", table: true, editable: false };
+  const locked = { ...paper.listings[0], itemId: "locked", name: "Second listing", table: false, editable: false, expressPricing: null };
   jest.mocked(api.getPaperPrices).mockResolvedValue({ ...paper, listings: [...paper.listings, locked] });
   await render(<PaperScreen service="documents" />);
   await screen.findByText("2. Second listing");
+  expect(screen.queryByText(/Adding rates/)).toBeNull();
   expect(screen.getByLabelText("Second listing, A4, B&W, Black text").props.editable).toBe(false);
   expect(screen.getByLabelText("Office prints, A4, B&W, Black text").props.editable).toBe(true);
   await fireEvent.press(screen.getByText("Add products"));
@@ -178,4 +181,35 @@ it("does not show the previous shop’s late reply after a change of membership"
   expect(api.getPaperPrices).toHaveBeenLastCalledWith("next");
   expect(screen.getByText("Documents")).toBeTruthy();
   expect(screen.queryByText("Sizes and prices")).toBeNull();
+});
+
+it("distinguishes a free scan from a blank fee", async () => {
+  jest.mocked(api.getPaperPrices).mockResolvedValue({ ...paper, minimumScanFeeMinor: 0 });
+  await render(<PaperScreen service="scanCopy" />);
+  await screen.findByText(/Enter 0 for a free scan/);
+  await fireEvent.changeText(screen.getByLabelText("Scanner 1 · Office prints, A4, Scan fee, Added to print"), "0");
+  await press("Save");
+  expect(sheets.askConfirm).not.toHaveBeenCalled();
+  expect(api.savePaperPrices).toHaveBeenCalledWith("shop", {
+    expectedVersion: paper.version, scanners: [{ supplierServiceId: "line1", scanFeesMinor: { a4: 0 } }],
+  });
+});
+
+it.each(["Save", "Plans sizes and prices"])("defers %s navigation while Express has focus", async action => {
+  jest.mocked(api.savePaperPrices).mockImplementationOnce(async () => {
+    mockFocused = false;
+    return paper;
+  });
+  jest.mocked(sheets.askConfirm).mockResolvedValue(true);
+  const view = await render(<PaperAndPrices />);
+  await screen.findByText("Documents");
+  await press("Documents");
+  await press(action);
+  expect(api.savePaperPrices).toHaveBeenCalledTimes(1);
+  await act(async () => { await new Promise(resolve => setTimeout(resolve, 5)); });
+  expect(router.back).not.toHaveBeenCalled();
+  expect(router.push).not.toHaveBeenCalled();
+  mockFocused = true;
+  await view.rerender(<PaperAndPrices />);
+  await waitFor(() => expect(action === "Save" ? router.back : router.push).toHaveBeenCalledTimes(1));
 });

@@ -93,3 +93,12 @@ it("refuses malformed rates before a broken price can appear as an empty box", (
   expect(() => readPaperPrices({ paperPrices: { ...paper, listings: [bad] } }, "shop")).toThrow();
   expect(() => readPaperPrices({ paperPrices: { ...paper, version: "" } }, "shop")).toThrow();
 });
+
+it("clears a configured zero separately from an untouched fee and still requires positive print rates", () => {
+  const row = { ...paper, minimumScanFeeMinor: 0, scanners: [{ ...paper.scanners[0], scanFeesMinor: { a4: 0 } }] };
+  expect(buildPaperPatch(row, { [feeKey("line1", "a4")]: "0" }).patch).toBeNull();
+  expect(buildPaperPatch(row, { [feeKey("line1", "a4")]: "" })).toEqual({
+    removed: 1, patch: { expectedVersion: paper.version, scanners: [{ supplierServiceId: "line1", scanFeesMinor: { a4: null } }] },
+  });
+  expect(() => buildPaperPatch(row, { [rateKey("doc", "a4", tiers.documents[0])]: "0" })).toThrow(/above zero/);
+});

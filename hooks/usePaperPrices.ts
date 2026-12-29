@@ -127,11 +127,15 @@ export function usePaperPrices(shopId: string, actor: string, editor: boolean, s
   });
 
   // Let the native back guard stand down before dispatching the removal.
-  useEffect(() => {
+  // Express can take focus while a PATCH or confirmation is in flight.
+  useFocusEffect(useCallback(() => {
     if (!exit) return;
-    const timer = setTimeout(() => { if (current()) exit(); }, 0);
+    const timer = setTimeout(() => {
+      if (!current() || !navigation.isFocused()) return;
+      exit();
+    }, 0);
     return () => clearTimeout(timer);
-  }, [exit, current]);
+  }, [exit, current, navigation]));
 
   function back() {
     if (router.canGoBack()) router.back();
@@ -160,10 +164,13 @@ export function usePaperPrices(shopId: string, actor: string, editor: boolean, s
       });
       if (!agreed || !await run(result.patch)) return;
     }
-    if (current()) {
+    const proceed = () => {
       refreshOnReturn.current = true;
       router.push(href);
-    }
+    };
+    if (!current()) return;
+    if (navigation.isFocused()) proceed();
+    else setExit(() => () => { setExit(null); proceed(); });
   }
 
   return { row, draft, change, busy, conflict, invalid: !!problem, message: message || problem, back, open, save, reload: () => run() };

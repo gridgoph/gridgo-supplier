@@ -49,7 +49,7 @@ export function PrintPrices({ row, product, open, ...fields }: Props & { product
           </Text>
           {!item.editable ? <Note>This listing is read-only. Check it in Add products.</Note> : null}
           {item.reviewStatus === "pending" ? <Note>Pending review. Approved prices still apply.</Note> : null}
-          {!item.expressPricing ? <Note>This listing uses its existing pricing rules. Adding rates changes how it’s priced after review.</Note> : null}
+          {item.editable && !item.expressPricing ? <Note>This listing uses its existing pricing rules. Adding rates changes how it’s priced after review.</Note> : null}
           {plans && item.table ? <Text className="text-caption text-text-secondary">Sizes in the same column share a price.</Text> : null}
           <PaperPriceGrid {...fields} name={item.name} unit={plans ? "Per sheet" : "Per page"} rows={tiers[product]}
             boxes={columns(item).filter(([size]) => fitsPrinter(size, width))} readOnly={!item.editable}
@@ -119,7 +119,7 @@ export function ScanPrices({ row, open, ...fields }: Props) {
             {mm ? <>
               <Text className="text-body font-black text-text-primary">Scan fee per sheet · {scannerLabel(mm)}</Text>
               <Text className="text-caption text-text-secondary">
-                Minimum {formatPhpShort(Math.max(1, row.minimumScanFeeMinor))}. Wider fees are kept.
+                {row.minimumScanFeeMinor === 0 ? "Enter 0 for a free scan." : "Minimum " + formatPhpShort(row.minimumScanFeeMinor) + "."} Leave blank to remove a fee. Wider fees are kept.
               </Text>
               <PaperPriceGrid {...fields} scan name={title} unit="Original" rows={[{ label: "Scan fee", hint: "Added to print", ink: "scan" }]}
                 boxes={scanSizes(mm).map(size => [size])}

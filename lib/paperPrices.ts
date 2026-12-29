@@ -85,7 +85,7 @@ export function readPaperPrices(body: { paperPrices?: PaperPrices }, shopId: str
   if (!row.canEdit) return { shopId, version: row.version, services: row.services, canEdit: false };
   if (![row.twoSided, row.trueScale, row.needsPrinterWidth].every(v => typeof v === "boolean") ||
       (row.printerWidthInches !== null && !printerWidths.includes(row.printerWidthInches)) ||
-      !Number.isSafeInteger(row.minimumScanFeeMinor) || !Array.isArray(row.listings) || !Array.isArray(row.scanners) ||
+      !Number.isSafeInteger(row.minimumScanFeeMinor) || row.minimumScanFeeMinor < 0 || !Array.isArray(row.listings) || !Array.isArray(row.scanners) ||
       row.listings.some(item => !item?.itemId || typeof item.name !== "string" || !["documents", "plans"].includes(item.productType) ||
         typeof item.editable !== "boolean" || typeof item.table !== "boolean" ||
         !validPricing(item.expressPricing) || !validPricing(item.approvedExpressPricing)) ||
@@ -141,8 +141,8 @@ function changedAmount(input: string, old: number | null, name: string, minimum?
   if (value === null) return null;
   if (minimum === undefined) {
     if (!value || value % 100) throw new Error(name + " — enter whole pesos above zero.");
-  } else if (!value || value < minimum || value > 100_000_000) {
-    throw new Error(name + " — enter " + formatPhpShort(Math.max(1, minimum)) + " to ₱1,000,000.");
+  } else if (value < minimum || value > 100_000_000) {
+    throw new Error(name + " — enter " + formatPhpShort(minimum) + " to ₱1,000,000.");
   }
   return value;
 }
