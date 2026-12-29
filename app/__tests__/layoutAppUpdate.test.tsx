@@ -117,7 +117,9 @@ jest.mock("expo-router", () => {
     usePathname: () => "/",
   };
 });
-// Expo Go: no real versionCode, so only the development override makes a build.
+// A standalone binary reports its version through the native module. In Expo Go
+// that module describes the host and cannot identify the shop app.
+jest.mock("expo-application", () => ({ nativeApplicationVersion: "1.0.90", nativeBuildVersion: "90" }));
 jest.mock("expo-constants", () => ({
   __esModule: true,
   ExecutionEnvironment: { Bare: "bare", Standalone: "standalone", StoreClient: "storeClient" },
@@ -252,6 +254,7 @@ describe("root layout before the fonts are in", () => {
 
 it("requires a tester update across failed checks, then restores the shop on a fresh projection", async () => {
   jest.replaceProperty(Constants, "executionEnvironment", ExecutionEnvironment.Standalone);
+  jest.replaceProperty(Constants, "appOwnership", null);
   const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
   const tester = { ...shop, designPreview: { enabled: true as const, minimumBuilds: { android: 91, ios: 0 } } };
   useSession.getState().adoptClerkUser(tester);
@@ -267,5 +270,24 @@ it("requires a tester update across failed checks, then restores the shop on a f
   await fireEvent.press(screen.getByText("Check again"));
   await waitFor(() => expect(screen.getByTestId("root-stack")).toBeTruthy());
   expect(me).toHaveBeenCalledTimes(2);
+  await view.unmount();
+});
+
+it("does not snooze a pending offer when a minimum replaces it on the same shop", async () => {
+  jest.replaceProperty(Constants, "executionEnvironment", ExecutionEnvironment.Standalone);
+  jest.replaceProperty(Constants, "appOwnership", null);
+  useSession.getState().adoptClerkUser(shop);
+  const view = await render(<RootLayout />);
+  expect(await screen.findByText(TITLE, {}, { timeout: 3000 })).toBeTruthy();
+  await act(() => useSession.getState().adoptClerkUser({
+    ...shop, designPreview: { enabled: true, minimumBuilds: { android: 91, ios: 0 } },
+  }));
+  expect(screen.getByText("Update GRIDGO to continue")).toBeTruthy();
+  expect(screen.queryByTestId("root-stack")).toBeNull();
+  expect(useAppUpdate.getState().snooze).toBeNull();
+  expect(useAppUpdate.getState().offer?.latest.versionCode).toBe(95);
+  expect(useAppUpdate.getState().sheetOpen).toBe(false);
+  await act(() => useSession.getState().adoptClerkUser(shop));
+  expect(await screen.findByText(TITLE, {}, { timeout: 3000 })).toBeTruthy();
   await view.unmount();
 });

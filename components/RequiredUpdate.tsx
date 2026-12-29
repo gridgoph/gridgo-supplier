@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AppState, Modal, Pressable, ScrollView, Text, View } from "react-native";
+import { AppState, Linking, Modal, Pressable, ScrollView, Text, View } from "react-native";
 import { UpdateSupportConversation } from "@/components/SupportChatConversation";
 import { Screen } from "@/components/Screen";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -8,7 +8,7 @@ import Svg, { G, Path, Rect } from "react-native-svg";
 import { colors } from "@/constants/theme";
 import { installChannel } from "@/lib/buildDistribution";
 import { openRelease, supplierUpdate } from "@/lib/releasePush";
-import { useSession } from "@/store/session";
+import { isShopOwner, useSession } from "@/store/session";
 import { shopAccountKey } from "@/lib/shopContext";
 
 function Printer() {
@@ -29,11 +29,17 @@ function Printer() {
 
 /** Replaces the navigator, including any open offer or optional update sheet. */
 export function RequiredUpdate() {
+  const user = useSession((state) => state.user);
+  // Losing the owner role also closes the current conversation and its draft.
+  const scope = JSON.stringify([shopAccountKey(user), user?.shopRole ?? "owner"]);
+  return <UpdateScreen key={scope} owner={isShopOwner(user)} />;
+}
+
+function UpdateScreen({ owner }: { owner: boolean }) {
   const { top, bottom, left, right } = useSafeAreaInsets();
   const [checking, setChecking] = useState(false);
   const [message, setMessage] = useState("");
-  const [chatFor, setChatFor] = useState<string | null>(null);
-  const account = useSession((s) => shopAccountKey(s.user));
+  const [chatOpen, setChatOpen] = useState(false);
   const check = useCallback(async () => {
     setChecking(true);
     const before = useSession.getState();
@@ -56,6 +62,18 @@ export function RequiredUpdate() {
     const channel = installChannel();
     if (!channel || !(await openRelease(supplierUpdate(channel)))) {
       setMessage("Couldn’t open the update. Check your connection and try again.");
+    }
+  }
+
+  async function help() {
+    if (owner) {
+      setChatOpen(true);
+      return;
+    }
+    try {
+      await Linking.openURL("https://gridgo.talasora.com/support");
+    } catch {
+      setMessage("For help, open gridgo.talasora.com/support in your browser.");
     }
   }
 
@@ -84,15 +102,15 @@ export function RequiredUpdate() {
               <Text className="text-center text-button text-action-yellow-on underline">{checking ? "Checking…" : "Check again"}</Text>
             </Pressable>
           </View>
-          <Pressable accessibilityRole="button" className="gg-touch justify-center" onPress={() => setChatFor(account)}>
-            <Text className="text-center text-button text-action-yellow-on underline">Chat with GRIDGO</Text>
+          <Pressable accessibilityRole={owner ? "button" : "link"} className="gg-touch justify-center" onPress={help}>
+            <Text className="text-center text-button text-action-yellow-on underline">{owner ? "Chat with GRIDGO" : "Contact GRIDGO support"}</Text>
           </Pressable>
         </View>
       </ScrollView>
-      {account && chatFor === account && (
-        <Modal key={account} animationType="slide" onRequestClose={() => setChatFor(null)}>
+      {owner && chatOpen && (
+        <Modal animationType="slide" onRequestClose={() => setChatOpen(false)}>
           <Screen edges={["top", "left", "right"]}>
-            <Pressable accessibilityRole="button" className="min-h-12 justify-center px-4" onPress={() => setChatFor(null)}>
+            <Pressable accessibilityRole="button" className="min-h-12 justify-center px-4" onPress={() => setChatOpen(false)}>
               <Text className="text-body-lg font-bold text-text-primary">Back to update</Text>
             </Pressable>
             <UpdateSupportConversation />

@@ -30,3 +30,25 @@ it("blocks jobs, opens the installed channel and scopes chat to the current shop
   expect(screen.getByText(/Couldn’t check for updates/)).toBeTruthy();
   open.mockRestore();
 });
+
+it.each(["staff", "manager"] as const)("routes %s to public support and drops the owner's chat", async (shopRole) => {
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  const owner: User = { id: "member", shopId: "shop", name: "", email: "", role: "supplier", verificationStatus: "approved" };
+  useSession.setState({ user: owner });
+  await render(<RequiredUpdate />);
+  await fireEvent.press(screen.getByText("Chat with GRIDGO"));
+  expect(screen.getByText("Back to update")).toBeTruthy();
+  await act(() => useSession.setState({ user: { ...owner, shopRole } }));
+  expect(screen.queryByText("Back to update")).toBeNull();
+  expect(screen.queryByText("Chat with GRIDGO")).toBeNull();
+  const link = screen.getByRole("link", { name: "Contact GRIDGO support" });
+  await fireEvent.press(link);
+  expect(open).toHaveBeenCalledWith("https://gridgo.talasora.com/support");
+  open.mockRejectedValueOnce(new Error("no browser"));
+  await fireEvent.press(link);
+  expect(screen.getByText(/in your browser/)).toBeTruthy();
+  await act(() => useSession.setState({ user: owner }));
+  expect(screen.queryByText("Back to update")).toBeNull();
+  expect(screen.getByText("Chat with GRIDGO")).toBeTruthy();
+  open.mockRestore();
+});
