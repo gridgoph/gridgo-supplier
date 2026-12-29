@@ -10,6 +10,8 @@ import { RenderGuard } from "@/components/RenderGuard";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { CheckProductsCard } from "@/components/myshop/CheckProductsCard";
 import { ProductRail } from "@/components/myshop/ProductRail";
+import { ShopQrIcon } from "@/components/myshop/ShopQrArt";
+import { useShopCode } from "@/hooks/useShopCode";
 import { ShopSignCard } from "@/components/myshop/ShopSignCard";
 import { StatusChip } from "@/components/StatusChip";
 import { pagePadding, spacing } from "@/constants/theme";
@@ -27,7 +29,7 @@ import { nightChipLabel, signOf } from "@/lib/shopStatus";
 import { WHATS_NEW_HISTORY_COPY } from "@/lib/whatsNewHistory";
 import { useThemeColors } from "@/hooks/useTheme";
 import { askConfirm } from "@/store/sheets";
-import { isMatchable, isShopManager, isShopStaff, isVerifiedShop, useSession, verifyLater } from "@/store/session";
+import { isMatchable, isShopManager, isShopStaff, isVerifiedShop, shopCodeAccess, useSession, verifyLater } from "@/store/session";
 import { useShopContact } from "@/store/shopContact";
 import { useShopHours } from "@/store/shopHours";
 import { useShopStatus } from "@/store/shopStatus";
@@ -192,7 +194,22 @@ function StaffShopRows() {
   );
 }
 
+function ShopCodeRow({ shopId }: { shopId: string }) {
+  const { row } = useShopCode(shopId);
+  return (
+    <View className="mt-3">
+      <DestinationRow
+        title="My shop QR"
+        detail={row ? `${row.code}, for your counter` : "For your counter"}
+        showQr
+        onPress={() => router.push("/shop-qr" as Href)}
+      />
+    </View>
+  );
+}
+
 function OwnerAccount() {
+  const codeShop = useSession(shopCodeAccess);
   const insets = useSafeAreaInsets();
   const user = useSession((s) => s.user);
   const logout = useSession((s) => s.logout);
@@ -364,6 +381,7 @@ function OwnerAccount() {
           verification={{ approved: isVerifiedShop(user), verifyLater: verifyLater(user) }}
           onDetailsPress={() => router.push("/shop-details")}
         />
+        {codeShop ? <ShopCodeRow key={codeShop} shopId={codeShop} /> : null}
         {approved ? null : (
           <Text className="mt-2 text-caption text-text-muted">
             Operations is reviewing your shop. No job is matched until they approve.
@@ -577,12 +595,14 @@ function DestinationRow({
   title,
   detail,
   badge,
+  showQr,
   onPress,
 }: {
   title: string;
   detail: string;
   /** A count that waits on the shop, drawn beside the chevron. */
   badge?: number;
+  showQr?: boolean;
   onPress: () => void;
 }) {
   const colors = useThemeColors();
@@ -595,6 +615,7 @@ function DestinationRow({
       className="gg-touch flex-row items-center gap-3 rounded-card border border-outline bg-surface px-4 py-3"
       style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
     >
+      {showQr ? <ShopQrIcon name="scan" /> : null}
       <View className="min-w-0 flex-1 gap-0.5">
         <Text className="text-body font-medium text-text-primary">{title}</Text>
         <Text className="text-caption text-text-muted" numberOfLines={2}>

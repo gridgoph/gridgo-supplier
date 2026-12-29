@@ -60,6 +60,7 @@ export const colors = {
 
     /** Approved, completed */
     success: "#2E7D32",
+    successSoft: "#DCEEE1",
     /** Blocked, failed */
     error: "#C62828",
     /** Icon on a solid error fill: the red button that ends a call. */
@@ -110,6 +111,7 @@ export const colors = {
     actionYellowSoft: "#2B2610",
 
     success: "#66BB6A",
+    successSoft: "#193424",
     error: "#EF5350",
     errorOn: "#FFFFFF",
     warning: "#FFCA28",

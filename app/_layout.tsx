@@ -55,7 +55,7 @@ import { shopAccountKey } from "@/lib/shopContext";
 import { useAppUpdate } from "@/store/appUpdate";
 import { legalGateFor, useLegalConsent } from "@/store/legalConsent";
 import { usePushPrompt } from "@/store/pushPrompt";
-import { designPreview, canRunShop, isMatchable, isShopOwner, isSignedIn, isVerifiedShop, useSession, verifyLater } from "@/store/session";
+import { canRunShop, designPreview, shopCodeAccess, isMatchable, isShopOwner, isSignedIn, isVerifiedShop, useSession, verifyLater } from "@/store/session";
 import "@/store/shopWorker";
 import { useWorkerAutoLock } from "@/hooks/useWorkerAutoLock";
 
@@ -138,8 +138,8 @@ export default function RootLayout() {
     // rather than the navigator's.
     <ClerkProvider publishableKey={publishableKey} tokenCache={tokenCache}>
       <ClerkSessionBridge>
-        <PreviewBrand value={preview !== null}>
         <GestureHandlerRootView style={{ flex: 1 }}>
+          <PreviewBrand value={preview !== null}>
             {/*
               One keyboard, one behaviour. Without this provider the two
               platforms disagree about what a keyboard even is — Android
@@ -187,8 +187,8 @@ export default function RootLayout() {
               </ThemeProvider>
             </SafeAreaProvider>
           </KeyboardProvider>
+          </PreviewBrand>
         </GestureHandlerRootView>
-        </PreviewBrand>
       </ClerkSessionBridge>
     </ClerkProvider>
   );
@@ -243,6 +243,7 @@ function RootStack({ introDone }: { introDone: boolean }) {
   // docs/SHOP_TEAM_API.md). Every Owner-only screen sits behind `owner`, so a
   // typed address reaches nothing GRIDGO would refuse them anyway.
   const owner = signedIn && isShopOwner(user);
+  const hasShopCode = useSession(shopCodeAccess) !== null;
   // Owners and Managers run the team, the hours and the products; a Manager
   // never reaches Money (gridgo-api docs/SHOP_TEAM_API.md, report F315793B).
   const runsShop = signedIn && canRunShop(user);
@@ -627,6 +628,11 @@ function RootStack({ introDone }: { introDone: boolean }) {
         The Owner's floor: the shop's money, prices, hours, profile, support
         chat and team. Staff never reach these, by tap or by address.
       */}
+      <Stack.Protected guard={floorOpen && owner && verified && hasShopCode}>
+        <Stack.Screen name="shop-qr" options={{ headerShown: false }} />
+        <Stack.Screen name="shop-sign" options={{ headerShown: false }} />
+      </Stack.Protected>
+
       <Stack.Protected guard={floorOpen && owner}>
         <Stack.Screen
           name="chat/index"

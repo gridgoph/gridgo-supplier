@@ -3,11 +3,11 @@ import { create } from "qrcode";
 /**
  * The dark modules of a QR code as one SVG path, in module units.
  *
- * Pure so it can be tested without a renderer. Medium error correction: the
+ * Pure so it can be tested without a renderer. Default medium error correction: the
  * code is read off a phone screen, which is sharp but often at an angle.
  */
-export function qrPath(text: string): { size: number; path: string } {
-  const qr = create(text, { errorCorrectionLevel: "M" });
+export function qrPath(text: string, errorCorrectionLevel: "M" | "H" = "M"): { size: number; path: string } {
+  const qr = create(text, { errorCorrectionLevel });
   const size = qr.modules.size;
   const data = qr.modules.data;
   let path = "";

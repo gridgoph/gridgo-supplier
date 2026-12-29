@@ -210,3 +210,9 @@ Use StyleSheet or inline styles for:
 Only the in-memory Clerk supplier projection can enable the preview. The existing alert stream reconciles identity on foreground, including its timeout fallback. A change of Clerk session, shop, role or worker invalidates earlier reads. Never derive access from the app header. The Android and iOS counters in `lib/appIdentity.ts` are independent. Expo Go and builds without an identifiable number remain usable.
 
 A positive minimum above this phone's build replaces the navigator with `RequiredUpdate`. It checks again on foreground and on request. A failed check keeps the known minimum. Update now follows the same APK, Play or TestFlight destination as release notices. The optional update sheet and Play prompt resume when the requirement clears.
+
+## My shop QR
+
+An approved owner in the design preview can open My shop QR from My shop. Both the QR and sign routes use the same access selector. A pending shop taking jobs, a manager, staff member or PIN worker has no access. The shop code response must match the selected shop and the permanent code-only URL. The API supplies all counts and the official sign status.
+
+The QR on screen uses high error correction and a four-module quiet zone. The PDF and SVG files come through the authenticated supplier API as bytes. Android saves to a chosen folder, iOS opens a local file in the share sheet and removes the temporary copy, and web downloads a blob. Never open an authenticated endpoint in a browser.
