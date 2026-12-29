@@ -56,7 +56,8 @@ export function PaperPriceGrid({ name, unit, boxes, rows, cell, scan, readOnly, 
                         {value ? <Text className="text-body font-bold text-text-primary">₱</Text> : null}
                         <TextInput
                           accessibilityLabel={[name, box.map(sizeName).join(" / "), tier.label, tier.hint].join(", ")}
-                          selectTextOnFocus className="min-h-11 min-w-0 flex-1 px-0 text-center text-body font-black text-text-primary"
+                          selectTextOnFocus className="min-h-11 min-w-0 flex-1 px-0 text-body font-black text-text-primary"
+                          style={{ textAlign: "center" }}
                           keyboardType={scan ? "decimal-pad" : "number-pad"} inputMode={scan ? "decimal" : "numeric"}
                           editable={!readOnly && !disabled} value={value} placeholder="–" placeholderTextColor={colors.textSecondary}
                           onChangeText={text => change(key, text)} />
