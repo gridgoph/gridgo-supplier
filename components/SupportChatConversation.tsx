@@ -43,8 +43,17 @@ import { WHY_WE_ASK } from "@/lib/legal";
  * is the desk they write to when a job notice is not enough.
  */
 export function SupportChatConversation({ threadId }: { threadId?: string }) {
-  const colors = useThemeColors();
   const router = useRouter();
+  return <Conversation threadId={threadId} router={router} />;
+}
+
+/** In the update modal, the only exit is back to the build check. */
+export function UpdateSupportConversation() {
+  return <Conversation />;
+}
+
+function Conversation({ threadId, router }: { threadId?: string; router?: ReturnType<typeof useRouter> }) {
+  const colors = useThemeColors();
   const setUnreadCount = useSupportChatStore((s) => s.setUnreadCount);
   const listRef = useRef<ScrollView>(null);
   const headerHeight = useContext(HeaderHeightContext) ?? 0;
@@ -232,7 +241,7 @@ export function SupportChatConversation({ threadId }: { threadId?: string }) {
   }, [activeId, searchQuery, threadId]);
 
   const removeChat = useCallback(() => {
-    if (!activeId) return;
+    if (!activeId || !router) return;
     Alert.alert(
       "Are you sure you want to delete this chat?",
       "This conversation and its photos are removed for everyone in it.",
@@ -278,7 +287,7 @@ export function SupportChatConversation({ threadId }: { threadId?: string }) {
               <Text className="text-h2 text-text-primary">Operations</Text>
               <Text className="text-body text-text-secondary">GRIDGO operations</Text>
             </View>
-            {activeId && !gone ? (
+            {router && activeId && !gone ? (
               <Pressable
                 onPress={() => setDetailsOpen(true)}
                 accessibilityRole="button"
@@ -318,7 +327,7 @@ export function SupportChatConversation({ threadId }: { threadId?: string }) {
                 title="This conversation is no longer available"
                 body="It was closed or removed. Your other conversations with Operations are in chat history."
                 secondaryLabel="Open chat history"
-                onSecondary={() => router.replace(CHAT_LIST_ROUTE)}
+                onSecondary={() => router?.replace(CHAT_LIST_ROUTE)}
               />
             ) : !loading && messages.length === 0 ? (
               <EmptyState
