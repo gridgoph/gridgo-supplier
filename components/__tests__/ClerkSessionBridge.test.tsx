@@ -6,6 +6,7 @@ import { ClerkSessionBridge } from "@/components/ClerkSessionBridge";
 import * as api from "@/lib/api";
 import { launchHref } from "@/lib/launch";
 import { setClerkSignOutHandler, useSession } from "@/store/session";
+import { useShopWorker } from "@/store/shopWorker";
 
 let mockRole = "supplier";
 let mockIsSignedIn = true;
@@ -73,10 +74,15 @@ describe("ClerkSessionBridge supplier projection", () => {
     const tree = () => <ClerkSessionBridge><Text>Shell</Text></ClerkSessionBridge>;
     const view = await render(tree());
     expect(useSession.getState().user?.designPreview?.enabled).toBe(true);
+    api.setWorkerToken("previous-worker");
+    useShopWorker.setState({ shared: true, shopName: "Previous shop" });
     mockSessionId = "sess_next";
     await view.rerender(tree());
     await waitFor(() => expect(useSession.getState().user?.id).toBe("second"));
     expect(useSession.getState().user?.designPreview).toBeUndefined();
+    expect(api.currentWorkerToken()).toBeNull();
+    expect(useShopWorker.getState()).toMatchObject({ shared: false, shopName: null });
+    expect(useSession.getState().identity.kind).toBe("supplier");
     await view.unmount();
   });
 

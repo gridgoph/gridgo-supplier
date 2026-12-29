@@ -34,6 +34,9 @@ import { useToasts } from "@/store/toasts";
 
 /** Counts handovers: a pick or lock that started before the latest one is stale. */
 let handover = 0;
+// A completed sign-out or a direct Clerk switch also invalidates work
+// queued before the first handover on the new account.
+let deviceSession = 0;
 /** The lock most recently sent to GRIDGO, until it has an answer. */
 let locking: Promise<void> = Promise.resolve();
 
@@ -75,6 +78,7 @@ export const useShopWorker = create<ShopWorkerState>()(
       notice: null,
 
       enter: async (shopName) => {
+        const mine = ++handover;
         // New registrations stop first: one queued behind this handover finds
         // it pending and leaves the phone alone. The phone is not shared yet,
         // so nothing opens the picker until the removal below has succeeded.
@@ -83,6 +87,7 @@ export const useShopWorker = create<ShopWorkerState>()(
         // Behind any registration already on its way, so the token read here is
         // the newest one and nothing re-registers it for the login afterwards.
         await serializeDeviceMutation(async () => {
+          if (mine !== handover) return;
           const token = usePush.getState().token;
           if (!token) return;
           try {
@@ -95,10 +100,11 @@ export const useShopWorker = create<ShopWorkerState>()(
               return;
             }
           }
-          usePush.setState({ token: null, claimed: false });
+          if (mine === handover) usePush.setState({ token: null, claimed: false });
         }).catch(() => {
           refused = offlineMessage("turn off your alerts on this phone");
         });
+        if (mine !== handover) return "The account changed. Open Team again.";
         if (refused) {
           // The token stays, so the next try (or a sign-out) can still remove it.
           setHandoverPending(false);
@@ -106,6 +112,7 @@ export const useShopWorker = create<ShopWorkerState>()(
         }
         // Alerts already on the lock screen were the Owner's too.
         await dismissDeliveredNotifications();
+        if (mine !== handover) return "The account changed. Open Team again.";
         setSharedDevice(true);
         setHandoverPending(false);
         handover += 1;
@@ -118,9 +125,11 @@ export const useShopWorker = create<ShopWorkerState>()(
       },
 
       select: async (pinStaffId, pin) => {
+        const session = deviceSession;
         // A lock still on its way to GRIDGO settles before the next turn opens,
         // or it could end the turn that follows it.
         await locking;
+        if (session !== deviceSession) return "The account changed. Open Team again.";
         // Only a phone the Owner finished handing over has a picker to pick from.
         if (!get().shared) return "This phone is not set up for PIN staff yet. Ask the owner to start it from Team.";
         const mine = ++handover;
@@ -166,6 +175,8 @@ export const useShopWorker = create<ShopWorkerState>()(
 
       reset: () => {
         handover += 1;
+        deviceSession += 1;
+        locking = Promise.resolve();
         api.setWorkerToken(null);
         setSharedDevice(false);
         setHandoverPending(false);

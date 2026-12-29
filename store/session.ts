@@ -294,7 +294,10 @@ export const useSession = create<SessionState>((set, get) => ({
       set({ identity: { kind: "signed_out" } });
     }
   },
-  setClerkIdentity: (identity) =>
+  setClerkIdentity: (identity) => {
+    // A pending team member has no projected user. A switch from that
+    // session to a new login would otherwise leave the live key unchanged.
+    ++refreshVersion;
     set((state) => ({
       user: null,
       loading: identity.kind === "loading",
@@ -307,7 +310,8 @@ export const useSession = create<SessionState>((set, get) => ({
         identity.kind === "loading" || identity.kind === "signed_out"
           ? state.sessionWait
           : null,
-    })),
+    }));
+  },
   adoptClerkUser: (user) => {
     if (user.role === APP_ROLE && user.shopStatus === "pending") {
       set({
@@ -348,6 +352,7 @@ export const useSession = create<SessionState>((set, get) => ({
   },
   clearClerkIdentity: () => {
     if (get().authSource !== "clerk") return;
+    ++refreshVersion;
     api.setTokenProvider(null);
     api.setToken(null);
     set({

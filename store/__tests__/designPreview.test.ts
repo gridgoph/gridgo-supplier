@@ -13,6 +13,18 @@ afterEach(() => {
   state().clearClerkIdentity();
 });
 
+it("discards the previous pending teammate's approval while a new login is loading", async () => {
+  state().adoptClerkUser({ ...owner, shopStatus: "pending" });
+  expect(state().identity.kind).toBe("team_pending");
+  jest.spyOn(api, "me").mockResolvedValue(owner);
+  const read = state().recheckTeam();
+  state().setClerkIdentity({ kind: "loading" });
+  await read;
+  expect(state().identity.kind).toBe("loading");
+  expect(state().user).toBeNull();
+  expect(designPreview(state())).toBeNull();
+});
+
 it("keeps the supplier counters and header names separate", () => {
   const android = { platform: "android" as const, version: "1.0.129", build: 129 };
   const ios = { platform: "ios" as const, version: "1.0.0", build: 42 };

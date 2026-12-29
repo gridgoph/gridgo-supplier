@@ -12,6 +12,7 @@ import {
   signedOutWithNotice,
   useSession,
 } from "@/store/session";
+import { useShopWorker } from "@/store/shopWorker";
 
 type Props = { children: ReactNode };
 
@@ -66,6 +67,7 @@ export function ClerkSessionBridge({ children }: Props) {
     // Clerk can replace the active session without an intervening signed-out
     // render. Drop the previous shop and invalidate its reads before painting.
     if (projectedSession.current && projectedSession.current !== sessionId) {
+      useShopWorker.getState().reset();
       useSession.getState().setClerkIdentity({ kind: "loading" });
     }
     projectedSession.current = sessionId;

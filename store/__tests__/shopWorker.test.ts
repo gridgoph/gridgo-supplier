@@ -22,6 +22,15 @@ beforeEach(() => {
 });
 
 describe("the shop phone", () => {
+  it("never finishes handing over the previous session's shop after an account switch", async () => {
+    const entering = useShopWorker.getState().enter("Old shop");
+    useShopWorker.getState().reset();
+    await expect(entering).resolves.toMatch(/account changed/);
+    expect(useShopWorker.getState()).toMatchObject({ shared: false, shopName: null });
+    expect(isSharedDevice()).toBe(false);
+    expect(useSession.getState().identity.kind).toBe("supplier");
+  });
+
   it("takes the owner's push registration off before the phone is shared, then shows the picker", async () => {
     usePush.setState({ token: "fcm-owner", claimed: true });
     await useShopWorker.getState().enter("Print Hub");
