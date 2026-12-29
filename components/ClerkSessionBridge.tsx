@@ -43,20 +43,9 @@ export function ClerkSessionBridge({ children }: Props) {
       useSession.getState().clearSignInRefusal();
     }
   }, [teamRemoved, isSignedIn, sessionId]);
-  // Clerk can replace the active session without an intervening signed-out
-  // render. Drop the previous shop and invalidate its reads before painting.
   const projectedSession = useRef(sessionId);
-  useLayoutEffect(() => {
-    if (!isLoaded) return;
-    const previous = projectedSession.current;
-    projectedSession.current = sessionId;
-    if (isSignedIn && previous && previous !== sessionId && !sessionEnded) {
-      useSession.getState().setClerkIdentity({ kind: "loading" });
-    }
-  }, [isLoaded, isSignedIn, sessionId, sessionEnded]);
-
   const getTokenRef = useRef(getToken);
-  useEffect(() => {
+  useLayoutEffect(() => {
     getTokenRef.current = getToken;
   }, [getToken]);
 
@@ -67,14 +56,21 @@ export function ClerkSessionBridge({ children }: Props) {
 
   // Clerk recreates `getToken` often. Keep one provider so an in-flight listing
   // save is not asked for a token from a function that is about to be replaced.
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!isLoaded) return;
     if (!isSignedIn || sessionEnded) {
+      projectedSession.current = null;
       api.setTokenProvider(null);
       return;
     }
+    // Clerk can replace the active session without an intervening signed-out
+    // render. Drop the previous shop and invalidate its reads before painting.
+    if (projectedSession.current && projectedSession.current !== sessionId) {
+      useSession.getState().setClerkIdentity({ kind: "loading" });
+    }
+    projectedSession.current = sessionId;
     api.setTokenProvider(clerkTokenProvider((tokenOptions) => getTokenRef.current(tokenOptions)));
-  }, [isLoaded, isSignedIn, sessionEnded]);
+  }, [isLoaded, isSignedIn, sessionId, sessionEnded]);
 
   useEffect(() => {
     let cancelled = false;
