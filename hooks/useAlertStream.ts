@@ -51,7 +51,9 @@ export const RESUME_RECONCILE_MS = 2_500;
 const RETRY_MS = 5_000;
 const RETRY_MAX_MS = 30_000;
 
-export function useAlertStream(enabled = true): void {
+/** Keep only membership reconciliation active while the job navigator is blocked. */
+export function useAlertStream(enabled = true, accessOnly?: { onInvalidated: () => void }): void {
+  const onAccessInvalidated = accessOnly?.onInvalidated;
   const userId = useSession((s) => s.user?.id ?? null);
   const verification = useSession((s) => s.user?.verificationStatus);
   const held = useSession((s) => accountHold(s.user) != null);
@@ -93,7 +95,7 @@ export function useAlertStream(enabled = true): void {
         if (resources.has("*") || resources.has("identity") || resources.has("approvals")) {
           await useSession.getState().refresh();
         }
-        if (!current()) return;
+        if (!current() || onAccessInvalidated) return;
 
         if (resources.has("*") || resources.has("notifications")) {
           try {
@@ -124,7 +126,7 @@ export function useAlertStream(enabled = true): void {
       if (!current()) return;
       handle?.close();
       // Even offline startup must load data and retry; no inbox preflight can block the transport.
-      if (fresh) {
+      if (fresh && !onAccessInvalidated) {
         // Screens mounting now read their own data: only the inbox is the stream's.
         pending.add("notifications");
         if (!timer && !refreshing) timer = setTimeout(() => void flush(), 80);
@@ -156,11 +158,20 @@ export function useAlertStream(enabled = true): void {
         onAccessRevoked: () => { if (current()) useSession.getState().teamAccessRemoved(); },
         onInvalidate: (event) => {
           if (!current()) return;
+          if (onAccessInvalidated) {
+            if (event.resource === "identity" || event.resource === "approvals") {
+              onAccessInvalidated();
+              // Supersede any older in-flight identity read before it can
+              // show owner controls again. There is no active jobs stack.
+              void useSession.getState().refresh();
+            }
+            return;
+          }
           if (event.resource === "calls" && event.id) useCall.getState().callsChanged(event.id);
           invalidate(event.resource);
         },
         onNotification: (notification) => {
-          if (!current() || (notification.userId && notification.userId !== userId)) return;
+          if (!current() || onAccessInvalidated || (notification.userId && notification.userId !== userId)) return;
           const replayed = !(Date.parse(notification.at) >= connectedAt);
           if (!(replayed && Date.now() < replayUntil)) invalidate("*");
           if (seen.has(notification.id)) return;
@@ -197,5 +208,5 @@ export function useAlertStream(enabled = true): void {
       if (retry) clearTimeout(retry);
       clearResumeReconcile();
     };
-  }, [enabled, userId, verification, held, acting]);
+  }, [enabled, userId, verification, held, acting, onAccessInvalidated]);
 }

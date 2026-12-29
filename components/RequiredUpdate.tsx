@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import Svg, { G, Path, Rect } from "react-native-svg";
 
 import { colors } from "@/constants/theme";
+import { useAlertStream } from "@/hooks/useAlertStream";
 import { installChannel } from "@/lib/buildDistribution";
 import { openRelease, supplierUpdate } from "@/lib/releasePush";
 import { isShopOwner, useSession } from "@/store/session";
@@ -30,9 +31,15 @@ function Printer() {
 /** Replaces the navigator, including any open offer or optional update sheet. */
 export function RequiredUpdate() {
   const user = useSession((state) => state.user);
+  const [invalidated, setInvalidated] = useState<typeof user>(null);
+  // Hide owner messages immediately, even when the role read is slow or fails.
+  // Only a fresh projection may give this login owner chat again.
+  const onInvalidated = useCallback(() => setInvalidated(useSession.getState().user), []);
+  useAlertStream(true, { onInvalidated });
+  const owner = isShopOwner(user) && invalidated !== user;
   // Losing the owner role also closes the current conversation and its draft.
-  const scope = JSON.stringify([shopAccountKey(user), user?.shopRole ?? "owner"]);
-  return <UpdateScreen key={scope} owner={isShopOwner(user)} />;
+  const scope = JSON.stringify([shopAccountKey(user), user?.shopRole ?? "owner", owner]);
+  return <UpdateScreen key={scope} owner={owner} />;
 }
 
 function UpdateScreen({ owner }: { owner: boolean }) {

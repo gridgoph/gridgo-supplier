@@ -1703,7 +1703,9 @@ export async function me(options: { ignoreUnauthorized?: boolean; shopId?: strin
   // lets an active teammate in to a shop it serves, so active reads approved.
   // On a shared shop phone the Owner's own login reads the same way: the
   // person working is the one who picked themselves, with their role.
-  if (shop && (result.user?.id !== shop.id || worker)) {
+  // The business keeps its original ID after an ownership transfer. A current
+  // staff or manager membership takes precedence over matching IDs.
+  if (shop && (result.user?.id !== shop.id || worker || shop.role !== "owner")) {
     return {
       ...result.user,
       ...(worker ? { name: worker.name, worker } : {}),
