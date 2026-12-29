@@ -1,7 +1,7 @@
 import * as api from "@/lib/api";
 import { amountText, buildPaperPatch, columns, feeKey, rateKey, readPaperPrices, scanSizes, tiers } from "@/lib/paperPrices";
 import { setCurrentShop } from "@/lib/shopContext";
-import { paper, staffPaper } from "@/test/fixtures/paperPrices";
+import { legacyPaper, paper, staffPaper } from "@/test/fixtures/paperPrices";
 
 jest.mock("expo/fetch", () => ({ fetch: (...args: Parameters<typeof fetch>) => fetch(...args) }));
 
@@ -66,9 +66,9 @@ it("keeps table pairs together and legacy sizes independent, including 36×42", 
 });
 
 it("requires a remaining rate, protects read-only listings, and counts explicit removals", () => {
-  const item = { ...paper.listings[0], expressPricing: { a4: { bw: 500 } } };
+  const item = { ...paper.listings[0], table: true, expressPricing: { a4: { bw: 500 } } };
   const clear = { [rateKey("doc", "a4", tiers.documents[0])]: "" };
-  expect(buildPaperPatch(paper, clear)).toMatchObject({ removed: 1, patch: { listings: [{ expressPricing: { a4: { bw: null } } }] } });
+  expect(buildPaperPatch({ ...paper, listings: [{ ...paper.listings[0], table: true }] }, clear)).toMatchObject({ removed: 1, patch: { listings: [{ expressPricing: { a4: { bw: null } } }] } });
   expect(() => buildPaperPatch({ ...paper, listings: [item] }, clear)).toThrow(/at least one/);
   expect(buildPaperPatch({ ...paper, listings: [{ ...item, editable: false }] }, clear).patch).toBeNull();
 });
@@ -101,4 +101,52 @@ it("clears a configured zero separately from an untouched fee and still requires
     removed: 1, patch: { expectedVersion: paper.version, scanners: [{ supplierServiceId: "line1", scanFeesMinor: { a4: null } }] },
   });
   expect(() => buildPaperPatch(row, { [rateKey("doc", "a4", tiers.documents[0])]: "0" })).toThrow(/above zero/);
+});
+
+const [bw, light, full] = tiers.documents;
+const legacy = legacyPaper.listings[0];
+const withDocument = (overrides: Partial<typeof legacy>) => ({ ...paper, listings: [{ ...legacy, ...overrides }] });
+
+it("compares exact fallback amounts, including the first edit on a listing with no matrix", () => {
+  const draft = {
+    [rateKey("doc", "long", bw)]: "3.00", [rateKey("doc", "long", light)]: "5", [rateKey("doc", "long", full)]: "5",
+  };
+  for (const row of [legacyPaper, withDocument({ expressPricing: null, approvedExpressPricing: null })]) {
+    expect(buildPaperPatch(row, draft)).toEqual({ patch: null, removed: 0 });
+    expect(buildPaperPatch(row, { ...draft, [rateKey("doc", "long", light)]: "8", twoSided: false, "size:long": false }))
+      .toEqual({ removed: 0, patch: { expectedVersion: row.version, twoSided: false, sizes: { documents: { long: false } },
+        listings: [{ itemId: "doc", expressPricing: { long: { light: 800 } } }] } });
+  }
+  expect(legacy.expressPricing?.long).toBeUndefined();
+  expect(legacy.conversionPrices?.long?.light).toBe(500);
+});
+
+it("never sends a locked paper, a missing option or a read-only listing alongside a safe edit", () => {
+  const draft = { [rateKey("doc", "a3", bw)]: "8", [rateKey("doc", "short", full)]: "12", [rateKey("doc", "a4", light)]: "8" };
+  for (const row of [legacyPaper, withDocument({ readOnlySizes: undefined })]) {
+    expect(buildPaperPatch(row, draft).patch?.listings).toEqual([{ itemId: "doc", expressPricing: { a4: { light: 800 } } }]);
+  }
+  expect(buildPaperPatch(withDocument({ readOnlyReason: "legacy_conversion_changed" }), draft).patch).toBeNull();
+});
+
+it("protects legacy B&W, full, fallback, last and pending conversion rates but allows a stored optional light removal", () => {
+  const clear = (size: string, ink: typeof bw) => ({ [rateKey("doc", size, ink)]: "" });
+  for (const draft of [clear("a4", bw), clear("a4", full), clear("long", light), clear("short", bw)]) {
+    expect(() => buildPaperPatch(legacyPaper, draft)).toThrow(/switch/i);
+  }
+  const onlyLight = withDocument({ expressPricing: { a4: { light: 600 } } });
+  expect(() => buildPaperPatch(onlyLight, clear("a4", light))).toThrow(/switch/i);
+  const pending = withDocument({ reviewStatus: "pending", approvedExpressPricing: { short: { bw: 200 } } });
+  expect(() => buildPaperPatch(pending, clear("a4", light))).toThrow(/switch/i);
+  expect(buildPaperPatch(legacyPaper, clear("a4", light))).toMatchObject({
+    removed: 1, patch: { listings: [{ expressPricing: { a4: { light: null } } }] },
+  });
+});
+
+it.each([
+  { conversionPrices: { long: { bw: 0 } } }, { conversionPrices: { long: { light: 2.5 } } },
+  { conversionPrices: { long: { unknown: 200 } } }, { readOnlySizes: { a3: false } },
+  { expressPricing: { a4: { full: 0 } } }, { readOnlyReason: 3 },
+])("rejects invalid print prices or protection metadata %j", invalid => {
+  expect(() => readPaperPrices({ paperPrices: withDocument(invalid as Partial<typeof legacy>) }, paper.shopId)).toThrow();
 });

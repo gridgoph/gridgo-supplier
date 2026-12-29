@@ -28,6 +28,9 @@ export type PaperListing = {
   reviewStatus: string;
   editable: boolean;
   table: boolean;
+  conversionPrices?: Partial<Record<DocumentSize, Record<string, number>>>;
+  readOnlySizes?: Partial<Record<DocumentSize, string>>;
+  readOnlyReason?: string;
   expressPricing: Pricing<number> | null;
   approvedExpressPricing: Pricing<number> | null;
 };
@@ -64,16 +67,30 @@ export type PaperPatch = {
   scanners?: ScannerPatch[];
 };
 
-function validAmounts(values: unknown) {
-  return !!values && typeof values === "object" && !Array.isArray(values) && Object.values(values).every(n => Number.isSafeInteger(n) && n >= 0);
+function record(value: unknown): value is Record<string, unknown> {
+  return !!value && typeof value === "object" && !Array.isArray(value);
+}
+
+function validAmounts(values: unknown, minimum = 0) {
+  return record(values) && Object.values(values).every(n => typeof n === "number" && Number.isSafeInteger(n) && n >= minimum);
+}
+
+function validLegacyGrid({ conversionPrices, readOnlySizes, readOnlyReason }: PaperListing) {
+  const reason = (value: unknown) => typeof value === "string" && !!value.trim();
+  return (readOnlyReason === undefined || reason(readOnlyReason)) &&
+    (readOnlySizes === undefined || (record(readOnlySizes) && Object.entries(readOnlySizes)
+      .every(([size, why]) => sizes.documents.includes(size) && reason(why)))) &&
+    (conversionPrices === undefined || (record(conversionPrices) && Object.entries(conversionPrices)
+      .every(([size, rates]) => sizes.documents.includes(size) && validAmounts(rates, 1) &&
+        Object.keys(rates).length > 0 && Object.keys(rates).every(ink => tiers.documents.some(t => t.ink === ink)))));
 }
 
 function validPricing(pricing: Pricing<number> | null) {
   if (pricing === null) return true;
-  if (!pricing || typeof pricing !== "object") return false;
+  if (!record(pricing)) return false;
   return Object.entries(pricing).every(([key, value]) =>
-    key === "plans" ? !!value && Object.values(value).every(rows => rows && Object.values(rows).every(validAmounts)) :
-      validAmounts(value));
+    key === "plans" ? !!value && Object.values(value).every(rows => rows && Object.values(rows).every(rates => validAmounts(rates, 1))) :
+      validAmounts(value, 1));
 }
 
 export function readPaperPrices(body: { paperPrices?: PaperPrices }, shopId: string): PaperPrices {
@@ -88,7 +105,7 @@ export function readPaperPrices(body: { paperPrices?: PaperPrices }, shopId: str
       !Number.isSafeInteger(row.minimumScanFeeMinor) || row.minimumScanFeeMinor < 0 || !Array.isArray(row.listings) || !Array.isArray(row.scanners) ||
       row.listings.some(item => !item?.itemId || typeof item.name !== "string" || !["documents", "plans"].includes(item.productType) ||
         typeof item.editable !== "boolean" || typeof item.table !== "boolean" ||
-        !validPricing(item.expressPricing) || !validPricing(item.approvedExpressPricing)) ||
+        !validLegacyGrid(item) || !validPricing(item.expressPricing) || !validPricing(item.approvedExpressPricing)) ||
       row.scanners.some(line => !line?.supplierServiceId || !validAmounts(line.scanFeesMinor) || typeof line.enabled !== "boolean" ||
         (line.maxScanWidthMm !== null && !Number.isSafeInteger(line.maxScanWidthMm))) ||
       (["documents", "plans"] as const).some(type => sizes[type].some(k => typeof row.sizes?.[type]?.[k] !== "boolean"))) {
@@ -114,6 +131,31 @@ export const tiers: Record<Product, Tier[]> = {
 export function rate(pricing: Pricing<number> | null, size: string, tier: Tier) {
   const row = tier.type ? pricing?.plans?.[tier.type]?.[size] : pricing?.[size as DocumentSize];
   return row?.[tier.ink] ?? null;
+}
+
+// A stored paper row supersedes the entire option row, including omitted tiers.
+// The API can quote options only for the specific sizes and inks it returned.
+export function listingCell(item: PaperListing, size: string, tier: Tier) {
+  const paper = size as DocumentSize;
+  const legacy = item.productType === "documents" && !item.table;
+  const stored = legacy && item.expressPricing?.[paper];
+  const fallback = legacy && !stored ? item.conversionPrices?.[paper] : undefined;
+  const amount = fallback ? fallback[tier.ink] ?? null : rate(item.expressPricing, size, tier);
+  const locked = !!item.readOnlyReason || !!item.readOnlySizes?.[paper];
+  const readOnly = !item.editable || locked || (legacy && !stored && amount === null);
+  // Pending conversions have no approved matrix row. The original options
+  // may still be live, and the private conversion marker is never projected.
+  const approved = item.approvedExpressPricing && (!legacy || item.approvedExpressPricing[paper])
+    ? rate(item.approvedExpressPricing, size, tier) : undefined;
+  const keep = legacy && amount !== null && (tier.ink !== "light" || !stored ||
+    Object.keys(stored).length === 1 || (item.reviewStatus === "pending" && !item.approvedExpressPricing?.[paper]));
+  return { key: rateKey(item.itemId, size, tier), amount, approved, readOnly, locked, keep };
+}
+
+export class ProtectedPrice extends Error {
+  constructor(readonly key: string, readonly price: number, readonly size: string, name: string) {
+    super(name + " · " + sizeName(size) + " — enter a new price or keep this one and switch off the size.");
+  }
 }
 
 // A table box edits both sizes. Never collapse distinct legacy rates into a single field.
@@ -176,13 +218,15 @@ export function buildPaperPatch(row: PaperPrices, draft: Draft) {
       let remaining = 0;
       for (const [size] of columns(item)) {
         for (const tier of tiers[item.productType]) {
-          const old = rate(item.expressPricing, size, tier);
-          const text = draft[rateKey(item.itemId, size, tier)];
+          const { key, amount: old, readOnly, keep } = listingCell(item, size, tier);
+          if (readOnly) continue;
+          const text = draft[key];
           const next = typeof text === "string" ? changedAmount(text, old,
             [item.name, sizeName(size), tier.label, tier.hint].join(" · ")) : undefined;
           if ((next === undefined ? old : next) !== null) remaining++;
           if (next === undefined) continue;
           if (!fitsPrinter(size, width)) throw new Error("Save your wider prices before choosing 24 in.");
+          if (next === null && keep && old !== null) throw new ProtectedPrice(key, old, size, item.name + " · " + tier.label);
           if (next === null) removed++;
           const prices = tier.type
             ? (((changes.plans ??= {})[tier.type] ??= {})[size] ??= {})

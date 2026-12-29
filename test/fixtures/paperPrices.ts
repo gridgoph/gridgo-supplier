@@ -28,3 +28,13 @@ export const paper: PaperEditor = {
   ],
 };
 export const staffPaper: PaperPrices = { shopId: paper.shopId, version: paper.version, services: paper.services, canEdit: false };
+
+const stored = { a4: { bw: 400, light: 700, full: 900 } };
+export const legacyPaper: PaperEditor = {
+  ...paper,
+  listings: [{
+    ...paper.listings[0], expressPricing: stored, approvedExpressPricing: stored,
+    conversionPrices: { long: { bw: 300, light: 500, full: 500 }, short: { bw: 300 } },
+    readOnlySizes: { a3: "legacy_option_price_conflict" },
+  }],
+};
