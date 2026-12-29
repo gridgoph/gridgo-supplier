@@ -7,7 +7,7 @@ import { PaperReminder } from "@/components/paper/PaperReminder";
 import * as api from "@/lib/api";
 import { useSession } from "@/store/session";
 import * as sheets from "@/store/sheets";
-import { paper, staffPaper } from "@/test/fixtures/paperPrices";
+import { legacyPaper, paper, staffPaper } from "@/test/fixtures/paperPrices";
 
 jest.mock("expo-router", () => {
   const navigation = { dispatch: jest.fn(), isFocused: () => mockFocused };
@@ -212,4 +212,94 @@ it.each(["Save", "Plans sizes and prices"])("defers %s navigation while Express 
   mockFocused = true;
   await view.rerender(<PaperAndPrices />);
   await waitFor(() => expect(action === "Save" ? router.back : router.push).toHaveBeenCalledTimes(1));
+});
+
+it("shows option prices and submits only the changed tier for a new paper row", async () => {
+  jest.mocked(api.getPaperPrices).mockResolvedValue(legacyPaper);
+  await render(<PaperScreen service="documents" />);
+  const bw = await screen.findByLabelText("Office prints, Long, B&W, Black text");
+  const light = screen.getByLabelText("Office prints, Long, Light colour, Some colour");
+  const full = screen.getByLabelText("Office prints, Long, Full colour, Mostly colour");
+  expect([bw, light, full].map(field => field.props.value)).toEqual(["3", "5", "5"]);
+  expect(screen.queryByText("No live rate")).toBeNull();
+  expect(screen.getByLabelText("Office prints, Short, Full colour, Mostly colour").props.editable).toBe(false);
+  await fireEvent.changeText(bw, "3.00");
+  await fireEvent.changeText(light, "6");
+  expect(api.savePaperPrices).not.toHaveBeenCalled();
+  await press("Save");
+  expect(api.savePaperPrices).toHaveBeenCalledTimes(1);
+  expect(api.savePaperPrices).toHaveBeenCalledWith("shop", {
+    expectedVersion: paper.version, listings: [{ itemId: "doc", expressPricing: { long: { light: 600 } } }],
+  });
+});
+
+it("locks a conflicting paper, leaves the stored row editable and routes to Add products", async () => {
+  jest.mocked(api.getPaperPrices).mockResolvedValue({ ...legacyPaper, listings: [{
+    ...legacyPaper.listings[0], conversionPrices: undefined, readOnlySizes: { long: "legacy_option_price_conflict" },
+  }] });
+  await render(<PaperScreen service="documents" />);
+  await screen.findByText(/Long option prices don’t fit/);
+  expect(screen.getAllByLabelText(/^Office prints, Long,/)).toHaveLength(3);
+  for (const field of screen.getAllByLabelText(/^Office prints, Long,/)) {
+    expect(field.props.editable).toBe(false);
+    expect(field.props.placeholder).toBe("");
+  }
+  expect(screen.getByLabelText("Office prints, A4, B&W, Black text").props.editable).toBe(true);
+  await fireEvent.press(screen.getByText("Add products"));
+  expect(router.push).toHaveBeenCalledWith("/shop/add");
+  expect(api.savePaperPrices).not.toHaveBeenCalled();
+});
+
+it("restores a blocked removal, keeps other edits and waits for the user to switch the size off and save", async () => {
+  jest.mocked(api.getPaperPrices).mockResolvedValue(legacyPaper);
+  await render(<PaperScreen service="documents" />);
+  const field = await screen.findByLabelText("Office prints, Long, Full colour, Mostly colour");
+  await fireEvent.changeText(screen.getByLabelText("Office prints, A4, Light colour, Some colour"), "8");
+  await fireEvent.changeText(field, "");
+  expect(screen.queryByLabelText("Save")).toBeNull();
+  expect(screen.getByText(/Full colour · Long .*switch off/)).toBeTruthy();
+  await fireEvent.press(screen.getByText("Keep ₱5 and show size switches"));
+  expect(field.props.value).toBe("5");
+  expect(screen.getByLabelText("Long").props.accessibilityState.checked).toBe(true);
+  await press("Long");
+  expect(api.savePaperPrices).not.toHaveBeenCalled();
+  await press("Save");
+  expect(sheets.askConfirm).not.toHaveBeenCalled();
+  expect(api.savePaperPrices).toHaveBeenCalledTimes(1);
+  expect(api.savePaperPrices).toHaveBeenCalledWith("shop", {
+    expectedVersion: paper.version, sizes: { documents: { long: false } },
+    listings: [{ itemId: "doc", expressPricing: { a4: { light: 800 } } }],
+  });
+});
+
+it("shows stored and approved amounts while a changed conversion awaits revision", async () => {
+  jest.mocked(api.getPaperPrices).mockResolvedValue({ ...legacyPaper, listings: [{
+    ...legacyPaper.listings[0], editable: false, reviewStatus: "pending", readOnlyReason: "legacy_conversion_changed",
+    expressPricing: { a4: { bw: 600 } }, conversionPrices: undefined, readOnlySizes: { a4: "legacy_conversion_changed" },
+  }] });
+  await render(<PaperScreen service="documents" />);
+  await screen.findByText(/Options changed during review/);
+  const field = screen.getByLabelText("Office prints, A4, B&W, Black text");
+  expect(field.props.editable).toBe(false);
+  expect(field.props.value).toBe("6");
+  expect(screen.getByText("Live ₱4")).toBeTruthy();
+  expect(api.savePaperPrices).not.toHaveBeenCalled();
+});
+
+it("opens the affected listing only after the shop agrees to save unrelated changes", async () => {
+  jest.mocked(api.getPaperPrices).mockResolvedValue(legacyPaper);
+  await render(<PaperScreen service="documents" />);
+  const price = await screen.findByLabelText("Office prints, A4, B&W, Black text");
+  await fireEvent.changeText(price, "6");
+  await press("View listing options for Office prints");
+  expect(api.savePaperPrices).not.toHaveBeenCalled();
+  expect(router.push).not.toHaveBeenCalled();
+  expect(price.props.value).toBe("6");
+  jest.mocked(sheets.askConfirm).mockResolvedValue(true);
+  await press("View listing options for Office prints");
+  expect(api.savePaperPrices).toHaveBeenCalledTimes(1);
+  expect(api.savePaperPrices).toHaveBeenCalledWith("shop", {
+    expectedVersion: paper.version, listings: [{ itemId: "doc", expressPricing: { a4: { bw: 600 } } }],
+  });
+  expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/[id]", params: { id: "doc", full: "1" } });
 });

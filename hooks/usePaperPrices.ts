@@ -6,7 +6,7 @@ import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { ApiError, getPaperPrices, savePaperPrices } from "@/lib/api";
 import { addProductsRefusal, apiErrorCode } from "@/lib/apiErrors";
 import { liveGeneration } from "@/lib/live";
-import { buildPaperPatch, printerWidths, type Draft, type PaperPrices, type Service } from "@/lib/paperPrices";
+import { buildPaperPatch, printerWidths, ProtectedPrice, type Draft, type PaperPrices, type Service } from "@/lib/paperPrices";
 import { actingContextKey, paperAccess, useSession } from "@/store/session";
 import { askConfirm, askPick } from "@/store/sheets";
 import { useToasts } from "@/store/toasts";
@@ -110,9 +110,11 @@ export function usePaperPrices(shopId: string, actor: string, editor: boolean, s
 
   let result: ReturnType<typeof buildPaperPatch> = { patch: null, removed: 0 };
   let problem = "";
+  let blocked: ProtectedPrice | undefined;
   try {
     if (row) result = buildPaperPatch(row, draft);
   } catch (error) {
+    if (error instanceof ProtectedPrice) blocked = error;
     problem = error instanceof Error ? error.message : "Check your prices.";
   }
   const dirty = !!result.patch || !!problem;
@@ -174,5 +176,5 @@ export function usePaperPrices(shopId: string, actor: string, editor: boolean, s
     else setExit(() => () => { setExit(null); proceed(); });
   }
 
-  return { row, draft, change, busy, conflict, invalid: !!problem, message: message || problem, back, open, save, reload: () => run() };
+  return { row, draft, change, busy, conflict, blocked, invalid: !!problem, message: message || problem, back, open, save, reload: () => run() };
 }

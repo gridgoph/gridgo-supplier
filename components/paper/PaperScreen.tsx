@@ -1,6 +1,8 @@
 import type { Href } from "expo-router";
 import { ArrowLeft } from "lucide-react-native";
-import { Text, View, useWindowDimensions } from "react-native";
+import { useRef } from "react";
+import { Keyboard, Text, View, useWindowDimensions } from "react-native";
+import type { KeyboardAwareScrollViewRef } from "react-native-keyboard-controller";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { FormScrollView } from "@/components/FormScrollView";
@@ -11,7 +13,7 @@ import { SkeletonBlock } from "@/components/Skeleton";
 import { ShopQrIcon } from "@/components/myshop/ShopQrArt";
 import { usePaperPrices } from "@/hooks/usePaperPrices";
 import { useThemeColors } from "@/hooks/useTheme";
-import { scannerLabel, services, titles, type PaperPrices, type Service } from "@/lib/paperPrices";
+import { amountText, scannerLabel, services, titles, type PaperPrices, type Service } from "@/lib/paperPrices";
 import { actingContextKey, canRunShop, paperAccess, useSession } from "@/store/session";
 import { Note, Toggle, type Fields } from "./PaperControls";
 import { PrintPrices, PrinterWidthPicker, ScanPrices } from "./ServicePrices";
@@ -62,7 +64,8 @@ export function PaperScreen({ service }: { service?: Service }) {
 }
 
 function Page({ shopId, actor, editor, service }: { shopId: string; actor: string; editor: boolean; service?: Service }) {
-  const { row, draft, change, busy, conflict, invalid, message, back, open, save, reload } = usePaperPrices(shopId, actor, editor, service);
+  const scroll = useRef<KeyboardAwareScrollViewRef>(null);
+  const { row, draft, change, busy, conflict, blocked, invalid, message, back, open, save, reload } = usePaperPrices(shopId, actor, editor, service);
   const { top, bottom, left, right } = useSafeAreaInsets();
   const { height, fontScale } = useWindowDimensions();
   const pin = height >= 580 && fontScale <= 1.4;
@@ -74,6 +77,13 @@ function Page({ shopId, actor, editor, service }: { shopId: string; actor: strin
         {message ? <Text accessibilityRole="alert" className="text-center text-body text-text-primary">{message}</Text> : null}
         {conflict || !row ? (
           <SecondaryButton label={conflict ? "Reload and discard edits" : "Try again"} disabled={busy} onPress={reload} />
+        ) : blocked ? (
+          <SecondaryButton label={"Keep ₱" + amountText(blocked.price) + " and show size switches"} disabled={busy}
+            onPress={() => {
+              Keyboard.dismiss();
+              change(blocked.key, amountText(blocked.price));
+              scroll.current?.scrollToEnd?.({ animated: true });
+            }} />
         ) : <PrimaryButton label={busy ? "Please wait…" : "Save"} disabled={busy || invalid} onPress={save} />}
       </View>
     </View>
@@ -90,7 +100,7 @@ function Page({ shopId, actor, editor, service }: { shopId: string; actor: strin
           <Text className="text-caption text-text-secondary">{parent}</Text>
         </View>
       </View>
-      <FormScrollView bottomOffset={pin ? 96 + bottom : 20}>
+      <FormScrollView scrollRef={scroll} bottomOffset={pin ? 96 + bottom : 20}>
         <View className="mx-auto w-full max-w-lg gap-3 px-4 pb-4">
           {!row ? !message && [1, 2, 3, 4].map(n => <SkeletonBlock key={n} className="h-24 w-full rounded-card" />) :
             !service ? <Overview row={row} {...fields} /> :

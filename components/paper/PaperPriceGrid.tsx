@@ -1,3 +1,4 @@
+import { Lock } from "lucide-react-native";
 import { ScrollView, Text, TextInput, View, useWindowDimensions } from "react-native";
 
 import { useThemeColors } from "@/hooks/useTheme";
@@ -9,7 +10,9 @@ type Props = Fields & {
   unit: string;
   boxes: string[][];
   rows: Tier[];
-  cell: (size: string, tier: Tier) => { key: string; amount: number | null; approved?: number | null };
+  cell: (size: string, tier: Tier) => {
+    key: string; amount: number | null; approved?: number | null; readOnly?: boolean; locked?: boolean;
+  };
   scan?: boolean;
   readOnly?: boolean;
 };
@@ -47,19 +50,29 @@ export function PaperPriceGrid({ name, unit, boxes, rows, cell, scan, readOnly, 
                   <Text className="text-caption text-text-secondary">{tier.hint}</Text>
                 </View>
                 {group.map(box => {
-                  const { key, amount, approved } = cell(box[0], tier);
-                  const value = String(draft[key] ?? amountText(amount));
+                  const { key, amount, approved, readOnly: protectedCell, locked } = cell(box[0], tier);
+                  const fixed = readOnly || protectedCell;
+                  const value = String((!fixed ? draft[key] : undefined) ?? amountText(amount));
+                  const editable = !fixed && !disabled;
                   return (
                     <View key={key} className="min-w-0 flex-1 gap-1">
-                      <View className={value ? "min-h-12 flex-row items-center rounded-field border border-outline bg-action-yellow-soft px-1" :
+                      <View className={fixed ? "min-h-12 flex-row items-center rounded-field border border-outline bg-surface-variant px-1" :
+                        value ? "min-h-12 flex-row items-center rounded-field border border-outline bg-action-yellow-soft px-1" :
                         "min-h-12 flex-row items-center rounded-field border border-dashed border-outline bg-surface-variant px-1"}>
                         {value ? <Text className="text-body font-bold text-text-primary">₱</Text> : null}
+                        {locked && !value ? (
+                          <View className="absolute inset-0 items-center justify-center" pointerEvents="none">
+                            <Lock size={16} color={colors.textSecondary} aria-hidden />
+                          </View>
+                        ) : null}
                         <TextInput
                           accessibilityLabel={[name, box.map(sizeName).join(" / "), tier.label, tier.hint].join(", ")}
+                          accessibilityState={{ disabled: !editable }}
+                          accessibilityHint={locked ? "Price locked. Check the listing options." : undefined}
                           selectTextOnFocus className="min-h-11 min-w-0 flex-1 px-0 text-body font-black text-text-primary"
                           style={{ textAlign: "center" }}
                           keyboardType={scan ? "decimal-pad" : "number-pad"} inputMode={scan ? "decimal" : "numeric"}
-                          editable={!readOnly && !disabled} value={value} placeholder="–" placeholderTextColor={colors.textSecondary}
+                          editable={editable} value={value} placeholder={locked ? "" : "–"} placeholderTextColor={colors.textSecondary}
                           onChangeText={text => change(key, text)} />
                       </View>
                       {approved !== undefined && approved !== amount ? (

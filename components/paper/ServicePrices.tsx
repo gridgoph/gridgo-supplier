@@ -2,13 +2,14 @@ import { type Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { Text, View } from "react-native";
 
+import { Pressable } from "@/components/Pressable";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { useAddProductsHref } from "@/hooks/useAddProductsHref";
 import { listSupplierServices } from "@/lib/api";
 import { formatPhpShort } from "@/lib/money";
 import {
-  columns, feeKey, fitsPrinter, printerWidths, rate, rateKey, scannerLabel, scannerWidths,
-  scanSizes, sizeName, sizes, tiers, titles, type PaperEditor, type PrinterWidth, type Product,
+  columns, feeKey, fitsPrinter, listingCell, printerWidths, scannerLabel, scannerWidths,
+  scanSizes, sizeName, sizes, tiers, titles, type PaperEditor, type PaperListing, type PrinterWidth, type Product,
 } from "@/lib/paperPrices";
 import { Note, Toggle, WidthPicker, type Fields } from "./PaperControls";
 import { PaperPriceGrid } from "./PaperPriceGrid";
@@ -29,11 +30,41 @@ function AddProducts({ open, disabled, edit }: Pick<Props, "open" | "disabled"> 
   return <SecondaryButton label="Add products" disabled={disabled} onPress={() => open(target)} />;
 }
 
+function ListingHelp({ item, open, disabled }: Pick<Props, "open" | "disabled"> & { item: PaperListing }) {
+  if (item.readOnlyReason === "legacy_conversion_changed") {
+    return <Note>Options changed during review. Ask Operations to return this listing for changes.</Note>;
+  }
+  if (!item.editable && !item.readOnlyReason) return <Note>This listing is read-only. Check it in Add products.</Note>;
+  if (item.productType === "plans" && !item.expressPricing) {
+    return <Note>This listing uses its existing pricing rules. Adding rates changes how it’s priced after review.</Note>;
+  }
+  const protectedSizes = Object.keys(item.readOnlySizes ?? {}).map(sizeName);
+  const options = Object.keys(item.conversionPrices ?? {}).map(sizeName);
+  const locked = item.readOnlyReason ? "These" : protectedSizes.join(", ");
+  return (
+    <>
+      {options.length ? <Text className="text-body text-text-secondary">
+        {"Prices from listing options · " + options.join(", ")}
+      </Text> : null}
+      {locked ? (
+        <Pressable accessibilityRole="button" accessibilityLabel={"View listing options for " + item.name}
+          disabled={disabled} className="min-h-11 rounded-field bg-success-soft p-3"
+          onPress={() => open({ pathname: "/shop/[id]", params: { id: item.itemId, full: "1" } })}>
+          <Text className="text-body text-text-primary">{locked + " option prices don’t fit this grid."}</Text>
+          <Text className="text-body font-bold text-text-primary underline">View listing options</Text>
+        </Pressable>
+      ) : null}
+    </>
+  );
+}
+
 export function PrintPrices({ row, product, open, ...fields }: Props & { product: Product }) {
   const { draft, change, disabled } = fields;
   const plans = product === "plans";
   const width = (draft.width ?? row.printerWidthInches) as PrinterWidth | null;
   const items = row.listings.filter(item => item.productType === product);
+  const showAddProducts = !items.length || items.some(item => !item.editable || item.table ||
+    item.readOnlyReason || item.readOnlySizes || item.conversionPrices);
   const capability = plans ? "trueScale" : "twoSided";
   const label = plans ? "Can print true to scale" : "Can print on two sides";
   return (
@@ -47,20 +78,16 @@ export function PrintPrices({ row, product, open, ...fields }: Props & { product
           <Text className="text-body-lg font-black text-text-primary">
             {items.length > 1 ? (index + 1) + ". " : ""}{item.name}
           </Text>
-          {!item.editable ? <Note>This listing is read-only. Check it in Add products.</Note> : null}
+          <ListingHelp item={item} open={open} disabled={disabled} />
           {item.reviewStatus === "pending" ? <Note>Pending review. Approved prices still apply.</Note> : null}
-          {item.editable && !item.expressPricing ? <Note>This listing uses its existing pricing rules. Adding rates changes how it’s priced after review.</Note> : null}
           {plans && item.table ? <Text className="text-caption text-text-secondary">Sizes in the same column share a price.</Text> : null}
           <PaperPriceGrid {...fields} name={item.name} unit={plans ? "Per sheet" : "Per page"} rows={tiers[product]}
             boxes={columns(item).filter(([size]) => fitsPrinter(size, width))} readOnly={!item.editable}
-            cell={(size, tier) => ({
-              key: rateKey(item.itemId, size, tier), amount: rate(item.expressPricing, size, tier),
-              approved: item.approvedExpressPricing ? rate(item.approvedExpressPricing, size, tier) : undefined,
-            })} />
+            cell={(size, tier) => listingCell(item, size, tier)} />
         </View>
       ))}
       {!items.length ? <Note>{"Add a " + titles[product] + " listing to set prices."}</Note> : null}
-      {!items.length || items.some(item => !item.editable || item.table) ? <AddProducts open={open} disabled={disabled} edit={items.length > 0} /> : null}
+      {showAddProducts ? <AddProducts open={open} disabled={disabled} edit={items.length > 0} /> : null}
       <View className="flex-row items-center gap-3 rounded-card border border-outline bg-surface px-4 py-2">
         <View className="flex-1">
           <Text className="text-body-lg font-black text-text-primary">{label}</Text>
