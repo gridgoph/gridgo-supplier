@@ -44,10 +44,11 @@ jest.mock("@/lib/api", () => ({
   ...jest.requireActual("@/lib/api"),
   me: jest.fn(),
   getSupplierProfile: jest.fn(),
+  getShopCode: jest.fn(),
 }));
 
 import AccountScreen from "@/app/account";
-import { getSupplierProfile, me } from "@/lib/api";
+import { getShopCode, getSupplierProfile, me } from "@/lib/api";
 import { useSession } from "@/store/session";
 import { useShopContact } from "@/store/shopContact";
 import { useTour } from "@/store/tour";
@@ -108,9 +109,22 @@ describe("the shop's account", () => {
     expect(scroll.props.contentContainerStyle).toMatchObject({ paddingHorizontal: pagePadding });
   });
 
+  it("offers the selected tester’s counter code in My shop", async () => {
+    const tester = { ...shop, designPreview: { enabled: true as const, minimumBuilds: { android: 0, ios: 0 } } };
+    useSession.setState({ user: tester });
+    (me as jest.Mock).mockResolvedValue(tester);
+    (getShopCode as jest.Mock).mockResolvedValue({ code: "AB-0001" });
+    view = await render(<AccountScreen />);
+    expect(await screen.findByText("AB-0001, for your counter")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("My shop QR"));
+    expect(router.push).toHaveBeenCalledWith("/shop-qr");
+  });
+
   it("leads with the shop and the person", async () => {
     view = await render(<AccountScreen />);
 
+    expect(screen.queryByLabelText("My shop QR")).toBeNull();
+    expect(getShopCode).not.toHaveBeenCalled();
     expect(await screen.findByText("Lovis Printshop")).toBeTruthy();
     expect(screen.getByText("Ben Santos")).toBeTruthy();
     expect(screen.getByLabelText("Lovis Printshop, shop photo")).toBeTruthy();

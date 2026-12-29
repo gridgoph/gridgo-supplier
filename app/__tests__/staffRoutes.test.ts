@@ -61,6 +61,7 @@ function rootRoutes(): string[] {
 
 const STAFF: Flags = {
   signedIn: true,
+  hasShopCode: false,
   signedOut: false,
   accessBlocked: false,
   legalBlocked: false,
@@ -100,6 +101,14 @@ describe("Staff reach only the work", () => {
   it.each(["print-requests", "print-request/[id]"])("only opens %s for an eligible Owner", (name) => {
     expect(reachable(OWNER)).toContain(name);
     for (const flags of [STAFF, MANAGER, LOCKED, { ...OWNER, matchable: false }, { ...OWNER, legalBlocked: true }]) {
+      expect(reachable(flags)).not.toContain(name);
+    }
+  });
+
+  it.each(["shop-qr", "shop-sign"])("restricts %s to an eligible tester owner", (name) => {
+    const tester = { ...OWNER, hasShopCode: true };
+    expect(reachable(tester)).toContain(name);
+    for (const flags of [OWNER, STAFF, MANAGER, LOCKED, { ...tester, verified: false }, { ...tester, floorOpen: false }]) {
       expect(reachable(flags)).not.toContain(name);
     }
   });

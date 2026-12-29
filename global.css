@@ -54,6 +54,7 @@
 
   /* Brand — small links and badges only, never a fill */
   --color-brand: #d4a017;
+  --color-preview-go: #f7bf00;
   --color-brand-logo: #ffde58;
 
   /* Action — see "the yellow rule". Identical in both themes, always black
@@ -66,6 +67,7 @@
 
   /* Semantic state — always paired with an icon and a label */
   --color-success: #2e7d32;
+  --color-success-soft: #dceee1;
   --color-order-canvas: #f8f8f8;
   --color-rush: #c62828;
   --color-rush-text: #a32121;
@@ -190,9 +192,11 @@
     --color-accent-on: #000000;
 
     --color-brand: #ffde58;
+    --color-preview-go: #ffde58;
     --color-action-yellow-soft: #2b2610;
 
     --color-success: #66bb6a;
+    --color-success-soft: #193424;
     --color-order-canvas: #0b0b0b;
     --color-rush: #e7484e;
     --color-rush-text: #ffa0a0;

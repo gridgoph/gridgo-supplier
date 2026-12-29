@@ -23,7 +23,7 @@ import { liveGeneration, setLiveOwner } from "@/lib/live";
 import { create } from "zustand";
 
 import { accountHold } from "@/lib/accountHold";
-import type { DesignPreview } from "@/lib/appIdentity";
+import { requiresUpdate, type DesignPreview } from "@/lib/appIdentity";
 import type { User } from "@/lib/api";
 import * as api from "@/lib/api";
 import { apiErrorCode, humanizeApiError, offlineMessage } from "@/lib/apiErrors";
@@ -245,6 +245,15 @@ export function designPreview({ user, identity, authSource }: SessionState): Des
       !Number.isSafeInteger(minimum.android) || minimum.android < 0 ||
       !Number.isSafeInteger(minimum.ios) || minimum.ios < 0) return null;
   return preview;
+}
+
+/** Shop codes belong to approved owners only, even if a pending shop can take jobs. */
+export function shopCodeAccess(state: SessionState): string | null {
+  const preview = designPreview(state);
+  const user = state.user;
+  if (!preview || requiresUpdate(preview) || !user || !isVerifiedShop(user) ||
+      (user.shopRole !== undefined && user.shopRole !== "owner")) return null;
+  return activeShopId(user);
 }
 
 export const useSession = create<SessionState>((set, get) => ({
