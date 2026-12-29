@@ -208,3 +208,5 @@ Use StyleSheet or inline styles for:
 ## Supplier design preview
 
 Only the in-memory Clerk supplier projection can enable the preview. The existing alert stream reconciles identity on foreground, including its timeout fallback. A change of Clerk session, shop, role or worker invalidates earlier reads. Never derive access from the app header. The Android and iOS counters in `lib/appIdentity.ts` are independent. Expo Go and builds without an identifiable number remain usable.
+
+A positive minimum above this phone's build replaces the navigator with `RequiredUpdate`. It checks again on foreground and on request. A failed check keeps the known minimum. Update now follows the same APK, Play or TestFlight destination as release notices. The optional update sheet and Play prompt resume when the requirement clears.

@@ -102,11 +102,18 @@ export function releaseNoticeOpen(
   return { target: "apk_download", ...DESTINATIONS.apk_download };
 }
 
+export function supplierUpdate(channel: InstallChannel): ReleaseOpen {
+  const target = STORE_TARGETS.find((item) => TARGET_CHANNEL[item] === channel)!;
+  return { target, ...DESTINATIONS[target] };
+}
+
 /** Open a release destination, falling back to its web page when the store app is missing. */
-export async function openRelease(open: ReleaseOpen): Promise<void> {
+export async function openRelease(open: ReleaseOpen): Promise<boolean> {
   try {
     await Linking.openURL(open.url);
+    return true;
   } catch {
-    if (open.fallback) await Linking.openURL(open.fallback).catch(() => undefined);
+    if (!open.fallback) return false;
+    return Linking.openURL(open.fallback).then(() => true, () => false);
   }
 }

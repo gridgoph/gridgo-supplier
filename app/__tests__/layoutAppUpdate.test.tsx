@@ -1,9 +1,11 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { act, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import type { ReactNode } from "react";
-import { Platform } from "react-native";
+import { Platform, Linking } from "react-native";
 
 import RootLayout from "@/app/_layout";
+import Constants, { ExecutionEnvironment } from "expo-constants";
+import * as api from "@/lib/api";
 import type { User } from "@/lib/api";
 import { useAppUpdate } from "@/store/appUpdate";
 import { useSession } from "@/store/session";
@@ -246,4 +248,24 @@ describe("root layout before the fonts are in", () => {
     expect(screen.getByTestId("root-stack")).toBeTruthy();
     await view.unmount();
   });
+});
+
+it("requires a tester update across failed checks, then restores the shop on a fresh projection", async () => {
+  jest.replaceProperty(Constants, "executionEnvironment", ExecutionEnvironment.Standalone);
+  const open = jest.spyOn(Linking, "openURL").mockResolvedValue(true);
+  const tester = { ...shop, designPreview: { enabled: true as const, minimumBuilds: { android: 91, ios: 0 } } };
+  useSession.getState().adoptClerkUser(tester);
+  const me = jest.spyOn(api, "me").mockRejectedValueOnce(new Error("offline")).mockResolvedValue(shop);
+  const view = await render(<RootLayout />);
+  expect(screen.queryByTestId("root-stack")).toBeNull();
+  expect(screen.queryByText("Later")).toBeNull();
+  await fireEvent.press(screen.getByText("Update now"));
+  expect(open).toHaveBeenCalledWith("https://gridgo.talasora.com/downloads/gridgo-supplier.apk");
+  await fireEvent.press(screen.getByText("Check again"));
+  expect(await screen.findByText(/Couldn’t check for updates/)).toBeTruthy();
+  expect(screen.queryByTestId("root-stack")).toBeNull();
+  await fireEvent.press(screen.getByText("Check again"));
+  await waitFor(() => expect(screen.getByTestId("root-stack")).toBeTruthy());
+  expect(me).toHaveBeenCalledTimes(2);
+  await view.unmount();
 });
