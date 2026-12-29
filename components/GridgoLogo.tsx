@@ -1,3 +1,4 @@
+import { WordmarkGo } from "@/components/PreviewWordmark";
 import { Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 
@@ -236,7 +237,7 @@ export function GridgoLogo({ size = 40, role }: Props) {
           }}
           allowFontScaling={false}
         >
-          GRID<Text className="text-brand">GO</Text>
+          GRID<WordmarkGo />
         </Text>
         {hasRole ? (
           showRiderPill ? (
