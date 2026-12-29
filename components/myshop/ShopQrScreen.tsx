@@ -14,9 +14,9 @@ import type { ShopCode, ShopPrint } from "@/lib/shopCode";
 import { shopCodeAccess, useSession } from "@/store/session";
 
 const stats = [
-  ["scansThisWeek", "scan", "Scans this week", "Clients who opened your page"],
+  ["scansThisWeek", "scan", "Scans this week", "Includes repeat scans and closed hours"],
   ["orders", "document", "Orders from your QR", "In-store orders"],
-  ["newUsers", "gift", "New GRIDGO users", "They downloaded from your shop"],
+  ["newUsers", "gift", "New GRIDGO users", "New clients who first scanned here"],
 ] as const;
 
 const statusLabels = {
