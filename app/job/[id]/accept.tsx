@@ -290,9 +290,10 @@ export default function AcceptJobScreen() {
           <View className="gap-1">
             <Text className="text-body text-text-secondary">{NO_MONEY_TAKEN}</Text>
             <Pressable
-              onPress={() =>
-                router.push(isTightBeforeAccepting(job) ? performanceHref() : LATE_PRODUCTION_HREF)
-              }
+              onPress={() => {
+                if (isTightBeforeAccepting(job)) router.push(performanceHref());
+                else router.push(LATE_PRODUCTION_HREF);
+              }}
               accessibilityRole="link"
               className="gg-touch justify-center self-start"
             >
