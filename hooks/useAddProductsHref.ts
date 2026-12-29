@@ -3,8 +3,8 @@ import { useFocusEffect, type Href } from "expo-router";
 
 import { checkAddProductsSwitch } from "@/lib/addProductsApi";
 
-const OLD_FLOW = "/shop/add" as Href;
-const NEW_FLOW = "/shop/add-products" as Href;
+const OLD_FLOW = "/shop/add" satisfies Href;
+const NEW_FLOW = "/shop/add-products" satisfies Href;
 
 /**
  * Where an "Add a product" control opens: the new Add products flow only when

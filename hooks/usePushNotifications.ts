@@ -262,7 +262,8 @@ export function usePushNotifications(): void {
       }
       // Open for 1 hour on a Clients waiting notification: Owner opens at once, Staff sees Clients waiting.
       if (target.action === CLIENTS_WAITING_OPEN_ACTION && isMatchable(useSession.getState().user)) {
-        router.push(staff ? (CLIENTS_WAITING_ROUTE as Href) : await openShopForAnHourFromPush());
+        if (staff) router.push(CLIENTS_WAITING_ROUTE as Href);
+        else router.push(await openShopForAnHourFromPush());
         const module = notifications();
         withoutNativeModule(() => module?.clearLastNotificationResponseAsync().catch(noop));
         return;

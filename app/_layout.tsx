@@ -25,6 +25,8 @@ import {
 
 import { BrandIntro } from "@/components/BrandIntro";
 import { HeaderActions } from "@/components/HeaderActions";
+import { RequiredUpdate } from "@/components/RequiredUpdate";
+import { requiresUpdate } from "@/lib/appIdentity";
 import { SessionShell } from "@/components/SessionShell";
 import { PushedWorkerBar } from "@/components/team/WorkerBar";
 import { ToastHost } from "@/components/ToastHost";
@@ -52,7 +54,7 @@ import { shopAccountKey } from "@/lib/shopContext";
 import { useAppUpdate } from "@/store/appUpdate";
 import { legalGateFor, useLegalConsent } from "@/store/legalConsent";
 import { usePushPrompt } from "@/store/pushPrompt";
-import { canRunShop, isMatchable, isShopOwner, isSignedIn, isVerifiedShop, useSession, verifyLater } from "@/store/session";
+import { designPreview, canRunShop, isMatchable, isShopOwner, isSignedIn, isVerifiedShop, useSession, verifyLater } from "@/store/session";
 import "@/store/shopWorker";
 import { useWorkerAutoLock } from "@/hooks/useWorkerAutoLock";
 
@@ -117,7 +119,8 @@ export default function RootLayout() {
   // Not over a tapped notification: an Express offer's clock is already
   // running, and the opening would cover it for about four seconds.
   const [introPlaying, setIntroPlaying] = useState(() => !launchedFromNotification());
-  usePlayUpdateCheck(!introPlaying && fontsReady);
+  const mustUpdate = useSession((state) => requiresUpdate(designPreview(state)));
+  usePlayUpdateCheck(!mustUpdate && !introPlaying && fontsReady);
 
   if (bounceToIsolatedDevWebHost(GRIDGO_DEV_WEB_HOST)) {
     return null;
@@ -157,20 +160,26 @@ export default function RootLayout() {
                   fallback face and drawn in the wider Satoshi: "GRIDG", "Sign", "Join a shop's",
                   the same after Back. A browser reflows when a font arrives, so web never waits.
                 */}
-                {laidOut ? <RootStack introDone={!introPlaying} /> : null}
-                {/*
-                  The first-run tour, over the whole stack so its dim covers
-                  the headers and the tab bar too. Under the toasts, which may
-                  still arrive mid-tour. It waits behind both prompts itself.
-                */}
-                <TourOverlay ready={!introPlaying && fontsReady} />
-                {/*
-                  Above the navigator so an alert can arrive on any screen,
-                  and at the top of it so it can never sit on the action a
-                  screen wants pressed — see `components/ToastHost`.
-                */}
-                <ToastHost />
-                <StatusBar style={scheme === "dark" ? "light" : "dark"} />
+                {mustUpdate ? (
+                  laidOut ? <RequiredUpdate /> : null
+                ) : (
+                  <>
+                    {laidOut ? <RootStack introDone={!introPlaying} /> : null}
+                    {/*
+                      The first-run tour, over the whole stack so its dim covers
+                      the headers and the tab bar too. Under the toasts, which may
+                      still arrive mid-tour. It waits behind both prompts itself.
+                    */}
+                    <TourOverlay ready={!introPlaying && fontsReady} />
+                    {/*
+                      Above the navigator so an alert can arrive on any screen,
+                      and at the top of it so it can never sit on the action a
+                      screen wants pressed — see `components/ToastHost`.
+                    */}
+                    <ToastHost />
+                  </>
+                )}
+                <StatusBar style={mustUpdate || scheme === "light" ? "dark" : "light"} />
                 {introPlaying && laidOut ? <BrandIntro onDone={() => setIntroPlaying(false)} /> : null}
               </ThemeProvider>
             </SafeAreaProvider>

@@ -1,33 +1,27 @@
 import Constants, { ExecutionEnvironment } from "expo-constants";
 import { Platform } from "react-native";
 
-import { installedBuild } from "@/lib/appUpdate";
-
 export type SupplierBuild = { platform: "android" | "ios"; version: string; build: number };
 export type DesignPreview = { enabled: true; minimumBuilds: Record<SupplierBuild["platform"], number> };
 
 export function supplierBuild(): SupplierBuild | null {
-  if (Constants.executionEnvironment === ExecutionEnvironment.StoreClient) return null;
-  const version = Constants.expoConfig?.version?.trim() ?? "";
-  if (Platform.OS === "android") {
-    const android = installedBuild({
-      versionCode: Constants.expoConfig?.android?.versionCode,
-      versionName: version,
-      dev: __DEV__,
-      expoGo: false,
-      releaseBuild: !__DEV__,
-      forceVersionCode: process.env.EXPO_PUBLIC_UPDATE_CHECK_FORCE_VERSION_CODE,
-    });
-    return android && Number.isSafeInteger(android.versionCode) && /^\d+\.\d+\.\d+$/.test(android.versionName)
-      ? { platform: "android", version: android.versionName, build: android.versionCode }
+  const platform = Platform.OS;
+  if ((platform !== "android" && platform !== "ios") ||
+    Constants.executionEnvironment === ExecutionEnvironment.StoreClient || Constants.appOwnership === "expo") return null;
+  try {
+    // An over-the-air manifest can name a different build from the one on this phone.
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const app = require("expo-application") as typeof import("expo-application");
+    const number = app.nativeBuildVersion ?? "";
+    const build = Number(number);
+    const version = app.nativeApplicationVersion ?? "";
+    return /^\d+$/.test(number) && Number.isSafeInteger(build) && build > 0 && /^\d+\.\d+\.\d+$/.test(version)
+      ? { platform, version, build }
       : null;
+  } catch {
+    // Keep older clients that lack the native module usable.
+    return null;
   }
-  if (Platform.OS !== "ios" || __DEV__ || !/^\d+\.\d+\.\d+$/.test(version)) return null;
-  const number = Constants.platform?.ios?.buildNumber?.trim() ?? "";
-  const build = Number(number);
-  return /^\d+$/.test(number) && Number.isSafeInteger(build) && build > 0
-    ? { platform: "ios", version, build }
-    : null;
 }
 
 export function appHeaders(identity = supplierBuild()): Record<string, string> {

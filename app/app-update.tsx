@@ -9,6 +9,7 @@ import { SheetSurface } from "@/components/SheetSurface";
 import { SpecRow } from "@/components/SpecRow";
 import { WhatsNewList } from "@/components/WhatsNewList";
 import { useUpdateDownload } from "@/hooks/useUpdateDownload";
+import { requiresUpdate } from "@/lib/appIdentity";
 import { formatDownloadSize } from "@/lib/appUpdate";
 import { bundledNotesFor } from "@/lib/whatsNewHistory";
 import { formatDeadlineLabel } from "@/lib/dates";
@@ -20,7 +21,7 @@ import {
   useAppUpdate,
   type UpdateSheetSubject,
 } from "@/store/appUpdate";
-import { useSession } from "@/store/session";
+import { designPreview, useSession } from "@/store/session";
 import { bundledHistory } from "@/store/whatsNewHistory";
 
 /**
@@ -71,7 +72,8 @@ export default function AppUpdateSheet() {
       return navigation.addListener("beforeRemove", () => closeUpdateSheet(subject));
     }
     return () => {
-      const byShop = rootStackKey(useSession.getState().user) === stackKey;
+      const session = useSession.getState();
+      const byShop = rootStackKey(session.user) === stackKey && !requiresUpdate(designPreview(session));
       closeUpdateSheet(subject, new Date(), byShop);
     };
   }, [navigation, subject, stackKey]);
