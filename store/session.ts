@@ -697,7 +697,7 @@ useSession.subscribe((state, previous) => {
   useSupportChatStore.getState().setUnreadCount(0);
   useLegalConsent.getState().reset();
   useListingWizard.getState().clear();
-  useSetupNudge.setState({ item: null, remaining: 0, sheetOpen: false });
+  useSetupNudge.setState({ item: null, remaining: 0, sheetOpen: false, checklist: null });
   useAlertsStore.getState().bindOwner(account);
   useToasts.getState().clear();
   // One shop's privacy requests are never drawn for the next one on this phone.

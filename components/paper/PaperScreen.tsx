@@ -65,7 +65,7 @@ export function PaperScreen({ service }: { service?: Service }) {
 
 function Page({ shopId, actor, editor, service }: { shopId: string; actor: string; editor: boolean; service?: Service }) {
   const scroll = useRef<KeyboardAwareScrollViewRef>(null);
-  const { row, draft, change, busy, conflict, blocked, invalid, message, back, open, save, reload } = usePaperPrices(shopId, actor, editor, service);
+  const { row, draft, change, busy, conflict, blocked, checklist, invalid, message, back, open, save, reload } = usePaperPrices(shopId, actor, editor, service);
   const { top, bottom, left, right } = useSafeAreaInsets();
   const { height, fontScale } = useWindowDimensions();
   const pin = height >= 580 && fontScale <= 1.4;
@@ -88,7 +88,7 @@ function Page({ shopId, actor, editor, service }: { shopId: string; actor: strin
       </View>
     </View>
   ) : null;
-  const parent = service ? "Paper and prices" : "My shop";
+  const parent = service ? "Paper and prices" : checklist ? "Shop setup" : "My shop";
   return (
     <View className="flex-1 bg-canvas" style={{ paddingTop: top, paddingLeft: left, paddingRight: right }}>
       <View className="mx-auto w-full max-w-lg flex-row items-center gap-1 px-2 py-2">

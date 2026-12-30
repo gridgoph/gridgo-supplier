@@ -1,3 +1,4 @@
+import type { ShopSetup } from "@/lib/shopSetup";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
@@ -22,13 +23,15 @@ type SetupNudgeState = {
   item: NextItem | null;
   remaining: number;
   sheetOpen: boolean;
+  /** In-memory only. The preview deadline is saved by the server. */
+  checklist: { setup: ShopSetup; onMarket: boolean; manual: boolean } | null;
 };
 
 type Persisted = Pick<SetupNudgeState, "snoozed">;
 
 export const useSetupNudge = create<SetupNudgeState>()(
   persist(
-    (): SetupNudgeState => ({ snoozed: {}, hydrated: false, item: null, remaining: 0, sheetOpen: false }),
+    (): SetupNudgeState => ({ snoozed: {}, hydrated: false, item: null, remaining: 0, sheetOpen: false, checklist: null }),
     {
       name: "gridgo.supplier.setupNudge",
       storage: createPersistStorage<Persisted>(),
@@ -59,5 +62,5 @@ export function openSetupNudge(item: NextItem, remaining: number): void {
 }
 
 export function closeSetupNudge(): void {
-  useSetupNudge.setState({ sheetOpen: false });
+  useSetupNudge.setState({ sheetOpen: false, checklist: null });
 }

@@ -1,7 +1,7 @@
 import { useReadVersion } from "@/hooks/useReadVersion";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { Clock, Trash2 } from "lucide-react-native";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Text, View } from "react-native";
 import { Pressable } from "@/components/Pressable";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
@@ -17,6 +17,7 @@ import { SkeletonBlock } from "@/components/Skeleton";
 import { CheckboxRow } from "@/components/controls/CheckboxRow";
 import { FieldShell } from "@/components/controls/FieldShell";
 import { JobAlertsCard } from "@/components/signup/JobAlertsCard";
+import { liveGeneration } from "@/lib/live";
 import { loadGuidedSignup } from "@/lib/guidedSignup";
 import { OptionList } from "@/components/controls/OptionList";
 import { TextField } from "@/components/controls/TextField";
@@ -79,6 +80,8 @@ export default function PayoutAccountScreen() {
   const account = state?.account ?? null;
   const draft = state?.draft ?? null;
   const beginRead = useReadVersion();
+  const focused = useRef(false);
+  const savedGeneration = useRef<number | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [sending, setSending] = useState(false);
@@ -136,7 +139,12 @@ export default function PayoutAccountScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void load(false);
+      focused.current = true;
+      if (savedGeneration.current === liveGeneration()) {
+        savedGeneration.current = null;
+        if (router.canGoBack()) router.back();
+      } else void load(false);
+      return () => { focused.current = false; };
     }, [load]),
   );
 
@@ -218,12 +226,15 @@ export default function PayoutAccountScreen() {
     setSaving(true);
     setSaveNotice(null);
     setRefusals({});
+    const generation = liveGeneration();
     const outcome = await savePayoutAccount(account?.version ?? null, patch);
+    if (generation !== liveGeneration()) return;
     setSaving(false);
 
     if (outcome.status === "ok") {
       setState({ account: outcome.value, draft: draftFromAccount(outcome.value) });
-      router.back();
+      if (!focused.current) savedGeneration.current = generation;
+      else if (router.canGoBack()) router.back();
       return;
     }
     if (outcome.status === "stale") {

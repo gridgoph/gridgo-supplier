@@ -1,5 +1,5 @@
 import { goesToNextShop } from "@/lib/expressAlert";
-import { knockRows, knockState, knockTarget, minutesLeft } from "@/lib/knock";
+import { knockRows, knockState, knockTarget, minutesLeft, waitingKnocks } from "@/lib/knock";
 
 const now = new Date("2026-12-12T08:00:00Z");
 
@@ -37,4 +37,10 @@ it("opens one knock by id, or the list for a grouped notice", () => {
 it("never promises a next shop on a knock's job (CEO answer Q2 A)", () => {
   expect(goesToNextShop({ expressOrder: { fromKnock: true } } as never)).toBe(false);
   expect(goesToNextShop({ expressOrder: {} } as never)).toBe(true);
+});
+
+it("counts waiting Knocks beyond the visible page and ignores expired rows", () => {
+  const knocks = [{ id: "expired", status: "waiting", expiresAt: now.toISOString() }, { id: "answered", status: "accepted" }];
+  expect(waitingKnocks({ count: 2, knocks }, now)).toBe(0);
+  expect(waitingKnocks({ count: 3, knocks }, now)).toBe(1);
 });

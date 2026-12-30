@@ -9,14 +9,32 @@ import * as api from "@/lib/api";
 import { earliestOfferTime, humanizeApiError, offlineMessage, printRequestError, REQUEST_CHANGED } from "@/lib/apiErrors";
 import { jobAvailableAfterCheckout } from "@/lib/jobState";
 import { liveGeneration, type LiveResource } from "@/lib/live";
-import { orderFlowOn, requestState, type Deal, type ShopReply } from "@/lib/printRequests";
+import { dealNeedsShopReply, needsShopReply, orderFlowOn, requestExpired, requestState, type Deal, type RequestSummary, type ShopReply } from "@/lib/printRequests";
 import { oneOrderFlowOn, type NewOrder, type NewReply } from "@/lib/newOrders";
 import { serverNow } from "@/lib/serverClock";
 import { askConfirm, type ConfirmRequest } from "@/store/sheets";
 
+/** Keep only the turn decision. Never cache request files, links or prices here. */
+export async function printReplyDue(items: RequestSummary[], shopId: string, current: () => boolean): Promise<boolean | null> {
+  for (const item of items) {
+    if (!current()) return null;
+    if (item.actionBy !== undefined && item.status !== undefined) {
+      if (needsShopReply(item, serverNow())) return true;
+      continue;
+    }
+    if (requestExpired(item.expiresAt, serverNow())) continue;
+    const { deal } = await api.getPrintRequest(item.id);
+    if (!current() || deal.id !== item.id || deal.version < item.version || deal.supplierId !== shopId) return null;
+    if (dealNeedsShopReply(deal, serverNow())) return true;
+  }
+  return false;
+}
+
 function unavailable(error: unknown) {
   return error instanceof api.ApiError && [403, 404, 405].includes(error.status);
 }
+
+export type WorkCheck = "checking" | "clear" | "waiting" | "failed";
 
 // Home has already read the switch for this focus. Direct links, foreground
 // refreshes and live hints must make their own fresh check.
@@ -26,12 +44,14 @@ export function useRequestRead<T>(
 ) {
   const [data, setData] = useState<T | null>(null);
   const [missing, setMissing] = useState(false);
+  const [checking, setChecking] = useState(home);
   const [error, setError] = useState<string | null>(null);
   const nextRead = useReadVersion();
   // A reply only carries the deal. It cannot restore files after access was lost.
   const needsFullRead = useRef(true);
   const reload = useCallback(async (checked = false) => {
     const current = nextRead();
+    if (home) setChecking(true);
     try {
       const enabled = checked || enabledFor(await api.getSettings());
       if (!current()) return;
@@ -51,8 +71,10 @@ export function useRequestRead<T>(
       }
       setMissing(gone);
       setError(gone ? null : printRequestError(e));
+    } finally {
+      if (home && current()) setChecking(false);
     }
-  }, [read, nextRead, enabledFor]);
+  }, [read, nextRead, enabledFor, home]);
   const refresh = useCallback(() => reload(), [reload]);
   useFocusEffect(useCallback(() => {
     void reload(home);
@@ -73,7 +95,7 @@ export function useRequestRead<T>(
     setData((prior) => prior === null ? null : update(prior));
   }
 
-  return { data, missing, error, refresh, applyReply };
+  return { data, missing, error, checking, refresh, applyReply };
 }
 
 export function usePrintRequest(id: string) {

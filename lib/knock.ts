@@ -1,4 +1,4 @@
-import type { ShopKnock, ShopKnockItem } from "@/lib/api";
+import type { Settings, ShopKnock, ShopKnockItem } from "@/lib/api";
 import { formatPhpShort } from "@/lib/money";
 
 /**
@@ -19,6 +19,15 @@ import { formatPhpShort } from "@/lib/money";
  * appears and nothing else changes.
  */
 export const KNOCK_TYPE = "express_knock";
+
+export function knockOn(settings: Settings): boolean {
+  return settings.knock?.enabled === true;
+}
+
+/** The server count can include more waiting Knocks than fit on the first page. */
+export function waitingKnocks({ knocks, count }: { knocks: ShopKnock[]; count: number }, now: Date) {
+  return Math.max(0, count - knocks.length) + knocks.filter(item => knockState(item, now) === "waiting").length;
+}
 
 /** The push buttons GRIDGO names with `category` on a single-knock notice. */
 export const KNOCK_CATEGORY = "gridgo_express_knock";

@@ -1,11 +1,17 @@
+import { afterNativePresentation } from "@/store/sheets";
+import type { PrintRequest } from "@/lib/printRequests";
+import { useToasts } from "@/store/toasts";
+import { useExpressAlert } from "@/store/expressAlert";
+import { closeSetupNudge, useSetupNudge } from "@/store/setupNudge";
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import HomeScreen from "@/app/(tabs)/home";
 import { router } from "expo-router";
 import { SAMPLE_ADD_PRODUCTS_PAYLOAD } from "@/lib/__fixtures__/addProducts";
 import { ADD_PRODUCTS_COPY } from "@/lib/addProducts";
-import { getAddProducts, getExpressSettings, getSettings, listNewOrders, listPrintRequests, ApiError, type User } from "@/lib/api";
+import { getAddProducts, getPaperPrices, getHomePrinter, getExpressSettings, getSettings, getShopSetup, getSupplierReadiness, getPrintRequest, listJobs, listKnocks, listNewOrders, listPrintRequests, ApiError, type User } from "@/lib/api";
 import type { Listing } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
+import { useTour } from "@/store/tour";
 import { useSession } from "@/store/session";
 
 /** Each focus effect Home holds, with its last cleanup: `refocus` runs them as a new focus would. */
@@ -57,8 +63,13 @@ jest.mock("@/lib/api", () => ({
   getSupplierReadiness: jest.fn(async () => ({})),
   getExpressSettings: jest.fn(async () => ({ expressEnabled: true, askPrice: { noPricesYet: false, products: [] } })),
   getSettings: jest.fn(),
+  getHomePrinter: jest.fn(async () => null),
+  getShopSetup: jest.fn(),
+  getPaperPrices: jest.fn(async () => ({ canEdit: false })),
   listPrintRequests: jest.fn(),
+  getPrintRequest: jest.fn(),
   listNewOrders: jest.fn(),
+  listKnocks: jest.fn(),
   getAddProducts: jest.fn(),
   getDownloadUrl: jest.fn(async () => ({ url: "https://example.test/sample.jpg", expiresInSeconds: 300 })),
 }));
@@ -330,5 +341,215 @@ describe("Jobs print request entry", () => {
     await waitFor(() => expect(listPrintRequests).toHaveBeenCalled());
     expect(screen.queryByText(/Print requests/)).toBeNull();
     expect(screen.getByTestId("todo-all-jobs")).toBeTruthy();
+  });
+});
+
+function expectNoAllClear() {
+  expect(screen.queryByText("All done for now")).toBeNull();
+  expect(screen.queryByText("Nothing to do right now")).toBeNull();
+}
+
+function requestSummary() {
+  return { id: "open", version: 1, summary: "Two pages", date: "2026-12-29", expiresAt: new Date(Date.now() + 60_000).toISOString() };
+}
+
+function requestDetail(item: ReturnType<typeof requestSummary>): PrintRequest {
+  return {
+    deal: {
+      id: item.id, version: item.version, supplierId: owner.id, expiresAt: item.expiresAt,
+      status: "waiting", priceMode: "negotiable", fileChecked: false, readyAt: null, agreedMinor: null, events: [],
+    },
+    request: {
+      date: item.date, fulfillmentMode: "pickup",
+      job: {
+        service: { name: "Documents", quantityUnit: "pages", controls: [], rates: [] },
+        quantity: 2, specs: {}, files: [], links: [],
+      },
+    },
+  };
+}
+
+it("keeps preview setup behind incoming requests and resumes on a clear Jobs focus", async () => {
+  board([custom]);
+  useTour.setState({ progress: { [owner.id]: { status: "done" } } });
+  useSession.setState({ user: { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } } });
+  (getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled: true } });
+  jest.mocked(listPrintRequests).mockResolvedValue([requestSummary()]);
+  const setup = {
+    shopId: owner.id, steps: ["hours", "prices", "payoutQr", "photo"].map((key, i) => ({ key, done: i !== 1 })),
+    completed: 3, total: 4, current: "prices", currentNumber: 2, complete: false,
+    snoozedUntil: null, jobWaiting: true, show: false,
+  };
+  jest.mocked(getShopSetup).mockResolvedValue({ setup });
+  await render(<HomeScreen />);
+  expect(await screen.findByText("Print requests · 1")).toBeTruthy();
+  expect(await screen.findByLabelText("Finish your shop setup. 3 of 4 done")).toBeDisabled();
+  expect(router.push).not.toHaveBeenCalledWith("/shop-setup");
+  expect(getPrintRequest).not.toHaveBeenCalled();
+  jest.mocked(getShopSetup).mockResolvedValue({ setup: { ...setup, jobWaiting: false, show: true } });
+  jest.mocked(listPrintRequests).mockResolvedValue([]);
+  await refocus();
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/shop-setup"));
+  await act(closeSetupNudge);
+});
+
+it("includes a failed shop setup read in pull to refresh", async () => {
+  board([custom]);
+  switchOn(false);
+  useSession.setState({ user: { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } } });
+  jest.mocked(getShopSetup).mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ setup: {
+    shopId: owner.id, steps: ["hours", "prices", "payoutQr", "photo"].map(key => ({ key, done: true })),
+    completed: 4, total: 4, current: null, currentNumber: null, complete: true,
+    snoozedUntil: null, jobWaiting: false, show: false,
+  } });
+  await render(<HomeScreen />);
+  await screen.findByText("Retry shop setup");
+  const [scroll] = screen.container.queryAll(node => node.props.refreshControl != null);
+  await act(async () => { scroll.props.refreshControl.props.onRefresh(); });
+  await waitFor(() => expect(getShopSetup).toHaveBeenCalledTimes(2));
+  expect(screen.queryByText("Retry shop setup")).toBeNull();
+});
+
+it("lets a preview owner retry an unavailable storefront check before showing setup", async () => {
+  board([custom]);
+  switchOn(false);
+  useSession.setState({ user: { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } } });
+  jest.mocked(getHomePrinter).mockRejectedValueOnce(new Error("offline"));
+  jest.mocked(getShopSetup).mockResolvedValue({ setup: {
+    shopId: owner.id, steps: ["hours", "prices", "payoutQr", "photo"].map((key, i) => ({ key, done: i !== 1 })),
+    completed: 3, total: 4, current: "prices", currentNumber: 2, complete: false,
+    snoozedUntil: null, jobWaiting: true, show: false,
+  } });
+  await render(<HomeScreen />);
+  await fireEvent.press(await screen.findByText("Retry shop setup"));
+  expect(await screen.findByText("3 of 4 done")).toBeTruthy();
+  expect(screen.queryByText("Retry shop setup")).toBeNull();
+});
+
+it("keeps Check incoming work on a completed checklist while server-only work waits", async () => {
+  closeSetupNudge();
+  board([custom]);
+  switchOn(false);
+  useTour.setState({ progress: { [owner.id]: { status: "done" } } });
+  useSession.setState({ user: { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } } });
+  const setup = {
+    shopId: owner.id, steps: ["hours", "prices", "payoutQr", "photo"].map(key => ({ key, done: true })),
+    completed: 4, total: 4, current: null, currentNumber: null, complete: true,
+    snoozedUntil: null, jobWaiting: true, show: false,
+  };
+  jest.mocked(getShopSetup).mockResolvedValue({ setup });
+  await render(<HomeScreen />);
+  await waitFor(() => expect(getShopSetup).toHaveBeenCalled());
+  expect(screen.getByText("Check incoming work")).toBeTruthy();
+  expectNoAllClear();
+  jest.mocked(getShopSetup).mockRejectedValueOnce(new Error("offline"));
+  await refocus();
+  await screen.findByText("Retry shop setup");
+  expectNoAllClear();
+  jest.mocked(getShopSetup).mockResolvedValue({ setup: { ...setup, jobWaiting: false } });
+  await refocus();
+  expect(await screen.findByText("Nothing to do right now")).toBeTruthy();
+});
+
+describe("Home printer setup reminders", () => {
+  beforeEach(() => {
+    closeSetupNudge();
+    board([custom]);
+    useTour.setState({ progress: { [owner.id]: { status: "done" } } });
+    useSession.setState({ user: { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } } });
+    jest.mocked(getHomePrinter).mockResolvedValue({ homePrinter: { level: "verified", online: true } });
+    (getSettings as jest.Mock).mockResolvedValue({ knock: { enabled: true } });
+    useSetupNudge.setState({ hydrated: true, snoozed: {}, item: null });
+    jest.mocked(getSupplierReadiness).mockResolvedValue({
+      operational: { ready: true },
+      onboarding: { nextMissing: { code: "shop_hours", message: "Set opening hours" }, remainingCount: 1 },
+    });
+  });
+
+  afterEach(async () => {
+    await act(async () => {
+      closeSetupNudge();
+      useExpressAlert.getState().reset();
+      useToasts.getState().clear();
+    });
+    jest.mocked(getHomePrinter).mockResolvedValue(null);
+    jest.mocked(getSupplierReadiness).mockResolvedValue({});
+  });
+
+  async function expectQuiet() {
+    await act(afterNativePresentation);
+    expect(router.push).not.toHaveBeenCalledWith("/setup-next");
+    expect(router.push).not.toHaveBeenCalledWith("/shop-setup");
+    expect(useSetupNudge.getState().sheetOpen).toBe(false);
+  }
+
+  it("waits through a failed inbox, a pending retry, a waiting Knock and an Express alert", async () => {
+    let finish!: (result: Awaited<ReturnType<typeof listKnocks>>) => void;
+    jest.mocked(getSettings).mockRejectedValueOnce(new Error("offline"));
+    jest.mocked(listKnocks).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+    await render(<HomeScreen />);
+    const retry = await screen.findByText("Retry incoming work");
+    await expectQuiet();
+    await fireEvent.press(retry);
+    await waitFor(() => expect(listKnocks).toHaveBeenCalled());
+    await expectQuiet();
+    await act(async () => { finish({ count: 1, knocks: [{ id: "pending", status: "waiting" }] }); });
+    await screen.findByText("Knocks · 1");
+    await expectQuiet();
+    await act(async () => { useExpressAlert.setState({ pending: "incoming" }); });
+    jest.mocked(listKnocks).mockResolvedValue({ count: 0, knocks: [] });
+    await refocus();
+    await waitFor(() => expect(screen.queryByText("Knocks · 1")).toBeNull());
+    await expectQuiet();
+    await act(async () => { useExpressAlert.getState().reset(); });
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/setup-next"));
+    expect(useSetupNudge.getState().item?.code).toBe("shop_hours");
+    await act(closeSetupNudge);
+    await refocus();
+    await act(afterNativePresentation);
+    expect(router.push).toHaveBeenCalledTimes(1);
+  });
+
+  it("verifies legacy print-request reply turn before opening home printer reminder", async () => {
+    (getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled: true } });
+    const item = requestSummary();
+    jest.mocked(listPrintRequests).mockResolvedValue([item]);
+    jest.mocked(getPrintRequest).mockRejectedValueOnce(new Error("offline"));
+    await render(<HomeScreen />);
+    await waitFor(() => expect(getPrintRequest).toHaveBeenCalledWith(item.id));
+    await expectQuiet();
+    const detail = requestDetail(item);
+    detail.deal.status = "discussing";
+    detail.deal.events = [{ id: "offer", kind: "price", status: "open", totalMinor: 1000, readyAt: item.expiresAt }];
+    jest.mocked(getPrintRequest).mockResolvedValue(detail);
+    await refocus();
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/setup-next"));
+  });
+
+  it("keeps the reminder available after a failed Jobs read and a temporary job notice", async () => {
+    const id = "job-retry";
+    useSession.setState({ user: { ...useSession.getState().user!, id } });
+    jest.mocked(listKnocks).mockResolvedValue({ count: 0, knocks: [] });
+    jest.mocked(listJobs).mockRejectedValueOnce(new Error("offline"));
+    await render(<HomeScreen />);
+    await screen.findByText("Your floor is not reachable");
+    await expectQuiet();
+    await act(async () => {
+      useToasts.getState().show({ id: "new", title: "Incoming job", body: "", orderId: "job" });
+    });
+    await fireEvent.press(screen.getByText("Try again"));
+    await screen.findByTestId("todo-all-jobs");
+    await expectQuiet();
+    await act(async () => { useToasts.getState().dismiss("new"); });
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/setup-next"));
+  });
+
+  it("keeps the ordinary owner’s next-step reminder independent of preview checks", async () => {
+    useSession.setState({ user: { ...owner, id: "ordinary" } });
+    jest.mocked(getSettings).mockRejectedValueOnce(new Error("offline"));
+    await render(<HomeScreen />);
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith("/setup-next"));
+    expect(listKnocks).not.toHaveBeenCalled();
+    expect(getShopSetup).not.toHaveBeenCalled();
   });
 });

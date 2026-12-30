@@ -1,10 +1,11 @@
 import { NewOrders } from "@/components/NewOrders";
+import type { WorkCheck } from "@/hooks/usePrintRequests";
 import { useReadVersion } from "@/hooks/useReadVersion";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { usePhotoLinkRefresh } from "@/hooks/usePhotoLinkRefresh";
 import { useUser } from "@clerk/expo";
 import { useTourAutoStart, useTourScreen } from "@/hooks/useTourScreen";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, RefreshControl, ScrollView, Text, View } from "react-native";
 import { Pressable } from "@/components/Pressable";
 import { ChevronDown, ChevronRight, Zap } from "lucide-react-native";
@@ -13,6 +14,7 @@ import { router, useFocusEffect, type Href } from "expo-router";
 import { AlertsBell } from "@/components/AlertsBell";
 import { ChatButton } from "@/components/ChatButton";
 import { EmptyState } from "@/components/EmptyState";
+import { ErrorNotice } from "@/components/ErrorNotice";
 import { ExpressJobCard } from "@/components/express/ExpressJobCard";
 import { HomePlayOptInCard } from "@/components/HomePlayOptInCard";
 import { SamplePhoto } from "@/components/SamplePhoto";
@@ -42,7 +44,14 @@ import { expressStalled, missedJobsPaused, statusPillLabel } from "@/lib/shopSta
 import { MissedJobsPaused } from "@/components/jobs/MissedJobsPaused";
 import { shopAccountKey } from "@/lib/shopContext";
 import { useAlertsStore } from "@/store/alerts";
-import { canRunShop, isMatchable, isShopOwner, isShopStaff, moneyOwnerKey, useSession } from "@/store/session";
+import { actingContextKey, canRunShop, isMatchable, isShopOwner, isShopStaff, moneyOwnerKey, setupOwner, useSession } from "@/store/session";
+import { KnockEntry } from "@/components/home/KnockEntry";
+import { ShopSetupCard } from "@/components/home/ShopSetupCard";
+import { useExpressAlert } from "@/store/expressAlert";
+import { useToasts } from "@/store/toasts";
+import { jobNotice } from "@/hooks/useShopSetup";
+import { useSetupShop } from "@/hooks/useSetupShop";
+import { waitingJob } from "@/lib/shopSetup";
 import { useSetupNudgeCheck } from "@/hooks/useSetupNudgeCheck";
 import { useSetupResume } from "@/hooks/useSetupResume";
 import { useGuidedSignup } from "@/store/guidedSignup";
@@ -99,6 +108,17 @@ type QuietRead = { loading: boolean; error: string | null };
  * which are the Owner's.
  */
 export default function HomeScreen() {
+  const actor = useSession(s => setupOwner(s) ? actingContextKey(s) : null);
+  return <Floor key={actor} />;
+}
+
+function Floor() {
+  const candidate = useSession(setupOwner);
+  const [attempt, setAttempt] = useState(0);
+  const retryQueues = useCallback(() => {
+    if (candidate) setAttempt(n => n + 1);
+  }, [candidate]);
+  useLiveRefresh(["settings"], retryQueues);
   const { user, refresh } = useSession();
   const staff = isShopStaff(user);
   const { user: clerkUser } = useUser();
@@ -223,7 +243,15 @@ export default function HomeScreen() {
   useFocusEffect(
     useCallback(() => {
       void reload();
-    }, [reload]),
+      if (!candidate) return;
+      const sub = AppState.addEventListener("change", state => {
+        if (state === "active") {
+          retryQueues();
+          void reload();
+        }
+      });
+      return () => sub.remove();
+    }, [candidate, reload, retryQueues]),
   );
 
   // The status pill's answer, shared with My shop and the status sheet.
@@ -256,7 +284,7 @@ export default function HomeScreen() {
     return () => subscription.remove();
   }, [loadPlayOptIn]);
 
-  const { refreshing, onRefresh } = usePullToRefresh(reload);
+  const refreshSetup = useRef<(() => Promise<void>) | null>(null);
   const firstLoad = loading && !loaded;
   const verification = useShopVerification();
   // A home printer's switch, level and weekly count (gridgo-api#412). Owner only:
@@ -271,6 +299,10 @@ export default function HomeScreen() {
     }, [loadHome]),
   );
   useLiveRefresh(["availability", "catalog", "identity", "jobs"], loadHome);
+  const shopKindError = useHomePrinter(st => st.error);
+  const { refreshing, onRefresh } = usePullToRefresh(() => Promise.all([
+    reload(), retryQueues(), refreshSetup.current?.(), shopKindError ? loadHome() : undefined,
+  ]));
   useHomeLocationFixes(Boolean(home) && !staff);
   // The shop's papers card names a business permit; a home printer's levels live on its own card.
   const verifyNotice =
@@ -315,11 +347,12 @@ export default function HomeScreen() {
   */
   const savedOnBoard = boardOpen ? savedAddProductsOnBoard(listings, boardTotal) : boardRead.error ? null : false;
   // No live Documents price yet (gridgo-api#530): the Owner is invited to set them.
-  const { noPricesYet: askPriceBanner, addProductsOn, requestsOn, newOrdersOn } = useHomeSettings(
+  const { noPricesYet: askPriceBanner, addProductsOn, requestsOn, newOrdersOn, knocksOn, checkingOrders, settingsFailed } = useHomeSettings(
     isShopOwner(user) && !waitingOnOps,
     // A page that cannot tell (a longer board, or a failed read) asks once, for a shop with Operations too:
     // its first saved table can sit beyond the page Home reads, and Review promised it this entry.
     isShopOwner(user) && !staff && savedOnBoard !== false,
+    attempt,
   );
   const changePrices = useSavedAddProducts(addProductsOn, savedOnBoard);
   // Not over a half-finished sign-up: its card is the one thing to do first.
@@ -333,8 +366,32 @@ export default function HomeScreen() {
   // The onboarding line left after the shop opened goes back to its step;
   // an older shop gets one missing item at a time (report 2EBCAAF0).
   useSetupResume(canRunShop(user));
-  // Not over an offer, and not while Home already says to set Documents prices: one message at a time.
-  useSetupNudgeCheck(readiness, shopAccountKey(user), isShopOwner(user) && !setupPending && !offerPending && !askPriceBanner);
+  const setupShop = useSetupShop();
+  const [setupCheck, setSetupCheck] = useState<WorkCheck>("checking");
+  const awaitingSetupCheck = !!candidate && (!!shopKindError || (!home && (!setupShop || setupCheck !== "clear")));
+  // Home printers also need clear queues before any setup reminder opens.
+  const [orders, setOrders] = useState<WorkCheck>("checking");
+  const [requests, setRequests] = useState<WorkCheck>("checking");
+  const [knocks, setKnocks] = useState<WorkCheck>("checking");
+  const checkKnocks = !!candidate && !!home && knocksOn;
+  const queues = [newOrdersOn && orders, requestsOn && requests, checkKnocks && knocks];
+  const queuesFailed = !!candidate && (settingsFailed || queues.includes("failed"));
+  const incomingWork = queuesFailed || checkingOrders || queues.includes("checking") || queues.includes("waiting");
+  const pendingJob = jobs.some(waitingJob);
+  const jobWaiting = incomingWork || pendingJob || (!waitingOnOps && (!loaded || loading || !!error));
+  // The headline and empty card must agree even when only the checklist sees a job.
+  const workPendingOrUnknown = !!candidate && (jobWaiting || awaitingSetupCheck);
+  const workTitle = (newOrdersOn && orders === "waiting") || (requestsOn && requests === "waiting")
+    ? "Check print requests"
+    : checkKnocks && knocks === "waiting" ? "Check Knocks"
+    : queuesFailed || error || shopKindError || setupCheck === "failed" || setupCheck === "waiting" || pendingJob
+      ? "Check incoming work" : "Checking incoming work…";
+  // Preview home printers still use the older reminder. Give incoming work
+  // the same priority here as on the storefront checklist.
+  const expressAlert = useExpressAlert(s => !!candidate && !!(s.pending || s.open));
+  const notice = useToasts(s => !!candidate && jobNotice(s));
+  const allowNextStep = !candidate || (!!home && !workPendingOrUnknown && !expressAlert && !notice);
+  useSetupNudgeCheck(readiness, shopAccountKey(user), allowNextStep && isShopOwner(user) && !setupPending && !offerPending && !askPriceBanner);
   useTourAutoStart(!setupPending && (waitingOnOps || (loaded && !error && jobs.length === 0)));
 
   const board = boardOpen ? boardPrompt(listings, services, !waitingOnOps) : null;
@@ -421,7 +478,9 @@ export default function HomeScreen() {
         <ScreenHeader
           eyebrow={greeting(clerkDisplayName(clerkUser) || user?.name)}
           title={
-            waitingOnOps || !loaded ? user?.supplierName || "Your shop" : todoTitle(thingsToDo)
+            waitingOnOps || !loaded ? user?.supplierName || "Your shop"
+              : !thingsToDo && workPendingOrUnknown ? workTitle
+              : todoTitle(thingsToDo)
           }
           right={
             <View className="flex-row items-center gap-1" accessibilityState={{ busy: alertsRead.loading }}>
@@ -471,8 +530,16 @@ export default function HomeScreen() {
           with one tap; it draws nothing once seen on this phone.
         */}
         <LegalNoticeCard className="mb-4" />
-        {newOrdersOn && !staff ? <NewOrders /> : null}
-        {requestsOn && !staff ? <PrintRequestsEntry /> : null}
+        {queuesFailed ? (
+          <View className="mb-4">
+            <ErrorNotice announce message="Couldn’t check incoming work." retryLabel="Retry incoming work" onRetry={retryQueues} />
+          </View>
+        ) : null}
+        {checkKnocks ? <KnockEntry onCheck={setKnocks} /> : null}
+        {newOrdersOn && !staff ? <NewOrders onCheck={candidate ? setOrders : undefined} /> : null}
+        {requestsOn && !staff ? (
+          <PrintRequestsEntry onCheck={candidate ? setRequests : undefined} verifyFor={home ? candidate : null} />
+        ) : null}
 
         {/* Printing from home: the switch is the floor's first question (gridgo-api#412),
             unless an Express job is on the clock — then the job comes first. */}
@@ -518,9 +585,11 @@ export default function HomeScreen() {
               listingCount={boardTotal}
               takesYellow
             />
-            <View className="mt-4">
-              <ShopSetupGaps readiness={readiness} />
-            </View>
+            {!setupShop ? (
+              <View className="mt-4">
+                <ShopSetupGaps readiness={readiness} />
+              </View>
+            ) : null}
             <HomePlayOptInCard />
             <PushEnableCard spacing="above" quietAfterExplainer />
           </View>
@@ -707,7 +776,7 @@ export default function HomeScreen() {
               </View>
             ) : !todo.express.length && expressOnly ? (
               <MoreOrdersCard documents={expressOnly} takesYellow={nudgeTakesYellow} />
-            ) : !todo.express.length ? (
+            ) : !todo.express.length && !workPendingOrUnknown ? (
               <EmptyState
                 title="Nothing to do right now"
                 body="No job is waiting on you. A new one lands here with a sound, and Express jobs come first."
@@ -792,19 +861,28 @@ export default function HomeScreen() {
               </View>
             ) : null}
 
-            {readiness ? (
+            {readiness && !setupShop ? (
               <View className="mt-6">
                 <ShopSetupGaps readiness={readiness} />
               </View>
             ) : null}
 
-            {error ? (
+            {error && candidate ? (
+              <ErrorNotice announce message="Couldn’t refresh jobs. These figures may be behind." retryLabel="Retry jobs" onRetry={reload} />
+            ) : error ? (
               <Text className="mt-4 text-caption text-text-muted">
                 Last refresh did not reach GRIDGO, so these figures may be behind. Pull down to
                 try again.
               </Text>
             ) : null}
           </>
+        ) : null}
+        {candidate && shopKindError && !setupPending ? (
+          <ErrorNotice message="Couldn’t check shop setup." retryLabel="Retry shop setup" onRetry={loadHome} />
+        ) : null}
+        {setupShop && !setupPending ? (
+          <ShopSetupCard refreshRef={refreshSetup} key={setupShop} shopId={setupShop}
+            jobWaiting={jobWaiting} onCheck={setSetupCheck} />
         ) : null}
       </ScrollView>
     </View>

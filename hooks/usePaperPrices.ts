@@ -1,4 +1,4 @@
-import { router, useFocusEffect, useNavigation, type Href } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams, useNavigation, type Href } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -14,6 +14,7 @@ import { useToasts } from "@/store/toasts";
 const overview = "/paper-prices";
 export function usePaperPrices(shopId: string, actor: string, editor: boolean, service?: Service) {
   const navigation = useNavigation();
+  const checklist = useLocalSearchParams<{ checklist?: string }>().checklist === "1";
   const [row, setRow] = useState<PaperPrices | null>(null);
   const [draft, setDraft] = useState<Draft>({});
   const [busy, setBusy] = useState(false);
@@ -148,7 +149,9 @@ export function usePaperPrices(shopId: string, actor: string, editor: boolean, s
   async function save() {
     if (problem || conflict || pending.current) return;
     if (!await confirmRemoval()) return;
-    if (!result.patch || await run(result.patch)) setExit(() => back);
+    if (!result.patch || await run(result.patch)) {
+      setExit(() => checklist ? () => router.dismissTo("/(tabs)/home") : back);
+    }
   }
 
   function confirmRemoval() {
@@ -169,12 +172,14 @@ export function usePaperPrices(shopId: string, actor: string, editor: boolean, s
     }
     const proceed = () => {
       refreshOnReturn.current = true;
-      router.push(href);
+      if (checklist && typeof href === "string" && href.startsWith("/paper-prices/")) {
+        router.push((href + "?checklist=1") as Href);
+      } else router.push(href);
     };
     if (!current()) return;
     if (navigation.isFocused()) proceed();
     else setExit(() => () => { setExit(null); proceed(); });
   }
 
-  return { row, draft, change, busy, conflict, blocked, invalid: !!problem, message: message || problem, back, open, save, reload: () => run() };
+  return { row, draft, change, busy, conflict, blocked, checklist, invalid: !!problem, message: message || problem, back, open, save, reload: () => run() };
 }

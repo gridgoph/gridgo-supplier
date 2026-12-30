@@ -12,7 +12,8 @@ import { legacyPaper, paper, staffPaper } from "@/test/fixtures/paperPrices";
 jest.mock("expo-router", () => {
   const navigation = { dispatch: jest.fn(), isFocused: () => mockFocused };
   return {
-    router: { push: jest.fn(), back: jest.fn(), canGoBack: () => true },
+    router: { push: jest.fn(), back: jest.fn(), dismissTo: jest.fn(), canGoBack: () => true },
+    useLocalSearchParams: () => mockParams,
     useNavigation: () => navigation,
     useFocusEffect: (run: () => void) => jest.requireActual("react").useEffect(() => mockFocused ? run() : undefined, [run, mockFocused]),
   };
@@ -21,6 +22,7 @@ jest.mock("expo-router/react-navigation", () => ({ usePreventRemove: jest.fn() }
 jest.mock("@/hooks/useAddProductsHref", () => ({ useAddProductsHref: () => "/shop/add" }));
 
 let mockFocused = true;
+let mockParams: Record<string, string> = {};
 const owner: api.User = {
   id: "owner", shopId: "shop", name: "", email: "", role: "supplier", verificationStatus: "approved",
   designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } },
@@ -28,6 +30,7 @@ const owner: api.User = {
 const press = (label: string) => fireEvent.press(screen.getByLabelText(label));
 beforeEach(() => {
   mockFocused = true;
+  mockParams = {};
   jest.clearAllMocks();
   useSession.getState().adoptClerkUser(owner);
   jest.spyOn(api, "getPaperPrices").mockResolvedValue(paper);
@@ -302,4 +305,19 @@ it("opens the affected listing only after the shop agrees to save unrelated chan
     expectedVersion: paper.version, listings: [{ itemId: "doc", expressPricing: { a4: { bw: 600 } } }],
   });
   expect(router.push).toHaveBeenCalledWith({ pathname: "/shop/[id]", params: { id: "doc", full: "1" } });
+});
+
+it("carries the setup checklist through service pages and returns to Jobs on save", async () => {
+  mockParams = { checklist: "1" };
+  const overview = await render(<PaperAndPrices />);
+  expect(await screen.findByText("Shop setup")).toBeTruthy();
+  await press("Documents sizes and prices");
+  expect(router.push).toHaveBeenCalledWith("/paper-prices/documents?checklist=1");
+  await overview.unmount();
+
+  await render(<PaperScreen service="documents" />);
+  await screen.findByText("Documents");
+  await fireEvent.changeText(screen.getByLabelText("Office prints, A4, B&W, Black text"), "5");
+  await press("Save");
+  await waitFor(() => expect(router.dismissTo).toHaveBeenCalledWith("/(tabs)/home"));
 });

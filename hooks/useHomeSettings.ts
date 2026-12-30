@@ -2,6 +2,7 @@ import { oneOrderFlowOn } from "@/lib/newOrders";
 import { useCallback, useState } from "react";
 import { useFocusEffect } from "expo-router";
 
+import { knockOn } from "@/lib/knock";
 import { orderFlowOn } from "@/lib/printRequests";
 import * as api from "@/lib/api";
 import { addProductsSwitchedOn, hasSavedAddProducts } from "@/lib/addProducts";
@@ -28,8 +29,11 @@ import { askPriceSwitchedOn, noPricesYet } from "@/lib/askPrice";
  * earlier visit shows nothing while the new read is out. Owner only: a failed
  * or refused read is no banner and no entry.
  */
-export function useHomeSettings(askPrice: boolean, addProducts: boolean) {
-  const [newOrdersOn, setNewOrdersOn] = useState(false);
+export function useHomeSettings(askPrice: boolean, addProducts: boolean, attempt = 0) {
+  const [readAttempt, setReadAttempt] = useState(-1);
+  const [settingsFailed, setSettingsFailed] = useState(false);
+  const [newOrdersOn, setNewOrdersOn] = useState<boolean | null>(null);
+  const [knocksOn, setKnocksOn] = useState(false);
   const [requestsOn, setRequestsOn] = useState(false);
   const [missing, setMissing] = useState(false);
   const [switchOn, setSwitchOn] = useState(false);
@@ -37,9 +41,11 @@ export function useHomeSettings(askPrice: boolean, addProducts: boolean) {
   const read = askPrice || addProducts;
   useFocusEffect(
     useCallback(() => {
+      setSettingsFailed(false);
       setSwitchOn(false);
+      setKnocksOn(false);
       setRequestsOn(false);
-      setNewOrdersOn(false);
+      setNewOrdersOn(null);
       if (!askPrice) setMissing(false);
       if (!read) return;
       let current = true;
@@ -47,11 +53,19 @@ export function useHomeSettings(askPrice: boolean, addProducts: boolean) {
       platform
         .then((settings) => {
           if (!current) return;
+          if (!settings) throw new Error("Missing settings");
+          setReadAttempt(attempt);
           setSwitchOn(addProductsSwitchedOn(settings));
           setNewOrdersOn(askPrice && oneOrderFlowOn(settings));
+          setKnocksOn(askPrice && knockOn(settings));
           setRequestsOn(askPrice && orderFlowOn(settings));
         })
-        .catch(() => undefined);
+        .catch(() => {
+          if (!current) return;
+          setReadAttempt(attempt);
+          setSettingsFailed(askPrice);
+          setNewOrdersOn(false);
+        });
       if (!askPrice) {
         return () => {
           current = false;
@@ -67,9 +81,16 @@ export function useHomeSettings(askPrice: boolean, addProducts: boolean) {
       return () => {
         current = false;
       };
-    }, [read, askPrice]),
+    }, [read, askPrice, attempt]),
   );
-  return { newOrdersOn: askPrice && newOrdersOn, requestsOn: askPrice && requestsOn, noPricesYet: missing, addProductsOn: addProducts && switchOn };
+  const checkingOrders = askPrice && (newOrdersOn === null || attempt !== readAttempt);
+  return {
+    checkingOrders, settingsFailed: !checkingOrders && settingsFailed,
+    newOrdersOn: askPrice && !checkingOrders && !!newOrdersOn,
+    knocksOn: askPrice && !checkingOrders && knocksOn,
+    requestsOn: askPrice && !checkingOrders && requestsOn,
+    noPricesYet: missing, addProductsOn: addProducts && switchOn,
+  };
 }
 
 /**

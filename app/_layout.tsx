@@ -639,6 +639,7 @@ function RootStack({ introDone }: { introDone: boolean }) {
         chat and team. Staff never reach these, by tap or by address.
       */}
       <Stack.Protected guard={floorOpen && owner && hasShopSetup}>
+        <Stack.Screen name="shop-setup" options={sheetScreenOptions(scheme)} />
         <Stack.Screen name="shop-photos" options={{ title: "Shop photos", headerBackButtonDisplayMode: "minimal" }} />
       </Stack.Protected>
 

@@ -118,7 +118,7 @@ describe("Staff reach only the work", () => {
     }
   });
 
-  it.each(["shop-photos"])("restricts %s to a preview storefront owner, including pending shops", (name) => {
+  it.each(["shop-photos", "shop-setup"])("restricts %s to a preview storefront owner, including pending shops", (name) => {
     const tester = { ...OWNER, hasShopSetup: true };
     expect(reachable(tester)).toContain(name);
     expect(reachable({ ...tester, verified: false, matchable: false })).toContain(name);
