@@ -10,7 +10,10 @@ import { RenderGuard } from "@/components/RenderGuard";
 import { SecondaryButton } from "@/components/SecondaryButton";
 import { CheckProductsCard } from "@/components/myshop/CheckProductsCard";
 import { ProductRail } from "@/components/myshop/ProductRail";
+import { SetupIcon } from "@/components/myshop/SetupArt";
 import { ShopQrIcon } from "@/components/myshop/ShopQrArt";
+import { useSetupShop } from "@/hooks/useSetupShop";
+import { useHomePrinter } from "@/store/homePrinter";
 import { useShopCode } from "@/hooks/useShopCode";
 import { ShopSignCard } from "@/components/myshop/ShopSignCard";
 import { StatusChip } from "@/components/StatusChip";
@@ -29,7 +32,7 @@ import { nightChipLabel, signOf } from "@/lib/shopStatus";
 import { WHATS_NEW_HISTORY_COPY } from "@/lib/whatsNewHistory";
 import { useThemeColors } from "@/hooks/useTheme";
 import { askConfirm } from "@/store/sheets";
-import { isMatchable, isShopManager, isShopStaff, isVerifiedShop, paperAccess, shopCodeAccess, useSession, verifyLater } from "@/store/session";
+import { isMatchable, isShopManager, isShopStaff, isVerifiedShop, paperAccess, setupOwner, shopCodeAccess, useSession, verifyLater } from "@/store/session";
 import { useShopContact } from "@/store/shopContact";
 import { useShopHours } from "@/store/shopHours";
 import { useShopStatus } from "@/store/shopStatus";
@@ -224,6 +227,11 @@ function ShopCodeRow({ shopId }: { shopId: string }) {
 }
 
 function OwnerAccount() {
+  const setupShop = useSetupShop();
+  const candidate = useSession(setupOwner);
+  useFocusEffect(useCallback(() => {
+    if (candidate) void useHomePrinter.getState().load();
+  }, [candidate]));
   const codeShop = useSession(shopCodeAccess);
   const insets = useSafeAreaInsets();
   const user = useSession((s) => s.user);
@@ -398,6 +406,12 @@ function OwnerAccount() {
         />
         {codeShop ? <ShopCodeRow key={codeShop} shopId={codeShop} /> : null}
         <PaperRow />
+        {setupShop ? (
+          <View className="mt-3">
+            <DestinationRow title="Shop photos" detail="Your shopfront, shown on the map" showPhoto preview
+              onPress={() => router.push("/shop-photos" as Href)} />
+          </View>
+        ) : null}
         {approved ? null : (
           <Text className="mt-2 text-caption text-text-muted">
             Operations is reviewing your shop. No job is matched until they approve.
@@ -612,6 +626,8 @@ function DestinationRow({
   detail,
   badge,
   icon,
+  showPhoto,
+  preview,
   onPress,
 }: {
   title: string;
@@ -619,6 +635,8 @@ function DestinationRow({
   /** A count that waits on the shop, drawn beside the chevron. */
   badge?: number;
   icon?: "scan" | "price";
+  showPhoto?: boolean;
+  preview?: boolean;
   onPress: () => void;
 }) {
   const colors = useThemeColors();
@@ -632,9 +650,10 @@ function DestinationRow({
       style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
     >
       {icon ? <ShopQrIcon name={icon} /> : null}
+      {showPhoto ? <SetupIcon name="photo" size={32} /> : null}
       <View className="min-w-0 flex-1 gap-0.5">
         <Text className="text-body font-medium text-text-primary">{title}</Text>
-        <Text className="text-caption text-text-muted" numberOfLines={2}>
+        <Text className={preview ? "text-caption text-text-secondary" : "text-caption text-text-muted"} numberOfLines={2}>
           {detail}
         </Text>
       </View>

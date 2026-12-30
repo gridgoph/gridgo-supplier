@@ -45,6 +45,7 @@ jest.mock("@/lib/api", () => ({
   me: jest.fn(),
   getSupplierProfile: jest.fn(),
   getShopCode: jest.fn(),
+  getHomePrinter: jest.fn(async () => null),
 }));
 
 import AccountScreen from "@/app/account";
@@ -120,6 +121,8 @@ describe("the shop's account", () => {
     expect(router.push).toHaveBeenCalledWith("/shop-qr");
     await fireEvent.press(screen.getByLabelText("Paper and prices"));
     expect(router.push).toHaveBeenCalledWith("/paper-prices");
+    await fireEvent.press(await screen.findByLabelText("Shop photos"));
+    expect(router.push).toHaveBeenCalledWith("/shop-photos");
   });
 
   it("leads with the shop and the person", async () => {
@@ -127,6 +130,7 @@ describe("the shop's account", () => {
 
     expect(screen.queryByLabelText("My shop QR")).toBeNull();
     expect(screen.queryByLabelText("Paper and prices")).toBeNull();
+    expect(screen.queryByLabelText("Shop photos")).toBeNull();
     expect(getShopCode).not.toHaveBeenCalled();
     expect(await screen.findByText("Lovis Printshop")).toBeTruthy();
     expect(screen.getByText("Ben Santos")).toBeTruthy();

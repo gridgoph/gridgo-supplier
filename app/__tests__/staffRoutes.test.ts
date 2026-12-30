@@ -63,6 +63,7 @@ const STAFF: Flags = {
   signedIn: true,
   hasShopCode: false,
   hasPaper: false,
+  hasShopSetup: false,
   signedOut: false,
   accessBlocked: false,
   legalBlocked: false,
@@ -113,6 +114,15 @@ describe("Staff reach only the work", () => {
   it.each(["print-requests", "print-request/[id]"])("only opens %s for an eligible Owner", (name) => {
     expect(reachable(OWNER)).toContain(name);
     for (const flags of [STAFF, MANAGER, LOCKED, { ...OWNER, matchable: false }, { ...OWNER, legalBlocked: true }]) {
+      expect(reachable(flags)).not.toContain(name);
+    }
+  });
+
+  it.each(["shop-photos"])("restricts %s to a preview storefront owner, including pending shops", (name) => {
+    const tester = { ...OWNER, hasShopSetup: true };
+    expect(reachable(tester)).toContain(name);
+    expect(reachable({ ...tester, verified: false, matchable: false })).toContain(name);
+    for (const flags of [OWNER, STAFF, MANAGER, LOCKED, { ...tester, floorOpen: false }]) {
       expect(reachable(flags)).not.toContain(name);
     }
   });

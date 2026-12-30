@@ -22,6 +22,7 @@ const PHOTO_PURPOSES: Record<string, number> = {
   supplier_invoice: 2048,
   catalog_item_photo: 2048,
   service_image: 2048,
+  shop_photo: 1200,
   supplier_shop_image: 2048,
   shop_team_photo: 2048,
   supplier_payout_qr: 2048,
