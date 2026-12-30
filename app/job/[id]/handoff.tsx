@@ -41,6 +41,7 @@ import {
 import { waitsForDispatch } from "@/lib/dispatchHours";
 import { findAction, waitingOnJob } from "@/lib/jobState";
 import { payoutPlanOf } from "@/lib/milestones";
+import { hasProductSelection, orderFallbackQuantityLabel } from "@/lib/productionSpecs";
 import {
   needsProductionPhoto,
   productionProgressOf,
@@ -610,9 +611,12 @@ export default function HandoffScreen() {
                   value={`${target.expected.toLocaleString("en-PH")} pieces`}
                 />
               ))
-            ) : (
-              <SpecRow label="Pieces" value={`${job.quantity}`} />
-            )}
+            ) : (() => {
+              const fallbackQty = orderFallbackQuantityLabel(job);
+              return fallbackQty ? (
+                <SpecRow label={hasProductSelection(job) ? "Ordered" : "Pieces"} value={fallbackQty} />
+              ) : null;
+            })()}
           </View>
         </View>
       ) : null}

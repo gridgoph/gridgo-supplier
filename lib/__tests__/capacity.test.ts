@@ -177,6 +177,53 @@ describe("capacityForDay", () => {
   it("treats an empty day as zero committed", () => {
     expect(capacityForDay(undefined, 60).committedUnits).toBe(0);
   });
+
+  it("counts confirmed preview physical quantities (including pack × packQty) and flags over-capacity", () => {
+    const shirts = {
+      id: "ord_shirts",
+      title: "Shirts",
+      quantity: 1,
+      readyBy: "2026-08-08T10:00:00+08:00",
+      productionItems: [{
+        id: "oli_1",
+        itemName: "Shirts",
+        quantity: 1,
+        pricingUnit: "whole_job",
+        packageQty: null,
+        measurement: null,
+        structuredSpec: {},
+        options: [],
+        productSelection: { name: "Shirts", mode: "each", quantity: 25 },
+        artworkFileId: null,
+        mockupFileId: null,
+      }],
+    } as unknown as Order;
+    const packs = {
+      id: "ord_packs",
+      title: "Stickers",
+      quantity: 1,
+      readyBy: "2026-08-08T14:00:00+08:00",
+      productionItems: [{
+        id: "oli_2",
+        itemName: "Stickers",
+        quantity: 1,
+        pricingUnit: "whole_job",
+        packageQty: 50,
+        measurement: null,
+        structuredSpec: {},
+        options: [],
+        productSelection: { name: "Stickers", mode: "pack", quantity: 3, packQty: 50 },
+        artworkFileId: null,
+        mockupFileId: null,
+      }],
+    } as unknown as Order;
+    const singleLoad = loadByDay([shirts]);
+    const singleDay = [...singleLoad.values()][0];
+    expect(singleDay.units).toBe(25);
+    expect(capacityForDay(singleDay, 20).over).toBe(true);
+    const combinedDay = [...loadByDay([shirts, packs]).values()][0];
+    expect(combinedDay.units).toBe(175);
+  });
 });
 
 describe("capacity drafts", () => {

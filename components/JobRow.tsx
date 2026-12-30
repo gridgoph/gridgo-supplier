@@ -18,6 +18,7 @@ import { presentJobStatus, primaryAction } from "@/lib/jobState";
 import { deadlineUrgency } from "@/lib/urgency";
 import { expressGroup } from "@/lib/expressOrder";
 import { stillDue } from "@/lib/jobBoard";
+import { hasProductSelection, orderSpecSummary } from "@/lib/productionSpecs";
 
 /** The time column beside the job: Tailwind `w-16` and the row's `gap-3`. */
 const TIME_COLUMN = 64 + 12;
@@ -120,7 +121,7 @@ export function JobRow({ job, now = new Date(), onPress }: Props) {
           {group ? <GroupOrderChip group={group} /> : null}
           {sampleTag ? <SampleTagChip tag={sampleTag} /> : null}
           <Text className="min-w-0 flex-1 text-caption text-text-muted" numberOfLines={1}>
-            {job.quantity} × {job.size || "size not set"}
+            {hasProductSelection(job) ? orderSpecSummary(job) : `${job.quantity} × ${job.size || "size not set"}`}
             {next ? ` · ${next.label}` : ""}
           </Text>
         </View>

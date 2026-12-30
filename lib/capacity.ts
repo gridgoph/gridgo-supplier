@@ -1,6 +1,7 @@
 import type { Order, SupplierService, SupplierServicePatch } from "@/lib/api";
 import { shopDueAt } from "@/lib/dates";
 import { toDayKey } from "@/lib/day";
+import { orderCapacityUnits } from "@/lib/productionSpecs";
 import {
   DEFAULT_WORKING_DAYS,
   readDayMinutes,
@@ -131,7 +132,7 @@ export function loadByDay(jobs: Order[]): Map<string, DayLoad> {
     if (!dayKey) continue;
     const entry = map.get(dayKey) ?? { dayKey, jobCount: 0, units: 0 };
     entry.jobCount += 1;
-    entry.units += Number.isFinite(job.quantity) ? job.quantity : 0;
+    entry.units += orderCapacityUnits(job);
     map.set(dayKey, entry);
   }
   return map;

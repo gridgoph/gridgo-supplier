@@ -250,7 +250,47 @@ export type SupplierSettlementPayout = {
  */
 export type RefundDisposition = "cancelled" | "fulfilled_with_refund";
 
+export type ProductSelectionChoice = {
+  id?: string;
+  group?: string | null;
+  name?: string | null;
+};
+
+/**
+ * Confirmed immutable preview-product selection from GET order reads
+ * (gridgo-api `docs/PREVIEW_PRODUCTS_API.md`). Read through `lib/productionSpecs.ts`.
+ */
+export type ProductSelection = {
+  productId?: string;
+  version?: number;
+  name?: string | null;
+  description?: string | null;
+  mode?: string | null;
+  quantity?: number | null;
+  choices?: ProductSelectionChoice[] | null;
+  rush?: boolean | null;
+  cellId?: string | null;
+  size?: string | null;
+  material?: string | null;
+  packQty?: number | null;
+  widthMilli?: number | null;
+  heightMilli?: number | null;
+  lengthMilli?: number | null;
+  unit?: string | null;
+};
+
+/** Confirmed Ask terms on accepted preview-product orders. */
+export type ProductAgreedTerms = {
+  use?: string | null;
+  placement?: string | null;
+  recommendedOptions?: string | null;
+};
+
 export type ProductionItem = {
+  /** Confirmed immutable preview-product selection, omitted for non-preview orders. */
+  productSelection?: ProductSelection | null;
+  /** Confirmed Ask terms for accepted preview-product quote orders. */
+  agreedTerms?: ProductAgreedTerms | null;
   /**
    * On a group Express order, the person this line is packed for
    * (gridgo-api `docs/GROUP_EXPRESS_API.md`). Read through `itemMemberName`.

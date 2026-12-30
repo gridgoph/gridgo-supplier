@@ -151,6 +151,32 @@ describe("counter check", () => {
     ]);
     expect(countTargets(order({ pickupCountItems: null }))).toEqual([]);
   });
+
+  it("keeps the server pickupCountItems target authoritative even when productSelection is present", () => {
+    const previewOrder = {
+      ...order({
+        title: "Stickers",
+        pickupCountItems: [{ lineItemId: "oli_pack", itemName: "Stickers", expectedQuantity: 150 }],
+      }),
+      quantity: 1,
+      productionItems: [{
+        id: "oli_pack",
+        itemName: "Stickers",
+        quantity: 1,
+        pricingUnit: "whole_job",
+        packageQty: 50,
+        measurement: null,
+        structuredSpec: {},
+        options: [],
+        productSelection: { name: "Stickers", mode: "pack", quantity: 3, packQty: 50 },
+        artworkFileId: null,
+        mockupFileId: null,
+      }],
+    };
+    expect(countTargets(previewOrder)).toEqual([
+      { key: "oli_pack", name: "Stickers", expected: 150 },
+    ]);
+  });
 });
 
 describe("a blocked pickup across the app", () => {

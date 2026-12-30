@@ -76,3 +76,38 @@ it("lays the row out as before until it is measured", async () => {
   expect(classes("job-row")).toContain("flex-row");
   expect(title().props.numberOfLines).toBe(1);
 });
+
+it("shows the stored preview selection quantity and choices instead of 1 × size not set", async () => {
+  const preview = {
+    ...job,
+    title: "Shirts",
+    quantity: 1,
+    size: "",
+    orderType: undefined,
+    productionItems: [{
+      id: "oli_1",
+      itemName: "Shirts",
+      quantity: 1,
+      pricingUnit: "whole_job",
+      packageQty: null,
+      measurement: null,
+      structuredSpec: {},
+      options: [],
+      productSelection: {
+        name: "Shirts",
+        mode: "each",
+        quantity: 12,
+        choices: [
+          { id: "size_2xl", group: "Size", name: "2XL" },
+          { id: "color_white", group: "Color", name: "White" },
+          { id: "print_back", group: "Finishing", name: "Back print" },
+        ],
+      },
+      artworkFileId: null,
+      mockupFileId: null,
+    }],
+  } as unknown as Order;
+  await render(<JobRow job={preview} onPress={() => {}} />);
+  expect(screen.getByText(/12 × 2XL · White · Back print/)).toBeTruthy();
+  expect(screen.queryByText(/size not set/i)).toBeNull();
+});
