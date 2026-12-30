@@ -8,7 +8,7 @@ import { useRequestRead, type WorkCheck } from "@/hooks/usePrintRequests";
 import { listKnocks } from "@/lib/api";
 import { KNOCKS_ROUTE, knockOn, waitingKnocks } from "@/lib/knock";
 
-/** Home printers have no storefront checklist to report unanswered Knocks. */
+/** Preview owners see waiting Knocks on Jobs with a direct link to the list. */
 export function KnockEntry({ onCheck }: { onCheck: (result: WorkCheck) => void }) {
   const { data, checking, error } = useRequestRead(listKnocks, true, knockOn);
   const now = useServerNow(data?.knocks.length ? 1000 : null);

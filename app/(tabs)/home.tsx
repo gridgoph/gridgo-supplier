@@ -367,13 +367,20 @@ function Floor() {
   // an older shop gets one missing item at a time (report 2EBCAAF0).
   useSetupResume(canRunShop(user));
   const setupShop = useSetupShop();
+  const showChecklist = Boolean(setupShop && !setupPending);
   const [setupCheck, setSetupCheck] = useState<WorkCheck>("checking");
-  const awaitingSetupCheck = !!candidate && (!!shopKindError || (!home && (!setupShop || setupCheck !== "clear")));
+  const awaitingSetupCheck = !!candidate && !setupPending && (!!shopKindError || (showChecklist ? setupCheck !== "clear" : !home));
   // Home printers also need clear queues before any setup reminder opens.
   const [orders, setOrders] = useState<WorkCheck>("checking");
   const [requests, setRequests] = useState<WorkCheck>("checking");
   const [knocks, setKnocks] = useState<WorkCheck>("checking");
-  const checkKnocks = !!candidate && !!home && knocksOn;
+  const checkKnocks = !!candidate && knocksOn;
+  const previousKnocks = useRef<WorkCheck>(knocks);
+  useEffect(() => {
+    const prior = previousKnocks.current;
+    previousKnocks.current = knocks;
+    if (prior === "waiting" && knocks === "clear" && showChecklist) void refreshSetup.current?.();
+  }, [knocks, showChecklist]);
   const queues = [newOrdersOn && orders, requestsOn && requests, checkKnocks && knocks];
   const queuesFailed = !!candidate && (settingsFailed || queues.includes("failed"));
   const incomingWork = queuesFailed || checkingOrders || queues.includes("checking") || queues.includes("waiting");
@@ -585,7 +592,7 @@ function Floor() {
               listingCount={boardTotal}
               takesYellow
             />
-            {!setupShop ? (
+            {!showChecklist ? (
               <View className="mt-4">
                 <ShopSetupGaps readiness={readiness} />
               </View>
@@ -861,7 +868,7 @@ function Floor() {
               </View>
             ) : null}
 
-            {readiness && !setupShop ? (
+            {readiness && !showChecklist ? (
               <View className="mt-6">
                 <ShopSetupGaps readiness={readiness} />
               </View>
@@ -880,7 +887,7 @@ function Floor() {
         {candidate && shopKindError && !setupPending ? (
           <ErrorNotice message="Couldn’t check shop setup." retryLabel="Retry shop setup" onRetry={loadHome} />
         ) : null}
-        {setupShop && !setupPending ? (
+        {showChecklist && setupShop ? (
           <ShopSetupCard refreshRef={refreshSetup} key={setupShop} shopId={setupShop}
             jobWaiting={jobWaiting} onCheck={setSetupCheck} />
         ) : null}

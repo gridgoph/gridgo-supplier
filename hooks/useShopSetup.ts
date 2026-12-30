@@ -70,7 +70,6 @@ export function useShopSetup(shopId: string, initial?: ShopSetup) {
       ++sequence.current;
       unsubscribe();
       sub.remove();
-      if (!initial) setSetup(null);
     };
   }, [initial, refresh]));
   useLiveRefresh(["jobs", "orders", "notifications", "availability", "catalog", "services", "payouts", "identity", "settings"], refresh);

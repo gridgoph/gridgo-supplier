@@ -12,6 +12,7 @@ import { getAddProducts, getPaperPrices, getHomePrinter, getExpressSettings, get
 import type { Listing } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
 import { useTour } from "@/store/tour";
+import { useGuidedSignup } from "@/store/guidedSignup";
 import { useSession } from "@/store/session";
 
 /** Each focus effect Home holds, with its last cleanup: `refocus` runs them as a new focus would. */
@@ -39,6 +40,16 @@ async function refocus() {
     for (const [callback, cleanup] of [...mockFocused]) {
       if (typeof cleanup === "function") cleanup();
       mockFocused.set(callback, callback());
+    }
+  });
+}
+
+/** Home blurs behind a modal sheet: each focus effect runs its cleanup without refocusing. */
+async function blur() {
+  await act(async () => {
+    for (const [callback, cleanup] of [...mockFocused]) {
+      if (typeof cleanup === "function") cleanup();
+      mockFocused.set(callback, undefined);
     }
   });
 }
@@ -552,4 +563,79 @@ describe("Home printer setup reminders", () => {
     expect(listKnocks).not.toHaveBeenCalled();
     expect(getShopSetup).not.toHaveBeenCalled();
   });
+});
+
+it("keeps the clear floor and setup card visible behind an open setup sheet when Home blurs", async () => {
+  closeSetupNudge();
+  board([custom]);
+  switchOn(false);
+  useTour.setState({ progress: { [owner.id]: { status: "done" } } });
+  useSession.setState({ user: { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } } });
+  jest.mocked(getShopSetup).mockResolvedValue({ setup: {
+    shopId: owner.id, steps: ["hours", "prices", "payoutQr", "photo"].map((key, i) => ({ key, done: i === 0 })),
+    completed: 1, total: 4, current: "prices", currentNumber: 2, complete: false,
+    snoozedUntil: null, jobWaiting: false, show: true,
+  } });
+  await render(<HomeScreen />);
+  expect(await screen.findByText("Nothing to do right now")).toBeTruthy();
+  expect(screen.getByText("Finish your shop setup")).toBeTruthy();
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/shop-setup"));
+  await blur();
+  expect(screen.getByText("Nothing to do right now")).toBeTruthy();
+  expect(screen.getByText("Finish your shop setup")).toBeTruthy();
+  expect(screen.queryByText("Check incoming work")).toBeNull();
+  expect(screen.queryByText("Checking incoming work…")).toBeNull();
+  await act(closeSetupNudge);
+});
+
+it("settles Jobs and keeps setup gaps when an unfinished older guided sign-up holds back the checklist", async () => {
+  closeSetupNudge();
+  board([custom]);
+  switchOn(false);
+  useTour.setState({ progress: { [owner.id]: { status: "done" } } });
+  useSession.setState({ user: { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } } });
+  const loadShop = jest.spyOn(useGuidedSignup.getState(), "loadShop").mockResolvedValue({
+    id: "signup", supplierId: owner.id, version: 1, nextStep: "payout", completedSteps: ["hours"],
+    data: {},
+  } as never);
+  useGuidedSignup.setState({
+    shopRead: true,
+    signup: { id: "signup", supplierId: owner.id, version: 1, nextStep: "payout", completedSteps: ["hours"], data: {} } as never,
+  });
+  jest.mocked(getSupplierReadiness).mockResolvedValue({
+    operational: { ready: true, listings: [] },
+    profileCompletion: { complete: false, missing: [{ code: "payout_account", message: "Add your payout account", action: "open_payout_account" }] },
+  });
+  try {
+    await render(<HomeScreen />);
+    expect(await screen.findByText("Nothing to do right now")).toBeTruthy();
+    expect(screen.getByText("Add your payout account")).toBeTruthy();
+    expect(screen.queryByText("Checking incoming work…")).toBeNull();
+    expect(getShopSetup).not.toHaveBeenCalled();
+  } finally {
+    loadShop.mockRestore();
+    useGuidedSignup.getState().reset();
+    jest.mocked(getSupplierReadiness).mockResolvedValue({});
+  }
+});
+
+it("shows a tappable Knocks entry on a preview storefront when a Knock is waiting", async () => {
+  closeSetupNudge();
+  board([custom]);
+  useTour.setState({ progress: { [owner.id]: { status: "done" } } });
+  useSession.setState({ user: { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } } });
+  (getSettings as jest.Mock).mockResolvedValue({ knock: { enabled: true } });
+  jest.mocked(listKnocks).mockResolvedValue({ count: 1, knocks: [{ id: "k1", status: "waiting", expiresAt: new Date(Date.now() + 60_000).toISOString() }] });
+  jest.mocked(getShopSetup).mockResolvedValue({ setup: {
+    shopId: owner.id, steps: ["hours", "prices", "payoutQr", "photo"].map((key, i) => ({ key, done: i === 0 })),
+    completed: 1, total: 4, current: "prices", currentNumber: 2, complete: false,
+    snoozedUntil: null, jobWaiting: true, show: false,
+  } });
+  await render(<HomeScreen />);
+  expect(await screen.findByText("Check Knocks")).toBeTruthy();
+  const pill = await screen.findByText("Knocks · 1");
+  expect(screen.getByLabelText("Finish your shop setup. 1 of 4 done")).toBeDisabled();
+  await fireEvent.press(pill);
+  expect(router.push).toHaveBeenCalledWith("/knocks");
+  expect(router.push).not.toHaveBeenCalledWith("/shop-setup");
 });
