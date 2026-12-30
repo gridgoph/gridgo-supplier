@@ -315,6 +315,11 @@
   @apply flex-1 bg-canvas;
 }
 
+/** Keep captions in shared controls readable inside the owner product preview. */
+@utility gg-product-contrast {
+  --color-text-muted: var(--color-text-secondary);
+}
+
 /** 16px page padding. */
 @utility gg-page {
   @apply px-4;

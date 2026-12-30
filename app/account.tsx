@@ -32,7 +32,7 @@ import { nightChipLabel, signOf } from "@/lib/shopStatus";
 import { WHATS_NEW_HISTORY_COPY } from "@/lib/whatsNewHistory";
 import { useThemeColors } from "@/hooks/useTheme";
 import { askConfirm } from "@/store/sheets";
-import { isMatchable, isShopManager, isShopStaff, isVerifiedShop, paperAccess, setupOwner, shopCodeAccess, useSession, verifyLater } from "@/store/session";
+import { isMatchable, isShopManager, isShopStaff, isVerifiedShop, paperAccess, setupOwner, productPreviewOwner, shopCodeAccess, useSession, verifyLater } from "@/store/session";
 import { useShopContact } from "@/store/shopContact";
 import { useShopHours } from "@/store/shopHours";
 import { useShopStatus } from "@/store/shopStatus";
@@ -232,6 +232,7 @@ function OwnerAccount() {
   useFocusEffect(useCallback(() => {
     if (candidate) void useHomePrinter.getState().load();
   }, [candidate]));
+  const productOwner = useSession(productPreviewOwner);
   const codeShop = useSession(shopCodeAccess);
   const insets = useSafeAreaInsets();
   const user = useSession((s) => s.user);
@@ -451,7 +452,17 @@ function OwnerAccount() {
           ) : null}
 
           <View className="mt-6">
+            {productOwner ? (
+              <View className="mb-3 gg-product-contrast">
+                <DestinationRow
+                  title="Products"
+                  detail="Add any product, check drafts and manage reviews"
+                  onPress={() => router.push("/preview-products" as Href)}
+                />
+              </View>
+            ) : null}
             <ProductRail
+              regular={!!productOwner}
               listings={board.listings}
               total={board.total}
               services={board.services}

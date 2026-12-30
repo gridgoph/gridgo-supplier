@@ -280,6 +280,15 @@ export function shopCodeAccess(state: SessionState): string | null {
   return activeShopId(user);
 }
 
+/** In-memory editor state belongs only to the current authenticated tester owner. */
+export function productPreviewOwner(state: SessionState): string | null {
+  const preview = designPreview(state);
+  const user = state.user;
+  if (!preview || requiresUpdate(preview) || !user ||
+      (user.shopRole !== "owner" && (user.shopRole !== undefined || activeShopId(user) !== user.id))) return null;
+  return actingContextKey(state);
+}
+
 export const useSession = create<SessionState>((set, get) => ({
   user: null,
   loading: false,

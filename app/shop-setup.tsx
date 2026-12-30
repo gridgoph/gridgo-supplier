@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, type Href } from "expo-router";
 import { Circle, CircleCheck, CircleDot } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View, useWindowDimensions } from "react-native";
@@ -17,6 +17,7 @@ import { snoozeShopSetup } from "@/lib/api";
 import { liveGeneration } from "@/lib/live";
 import { canOfferSetup, readShopSetup, setupCopy, setupHref, type ShopSetup } from "@/lib/shopSetup";
 import { useExpressAlert } from "@/store/expressAlert";
+import { productPreviewOwner, useSession } from "@/store/session";
 import { useToasts } from "@/store/toasts";
 import { closeSetupNudge, useSetupNudge } from "@/store/setupNudge";
 
@@ -37,7 +38,8 @@ function Checklist({ setup: initial, onMarket, manual }: { setup: ShopSetup; onM
   const colors = useThemeColors();
   const { top, bottom } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
-  const { setup, failed, focused, refresh } = useShopSetup(initial.shopId, initial);
+  const productOwner = useSession(productPreviewOwner);
+  const { setup, checking, failed, focused, refresh } = useShopSetup(initial.shopId, initial);
   const [skipPrices, setSkipPrices] = useState(false);
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
@@ -67,6 +69,13 @@ function Checklist({ setup: initial, onMarket, manual }: { setup: ShopSetup; onM
   const copy = setupCopy[key];
   const active = () => focused.current && useSetupNudge.getState().sheetOpen && stillSetupOwner(initial.shopId) &&
     !jobNotice(useToasts.getState()) && !useExpressAlert.getState().pending && !useExpressAlert.getState().open;
+
+  function openStep(href: Href) {
+    if (acting.current || !active()) return;
+    acting.current = true;
+    useSetupNudge.setState({ sheetOpen: false });
+    router.replace(href);
+  }
 
   async function snooze() {
     if (acting.current || !active()) return;
@@ -118,15 +127,19 @@ function Checklist({ setup: initial, onMarket, manual }: { setup: ShopSetup; onM
         </View>
         <Text className="text-body-lg text-text-secondary">{key === "prices" && !onMarket ? "Set your own prices so clients see the right total." : copy.body}</Text>
         {copy.local ? <Text className="text-body text-text-secondary">{copy.local}</Text> : null}
-        <PrimaryButton label={copy.action} disabled={sending} onPress={() => {
-          if (acting.current || !active()) return;
-          acting.current = true;
-          useSetupNudge.setState({ sheetOpen: false });
-          router.replace(setupHref(key));
-        }} />
+        <PrimaryButton label={copy.action} disabled={sending} onPress={() => openStep(setupHref(key))} />
+        {key === "prices" && productOwner && !checking ? (
+          <SecondaryButton label="Add a product" disabled={sending} onPress={() => {
+            if (productPreviewOwner(useSession.getState()) === productOwner) openStep("/preview-products/pick" as Href);
+          }} />
+        ) : null}
         {key === "prices" && later ? (
-          <SecondaryButton disabled={sending} label={later.key === "payoutQr" ? "Next: payout QR" : "Next: shop photo"}
-            onPress={() => setSkipPrices(true)} />
+          <Pressable className="gg-touch items-center justify-center" accessibilityRole="button"
+            disabled={sending} onPress={() => setSkipPrices(true)}>
+            <Text className="text-body-lg font-medium text-text-secondary underline">
+              {later.key === "payoutQr" ? "Next: payout QR" : "Next: shop photo"}
+            </Text>
+          </Pressable>
         ) : null}
         {error ? <ErrorNotice message={error} announce /> : null}
         <Pressable className="gg-touch items-center justify-center" accessibilityRole="button"

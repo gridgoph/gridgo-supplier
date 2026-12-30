@@ -1,6 +1,6 @@
 import { Text, TextInput, View } from "react-native";
 
-import { singleLineFieldTextStyle } from "@/constants/theme";
+import { singleLineFieldTextStyle, spacing } from "@/constants/theme";
 import { sanitizeMoneyInput } from "@/lib/money";
 import { useThemeColors } from "@/hooks/useTheme";
 
@@ -16,25 +16,50 @@ type Props = {
    * `large` is the one amount a screen is about (the agreed price, report
    * 14BC3220 P1-R3): bigger bold figures in a heavier outline.
    */
-  size?: "default" | "large";
+  size?: "default" | "large" | "product";
   /**
    * Whole pesos with the text kept as typed: the caller validates and names
    * what is wrong, rather than this field quietly reshaping the amount.
    */
   wholePesos?: boolean;
+  /** Let the caller validate pasted punctuation without changing the amount. */
+  preserveInput?: boolean;
 };
 
 /**
  * A peso amount, entered explicitly and bounded by `parseMoney`.
  *
- * The peso sign belongs to the app, the keypad is numeric, and anything that is
- * not a digit or a decimal point never reaches the value.
+ * The peso sign belongs to the app. The numeric keypad is a hint only.
+ * Whole-peso and preserveInput callers validate the original text.
  */
-export function MoneyField({ value, onChange, accessibilityLabel, editable = true, placeholder = "0.00", size = "default", wholePesos = false }: Props) {
+export function MoneyField({ value, onChange, accessibilityLabel, editable = true, placeholder = "0.00", size = "default", wholePesos = false, preserveInput = false }: Props) {
   const colors = useThemeColors();
-  const change = (text: string) => onChange(wholePesos ? text : sanitizeMoneyInput(text));
+  const change = (text: string) => onChange(wholePesos || preserveInput ? text : sanitizeMoneyInput(text));
   const keyboardType = wholePesos ? "number-pad" : "decimal-pad";
   const inputMode = wholePesos ? "numeric" : "decimal";
+
+  if (size === "product") {
+    // The input owns the entire outline. Tapping the peso sign also focuses it.
+    return (
+      <View className="min-w-0 justify-center">
+        <TextInput
+          value={value}
+          onChangeText={change}
+          editable={editable}
+          keyboardType={keyboardType}
+          inputMode={inputMode}
+          accessibilityLabel={accessibilityLabel}
+          placeholder={placeholder}
+          placeholderTextColor={colors.textSecondary}
+          className="gg-field w-full min-w-0"
+          style={{ ...singleLineFieldTextStyle, paddingStart: spacing.xl, paddingEnd: spacing.sm }}
+        />
+        <View pointerEvents="none" className="absolute start-2">
+          <Text accessible={false} className="text-body text-text-secondary">₱</Text>
+        </View>
+      </View>
+    );
+  }
 
   if (size === "large") {
     return (

@@ -203,7 +203,7 @@ export async function uploadFile(
   item: UploadItem,
   purpose: api.StoredFile["purpose"],
   onProgress: (fraction: number) => void,
-  { signal }: { signal?: AbortSignal } = {},
+  { signal, requireReady = false }: { signal?: AbortSignal; requireReady?: boolean } = {},
 ): Promise<UploadResult> {
   // Capture the shared-phone turn before stat, token refresh or retry can yield.
   const turn = api.currentWorkerToken();
@@ -256,7 +256,8 @@ export async function uploadFile(
           Authorization: `Bearer ${token}`,
           Accept: "application/json",
           "Idempotency-Key": uploadKey,
-          ...(purpose === "shop_photo" ? { "X-GRIDGO-Role": "supplier" } : {}),
+          ...(purpose === "shop_photo" || (requireReady && purpose === "catalog_item_photo")
+            ? { "X-GRIDGO-Role": "supplier" } : {}),
           ...workerHeader(turn),
           ...appHeaders(),
           ...shopHeaders(),
@@ -271,7 +272,7 @@ export async function uploadFile(
       noteRefusal(status, body, turn);
       if (status === 201 || status === 200) {
         if (stopped()) return transferFailure("upload_cancelled");
-        const fileId = readFileId(body, status === 200 ? purpose : undefined);
+        const fileId = readFileId(body, status === 200 || requireReady ? purpose : undefined);
         if (fileId) return { ok: true, fileId };
         return { ok: false, error: "GRIDGO did not confirm it saved the file. Try again." };
       }
@@ -365,10 +366,10 @@ function parseJson(text: string | undefined): Record<string, unknown> | null {
   }
 }
 
-function readFileId(body: Record<string, unknown> | null, replayPurpose?: api.StoredFile["purpose"]): string | null {
+function readFileId(body: Record<string, unknown> | null, expectedPurpose?: api.StoredFile["purpose"]): string | null {
   if (typeof body?.file !== "object" || !body.file) return null;
   const file = body.file as Partial<api.StoredFile>;
-  if (replayPurpose && (file.purpose !== replayPurpose || file.state !== "ready")) return null;
+  if (expectedPurpose && (file.purpose !== expectedPurpose || file.state !== "ready")) return null;
   return typeof file.fileId === "string" && file.fileId ? file.fileId : null;
 }
 

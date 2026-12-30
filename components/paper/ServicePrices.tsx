@@ -25,8 +25,8 @@ export function PrinterWidthPicker({ row, draft, change, disabled }: Omit<Props,
 
 function AddProducts({ open, disabled, edit }: Pick<Props, "open" | "disabled"> & { edit?: boolean }) {
   const href = useAddProductsHref();
-  const target: Href = edit && href === "/shop/add-products"
-    ? { pathname: href, params: { from: "home" } } : href;
+  const target = edit && href === "/shop/add-products"
+    ? { pathname: href, params: { from: "home" } } as const : href;
   return <SecondaryButton label="Add products" disabled={disabled} onPress={() => open(target)} />;
 }
 
