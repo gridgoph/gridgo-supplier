@@ -15,7 +15,7 @@ import { pickupChatOf } from "@/lib/pickupChat";
 import { progressPhotoSummary, showsProgressPhotos } from "@/lib/productionPhoto";
 import { refundStanding } from "@/lib/refund";
 import { unreleasedMinor } from "@/lib/payout";
-import { orderProductionItems, readableSpec } from "@/lib/productionSpecs";
+import { itemOrderedQuantity, orderProductionItems, previewSelectionHighlights, readableSpec, readProductSelection } from "@/lib/productionSpecs";
 import { printLayoutFacts, PRINT_LAYOUT_LABEL } from "@/lib/printLayout";
 import { exactColourCount } from "@/lib/colorTargets";
 import { VOUCHER_CASH_ON_HOLD, voucherCashBlocked } from "@/lib/voucherCashBlocked";
@@ -147,10 +147,27 @@ export function makeSummary(order: BriefOrder): string {
   const named = exactColourCount(items);
   const colours = named ? ` · ${plural(named, "exact colour", "exact colours")}` : "";
   if (items.length > 1) {
-    const pieces = items.reduce((sum, item) => sum + (item.quantity || 0), 0);
-    return `${plural(items.length, "item", "items")} · ${plural(pieces, "piece", "pieces")}${colours}${noted}`;
+    const quantities = items.map((item) => itemOrderedQuantity(item));
+    if (quantities.every((count): count is number => count != null)) {
+      const pieces = quantities.reduce((sum, count) => sum + count, 0);
+      return `${plural(items.length, "item", "items")} · ${plural(pieces, "piece", "pieces")}${colours}${noted}`;
+    }
+    return `${plural(items.length, "item", "items")}${colours}${noted}`;
   }
   const [item] = items;
+  const selection = readProductSelection(item);
+  if (selection) {
+    const name = selection.name || item.itemName;
+    const qtyLead = selection.quantity != null
+      ? (selection.mode === "pack" ? `${selection.quantity} ${selection.quantity === 1 ? "pack" : "packs"}` : String(selection.quantity))
+      : null;
+    const parts = [
+      qtyLead ? `${qtyLead} × ${name}` : name,
+      ...previewSelectionHighlights(item),
+      layoutSummary(item),
+    ].filter(Boolean);
+    return parts.join(" · ") + colours + noted;
+  }
   const spec = item.structuredSpec ?? {};
   const parts = [
     `${item.quantity} × ${item.itemName}`,

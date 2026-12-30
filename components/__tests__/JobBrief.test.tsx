@@ -287,3 +287,112 @@ it.each([true, false])("reads the fallback material with newOrderFlow enabled=%s
   expect(screen.queryByText("a5.matte 150gsm")).toBeNull();
   expect(getSettings).not.toHaveBeenCalled();
 });
+
+it("shows saved preview productSelection details in What to make without whole_job, duplicate choices or Not specified material", async () => {
+  const previewJob = order({
+    title: "Shirts",
+    quantity: 1,
+    size: "",
+    material: "",
+    jobDetails: { material: "Not specified", zone: "Central", promisedDate: "Not specified", missing: ["material", "promisedDate"] },
+    productionItems: [{
+      id: "oli_shirt",
+      itemName: "Shirts",
+      quantity: 1,
+      pricingUnit: "whole_job",
+      packageQty: null,
+      measurement: null,
+      structuredSpec: {},
+      options: [
+        { groupName: "Size", label: "2XL" },
+        { groupName: "Color", label: "White" },
+        { groupName: "Finishing", label: "Back print" },
+      ],
+      productSelection: {
+        productId: "prod_1",
+        version: 1,
+        name: "Shirts",
+        description: "Cotton, front print",
+        mode: "each",
+        quantity: 1,
+        choices: [
+          { id: "size_2xl", group: "Size", name: "2XL" },
+          { id: "color_white", group: "Color", name: "White" },
+          { id: "print_back", group: "Finishing", name: "Back print" },
+        ],
+        rush: true,
+      },
+      artworkFileId: "file_art",
+      mockupFileId: null,
+    }],
+  });
+
+  const view = await render(<JobBrief order={previewJob} sections={["make"]} defaultOpen="make" />);
+  const header = screen.getByLabelText("What to make, 1 × Shirts · 2XL · White · Back print · Rush");
+  expect(header.props.accessibilityState).toMatchObject({ expanded: true });
+  expect(screen.getByText("Shirts")).toBeTruthy();
+  expect(screen.getByTestId("listing-description")).toBeTruthy();
+  expect(screen.getByText("Listing description")).toBeTruthy();
+  expect(screen.getByText("Cotton, front print")).toBeTruthy();
+  expect(screen.getByText("Per piece")).toBeTruthy();
+  expect(screen.getAllByText("2XL")).toHaveLength(1);
+  expect(screen.getAllByText("White")).toHaveLength(1);
+  expect(screen.getAllByText("Back print")).toHaveLength(1);
+  expect(screen.getByText("Rush")).toBeTruthy();
+  expect(screen.queryByText("Description")).toBeNull();
+  expect(screen.queryByText(/whole job/i)).toBeNull();
+  expect(screen.queryByText("Material")).toBeNull();
+  expect(screen.queryByText("Not specified")).toBeNull();
+  expect(JSON.stringify(view.toJSON())).not.toContain("prod_1");
+  expect(JSON.stringify(view.toJSON())).not.toContain("size_2xl");
+});
+
+it("shows accepted Ask agreedTerms and structuredSpec.size alongside colliding custom Placement and Size choices without a fake Unit", async () => {
+  const askJob = order({
+    title: "Custom banner",
+    quantity: 1,
+    size: "24x36 in",
+    productionItems: [{
+      id: "oli_ask",
+      itemName: "Custom banner",
+      quantity: 1,
+      pricingUnit: "whole_job",
+      packageQty: null,
+      measurement: null,
+      structuredSpec: { size: "24x36 in" },
+      options: [{ groupName: "Size", label: "2XL" }],
+      productSelection: {
+        name: "Custom banner",
+        mode: "ask",
+        quantity: 2,
+        choices: [
+          { id: "size_2xl", group: "Size", name: "2XL" },
+          { id: "place_back", group: "Placement", name: "Back print" },
+        ],
+      },
+      agreedTerms: {
+        use: "Team event",
+        placement: "outdoor",
+        recommendedOptions: "Use tarpaulin with grommets",
+      },
+      artworkFileId: "file_art",
+      mockupFileId: null,
+    }],
+  });
+
+  await render(<JobBrief order={askJob} sections={["make"]} defaultOpen="make" />);
+  expect(screen.getByLabelText("What to make, 2 × Custom banner · 2XL · Back print · 24x36 in · Team event · Outdoor")).toBeTruthy();
+  expect(screen.getAllByText("2XL")).toHaveLength(1);
+  expect(screen.getByText("Placement")).toBeTruthy();
+  expect(screen.getByText("Back print")).toBeTruthy();
+  expect(screen.getByText("Requested size")).toBeTruthy();
+  expect(screen.getByText("24x36 in")).toBeTruthy();
+  expect(screen.getByText("Agreed use")).toBeTruthy();
+  expect(screen.getByText("Team event")).toBeTruthy();
+  expect(screen.getByText("Agreed placement")).toBeTruthy();
+  expect(screen.getByText("Outdoor")).toBeTruthy();
+  expect(screen.getByText("Use tarpaulin with grommets")).toBeTruthy();
+  expect(screen.queryByText("Unit")).toBeNull();
+  expect(screen.queryByText("Custom quote")).toBeNull();
+  expect(screen.queryByText(/whole job/i)).toBeNull();
+});
