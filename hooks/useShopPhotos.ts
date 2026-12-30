@@ -123,8 +123,11 @@ export function useShopPhotos(shopId: string) {
   useFocusEffect(useCallback(() => {
     if (!foreground || !album?.photos.length) return;
     const now = serverNow().getTime();
-    const delay = Math.min(HELD_READ_MAX_AGE_MS, ...album.photos.map((photo) =>
-      (photoLinkExpiry(photo) ?? Infinity) - now - PHOTO_LINK_MARGIN_MS));
+    const delay = Math.min(HELD_READ_MAX_AGE_MS, ...album.photos.map((photo) => {
+      const expiry = photoLinkExpiry(photo);
+      if (!photo.downloadUrl || expiry === null) return RENEW_RETRY_MS;
+      return expiry - now - PHOTO_LINK_MARGIN_MS;
+    }));
     let stopped = false;
     let timer = setTimeout(renew, Math.max(RENEW_RETRY_MS, delay));
     async function renew() {

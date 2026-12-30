@@ -79,6 +79,21 @@ describe("shop photo previews", () => {
     expect(screen.getByLabelText("Approved shopfront").props.contentFit).toBe("cover");
   });
 
+  it("retries a missing signed link after fifteen seconds, then uses the new expiry", async () => {
+    jest.mocked(api.getShopPhotos)
+      .mockResolvedValueOnce({ ...album, photos: [{ ...front, downloadUrlExpiresAt: null }] })
+      .mockResolvedValue({ ...album, photos: [linked(300)] });
+    await render(<ShopPhotos />);
+    expect(screen.queryByLabelText("Shopfront")).toBeNull();
+    await advance(14_999);
+    expect(api.getShopPhotos).toHaveBeenCalledTimes(1);
+    await advance(1);
+    expect(api.getShopPhotos).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Shopfront")).toBeTruthy();
+    await advance(15_000);
+    expect(api.getShopPhotos).toHaveBeenCalledTimes(2);
+  });
+
   it("expires each link on server time after a failed renewal and retries without a tap", async () => {
     jest.mocked(api.getShopPhotos).mockResolvedValueOnce({
       ...album, photos: [linked(20), { ...linked(25, "inside"), slot: "inside", fileId: "inside" }],
