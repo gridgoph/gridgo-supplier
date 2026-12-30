@@ -77,6 +77,8 @@ const HANDLED_BY_ITS_CALLERS = [
   "components/templates/PriceTable.tsx",
   "components/templates/MoreOptions.tsx",
   "components/addProducts/PriceGrid.tsx",
+  "components/paper/PaperPriceGrid.tsx",
+  "components/paper/ServicePrices.tsx",
 ];
 
 /**
@@ -139,6 +141,10 @@ const CALLER_CHECKS: { component: string; users: RegExp; least: number }[] = [
   { component: "PickStep", users: /<PickStep\b/, least: 1 },
   // Six-digit boxes: the emailed code (inside JobTicketCode) and the Express counter code.
   { component: "DigitBoxes", users: /<DigitBoxes\b/, least: 2 },
+  // Both uses of the paper grid sit inside PaperScreen's keyboard-aware form.
+  { component: "PaperPriceGrid", users: /<PaperPriceGrid\b/, least: 1 },
+  { component: "PrintPrices", users: /<PrintPrices\b/, least: 1 },
+  { component: "ScanPrices", users: /<ScanPrices\b/, least: 1 },
   // The generic Add products price grid sits inside the keyboard-aware Prices screen.
   { component: "PriceGrid", users: /<PriceGrid\b/, least: 1 },
 ];

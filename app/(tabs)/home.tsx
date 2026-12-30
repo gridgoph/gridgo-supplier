@@ -53,6 +53,7 @@ import { missingPapers, todoVerifyNotice } from "@/lib/shopVerification";
 import { useVerifyOffer } from "@/store/verifyOffer";
 import { HomeSwitchCard } from "@/components/home/HomeSwitchCard";
 import { MoreOrdersCard } from "@/components/home/MoreOrdersCard";
+import { PaperReminder } from "@/components/paper/PaperReminder";
 import { AskPriceBanner } from "@/components/home/AskPriceBanner";
 import { PrintRequestsEntry } from "@/components/PrintRequestsEntry";
 import { useHomeSettings, useSavedAddProducts } from "@/hooks/useHomeSettings";
@@ -554,6 +555,7 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
+        <PaperReminder />
         {askPriceBanner && !askInNotReady ? (
           <AskPriceBanner takesYellow={nudgeTakesYellow} href={documentsSetup} />
         ) : null}

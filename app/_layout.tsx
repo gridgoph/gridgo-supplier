@@ -55,7 +55,7 @@ import { shopAccountKey } from "@/lib/shopContext";
 import { useAppUpdate } from "@/store/appUpdate";
 import { legalGateFor, useLegalConsent } from "@/store/legalConsent";
 import { usePushPrompt } from "@/store/pushPrompt";
-import { canRunShop, designPreview, shopCodeAccess, isMatchable, isShopOwner, isSignedIn, isVerifiedShop, useSession, verifyLater } from "@/store/session";
+import { canRunShop, designPreview, paperAccess, shopCodeAccess, isMatchable, isShopOwner, isSignedIn, isVerifiedShop, useSession, verifyLater } from "@/store/session";
 import "@/store/shopWorker";
 import { useWorkerAutoLock } from "@/hooks/useWorkerAutoLock";
 
@@ -243,6 +243,7 @@ function RootStack({ introDone }: { introDone: boolean }) {
   // docs/SHOP_TEAM_API.md). Every Owner-only screen sits behind `owner`, so a
   // typed address reaches nothing GRIDGO would refuse them anyway.
   const owner = signedIn && isShopOwner(user);
+  const hasPaper = useSession(paperAccess) !== null;
   const hasShopCode = useSession(shopCodeAccess) !== null;
   // Owners and Managers run the team, the hours and the products; a Manager
   // never reaches Money (gridgo-api docs/SHOP_TEAM_API.md, report F315793B).
@@ -622,6 +623,13 @@ function RootStack({ introDone }: { introDone: boolean }) {
         <Stack.Screen name="print-requests" options={{ title: "Print requests", headerBackButtonDisplayMode: "minimal" }} />
         <Stack.Screen name="print-request/[id]" options={{ title: "Print request", headerBackButtonDisplayMode: "minimal" }} />
         <Stack.Screen name="express-price" options={sheetScreenOptions(scheme)} />
+      </Stack.Protected>
+
+      <Stack.Protected guard={floorOpen && hasPaper}>
+        <Stack.Screen name="paper-prices/index" options={{ headerShown: false }} />
+        <Stack.Protected guard={runsShop}>
+          <Stack.Screen name="paper-prices/[service]" options={{ headerShown: false }} />
+        </Stack.Protected>
       </Stack.Protected>
 
       {/*

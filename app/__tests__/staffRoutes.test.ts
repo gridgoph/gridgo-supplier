@@ -62,6 +62,7 @@ function rootRoutes(): string[] {
 const STAFF: Flags = {
   signedIn: true,
   hasShopCode: false,
+  hasPaper: false,
   signedOut: false,
   accessBlocked: false,
   legalBlocked: false,
@@ -93,6 +94,17 @@ function reachable(flags: Flags): string[] {
 }
 
 describe("Staff reach only the work", () => {
+  it("limits preview staff to service switches and bars ordinary and locked accounts", () => {
+    for (const flags of [OWNER, MANAGER, STAFF, { ...LOCKED, hasPaper: true }]) {
+      expect(reachable(flags).filter(route => route.startsWith("paper-prices"))).toEqual([]);
+    }
+    for (const flags of [OWNER, MANAGER, STAFF]) {
+      const open = reachable({ ...flags, hasPaper: true });
+      expect(open).toContain("paper-prices/index");
+      expect(open.includes("paper-prices/[service]")).toBe(flags.runsShop);
+    }
+  });
+
   it("declares every root route, so none is reachable without a guard", () => {
     const undeclared = rootRoutes().filter((route) => !root.has(route));
     expect(undeclared).toEqual([]);

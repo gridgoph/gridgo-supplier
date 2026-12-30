@@ -29,7 +29,7 @@ import { nightChipLabel, signOf } from "@/lib/shopStatus";
 import { WHATS_NEW_HISTORY_COPY } from "@/lib/whatsNewHistory";
 import { useThemeColors } from "@/hooks/useTheme";
 import { askConfirm } from "@/store/sheets";
-import { isMatchable, isShopManager, isShopStaff, isVerifiedShop, shopCodeAccess, useSession, verifyLater } from "@/store/session";
+import { isMatchable, isShopManager, isShopStaff, isVerifiedShop, paperAccess, shopCodeAccess, useSession, verifyLater } from "@/store/session";
 import { useShopContact } from "@/store/shopContact";
 import { useShopHours } from "@/store/shopHours";
 import { useShopStatus } from "@/store/shopStatus";
@@ -108,6 +108,7 @@ function StaffAccount() {
           </Text>
         )}
 
+        <PaperRow />
         <StaffShopRows />
         <View className="mt-6 gap-2">
           <DestinationRow
@@ -194,6 +195,20 @@ function StaffShopRows() {
   );
 }
 
+function PaperRow() {
+  const shop = useSession(paperAccess);
+  return shop ? (
+    <View className="mt-3">
+      <DestinationRow
+        title="Paper and prices"
+        detail="Documents, plans, scan and copy"
+        icon="price"
+        onPress={() => router.push("/paper-prices" as Href)}
+      />
+    </View>
+  ) : null;
+}
+
 function ShopCodeRow({ shopId }: { shopId: string }) {
   const { row } = useShopCode(shopId);
   return (
@@ -201,7 +216,7 @@ function ShopCodeRow({ shopId }: { shopId: string }) {
       <DestinationRow
         title="My shop QR"
         detail={row ? `${row.code}, for your counter` : "For your counter"}
-        showQr
+        icon="scan"
         onPress={() => router.push("/shop-qr" as Href)}
       />
     </View>
@@ -382,6 +397,7 @@ function OwnerAccount() {
           onDetailsPress={() => router.push("/shop-details")}
         />
         {codeShop ? <ShopCodeRow key={codeShop} shopId={codeShop} /> : null}
+        <PaperRow />
         {approved ? null : (
           <Text className="mt-2 text-caption text-text-muted">
             Operations is reviewing your shop. No job is matched until they approve.
@@ -595,14 +611,14 @@ function DestinationRow({
   title,
   detail,
   badge,
-  showQr,
+  icon,
   onPress,
 }: {
   title: string;
   detail: string;
   /** A count that waits on the shop, drawn beside the chevron. */
   badge?: number;
-  showQr?: boolean;
+  icon?: "scan" | "price";
   onPress: () => void;
 }) {
   const colors = useThemeColors();
@@ -615,7 +631,7 @@ function DestinationRow({
       className="gg-touch flex-row items-center gap-3 rounded-card border border-outline bg-surface px-4 py-3"
       style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
     >
-      {showQr ? <ShopQrIcon name="scan" /> : null}
+      {icon ? <ShopQrIcon name={icon} /> : null}
       <View className="min-w-0 flex-1 gap-0.5">
         <Text className="text-body font-medium text-text-primary">{title}</Text>
         <Text className="text-caption text-text-muted" numberOfLines={2}>
