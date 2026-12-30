@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useReducer, useRef, useState } from "react";
 import { AppState, Platform } from "react-native";
 
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
@@ -8,7 +8,7 @@ import { getShopPhotos, updateShopPhotos } from "@/lib/api";
 import { ApiError, apiErrorCode } from "@/lib/apiErrors";
 import { newUploadItem, uploadFile, uploadProgressLine } from "@/lib/files";
 import { liveGeneration } from "@/lib/live";
-import { HELD_READ_MAX_AGE_MS, PHOTO_LINK_MARGIN_MS } from "@/lib/photoLinks";
+import { HELD_READ_MAX_AGE_MS, PHOTO_LINK_MARGIN_MS, photoLinkExpiry } from "@/lib/photoLinks";
 import { serverNow } from "@/lib/serverClock";
 import { choosePhoto, discardPickedCopy, takePhoto } from "@/lib/pickFile";
 import { needsFront, PHOTO_SLOTS, photoPatch, readAlbum, type Album, type PhotoDraft, type Slot } from "@/lib/shopPhotos";
@@ -17,6 +17,7 @@ import { askConfirm, askPick } from "@/store/sheets";
 import { useToasts } from "@/store/toasts";
 
 export const photoLabel = { front: "Shopfront", inside: "Inside", work: "Your work" };
+const RENEW_RETRY_MS = 15_000;
 
 export function useShopPhotos(shopId: string) {
   const [album, setAlbum] = useState<Album | null>(null);
@@ -29,6 +30,7 @@ export function useShopPhotos(shopId: string) {
   // A rejected version is unusable even after Undo removes the last edit.
   const minimumVersion = useRef(0);
   const sequence = useRef(0);
+  const reading = useRef<number | null>(null);
   const focused = useRef(false);
   const savedGeneration = useRef<number | null>(null);
   const picking = useRef(false);
@@ -53,6 +55,7 @@ export function useShopPhotos(shopId: string) {
     const generation = liveGeneration();
     if (!focused.current || saving.current || !current(generation)) return;
     const ticket = ++sequence.current;
+    reading.current = ticket;
     try {
       const next = readAlbum(await getShopPhotos(), shopId);
       if (ticket !== sequence.current || !current(generation)) return;
@@ -74,18 +77,28 @@ export function useShopPhotos(shopId: string) {
         setError("Shop photos aren’t available for this account.");
         void useSession.getState().refresh();
       } else setError("Couldn’t refresh your shop photos. Check your connection and try again.");
+    } finally {
+      if (reading.current === ticket) reading.current = null;
     }
   }, [clearEdits, current, shopId]);
   const load = useCallback(() => refresh(), [refresh]);
 
+  const [foreground, setForeground] = useState(true);
+  const [clockTick, checkExpiry] = useReducer((n: number) => n + 1, 0);
   useFocusEffect(useCallback(() => {
     focused.current = true;
+    setForeground(true);
     const saved = savedGeneration.current;
     savedGeneration.current = null;
     if (saved !== null && current(saved)) router.back();
     else void load();
     const sub = AppState.addEventListener("change", (state) => {
-      if (state === "active") void load();
+      setForeground(state === "active");
+      if (state === "active") {
+        // Re-evaluate photoUrl immediately, even if the network is still down.
+        checkExpiry();
+        void load();
+      }
     });
     return () => {
       focused.current = false;
@@ -95,14 +108,32 @@ export function useShopPhotos(shopId: string) {
   }, [current, load]));
   useLiveRefresh(["catalog", "identity", "settings"], load);
 
-  // The album route alone can renew these links. Never request a generic file URL.
+  // Expiry must redraw the editor and map pin even if renewal is blocked or offline.
+  const now = serverNow().getTime();
+  const expiries = album?.photos.map(photoLinkExpiry) ?? [];
+  const nextExpiry = Math.min(...expiries.filter((at): at is number => at !== null && at > now));
   useEffect(() => {
-    if (!album?.photos.length) return;
-    const expiries = album.photos.map((p) => Date.parse(p.downloadUrlExpiresAt ?? "")).filter(Number.isFinite);
-    const delay = Math.min(HELD_READ_MAX_AGE_MS, ...expiries.map((at) => at - serverNow().getTime() - PHOTO_LINK_MARGIN_MS));
-    const timer = setTimeout(() => void load(), Math.max(15000, delay));
-    return () => clearTimeout(timer);
-  }, [album, load]);
+    if (!Number.isFinite(nextExpiry)) return;
+    const delay = Math.max(0, nextExpiry - serverNow().getTime());
+    const expiry = setTimeout(checkExpiry, Math.min(delay, HELD_READ_MAX_AGE_MS));
+    return () => clearTimeout(expiry);
+  }, [nextExpiry, clockTick]);
+
+  // Only an album read can renew the links. A new album replaces this schedule.
+  useFocusEffect(useCallback(() => {
+    if (!foreground || !album?.photos.length) return;
+    const now = serverNow().getTime();
+    const delay = Math.min(HELD_READ_MAX_AGE_MS, ...album.photos.map((photo) =>
+      (photoLinkExpiry(photo) ?? Infinity) - now - PHOTO_LINK_MARGIN_MS));
+    let stopped = false;
+    let timer = setTimeout(renew, Math.max(RENEW_RETRY_MS, delay));
+    async function renew() {
+      if (reading.current === null) await load();
+      // A failed read or a save in progress leaves the same album in place.
+      if (!stopped) timer = setTimeout(renew, RENEW_RETRY_MS);
+    }
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [album, foreground, load]));
 
   function change(slot: Slot, item: PhotoDraft[Slot]) {
     if (!album || !focused.current || saving.current || !stillSetupOwner(shopId)) return;

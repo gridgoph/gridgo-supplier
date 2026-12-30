@@ -1,11 +1,13 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 import { router } from "expo-router";
+import { AppState, type AppStateStatus } from "react-native";
 
 import ShopPhotos from "@/app/shop-photos";
 import * as api from "@/lib/api";
 import { uploadFile } from "@/lib/files";
 import { invalidate, setLiveOwner } from "@/lib/live";
 import { choosePhoto, discardPickedCopy } from "@/lib/pickFile";
+import { resetServerClock, serverNow } from "@/lib/serverClock";
 import { askConfirm } from "@/store/sheets";
 import { useHomePrinter } from "@/store/homePrinter";
 import { useToasts } from "@/store/toasts";
@@ -48,6 +50,109 @@ afterEach(() => {
   jest.restoreAllMocks();
   jest.clearAllMocks();
   useSession.getState().clearClerkIdentity();
+});
+
+describe("shop photo previews", () => {
+  const linked = (seconds: number, name = "front") => ({
+    ...front, downloadUrl: "https://example.test/" + name,
+    downloadUrlExpiresAt: new Date(serverNow().getTime() + seconds * 1000).toISOString(),
+  });
+  const advance = (ms: number) => act(async () => { await jest.advanceTimersByTimeAsync(ms); });
+  beforeEach(() => {
+    jest.useFakeTimers();
+    resetServerClock(90_000);
+  });
+  afterEach(() => {
+    resetServerClock(0, false);
+    jest.useRealTimers();
+  });
+
+  it("fits the entire saved or picked picture in the editor and fills only the map pin", async () => {
+    jest.mocked(api.getShopPhotos).mockResolvedValue({
+      ...album, photos: [linked(300), { ...linked(300, "inside"), slot: "inside", fileId: "inside" }],
+    });
+    await render(<ShopPhotos />);
+    expect(screen.getByLabelText("Shopfront").props.contentFit).toBe("contain");
+    expect(screen.getByLabelText("Inside").props.contentFit).toBe("contain");
+    await fireEvent.press(screen.getByLabelText("Replace shopfront photo"));
+    expect(screen.getByLabelText("Shopfront").props.contentFit).toBe("contain");
+    expect(screen.getByLabelText("Approved shopfront").props.contentFit).toBe("cover");
+  });
+
+  it("expires each link on server time after a failed renewal and retries without a tap", async () => {
+    jest.mocked(api.getShopPhotos).mockResolvedValueOnce({
+      ...album, photos: [linked(20), { ...linked(25, "inside"), slot: "inside", fileId: "inside" }],
+    }).mockRejectedValueOnce(new Error("offline"))
+      .mockResolvedValue({ ...album, photos: [linked(300, "renewed")] });
+    await render(<ShopPhotos />);
+    await advance(15_000);
+    expect(api.getShopPhotos).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Shopfront")).toBeTruthy();
+    await advance(5_000);
+    expect(screen.queryByLabelText("Shopfront")).toBeNull();
+    expect(screen.queryByLabelText("Approved shopfront")).toBeNull();
+    expect(screen.getAllByText("PS")).toHaveLength(2);
+    expect(screen.getByLabelText("Inside")).toBeTruthy();
+    await advance(5_000);
+    expect(screen.queryByLabelText("Inside")).toBeNull();
+    await advance(5_000);
+    expect(api.getShopPhotos).toHaveBeenCalledTimes(3);
+    expect(screen.getByLabelText("Approved shopfront")).toBeTruthy();
+    await advance(30_000);
+    expect(api.getShopPhotos).toHaveBeenCalledTimes(3);
+  });
+
+  it("hides expired photos on foreground before the album read completes", async () => {
+    const listeners: ((s: AppStateStatus) => void)[] = [];
+    jest.spyOn(AppState, "addEventListener").mockImplementation((_event, listener) => {
+      listeners.push(listener as (s: AppStateStatus) => void);
+      return { remove: jest.fn() } as ReturnType<typeof AppState.addEventListener>;
+    });
+    jest.mocked(api.getShopPhotos).mockResolvedValueOnce({ ...album, photos: [linked(300)] })
+      .mockImplementationOnce(() => new Promise(() => {}));
+    await render(<ShopPhotos />);
+    expect(screen.getByLabelText("Shopfront")).toBeTruthy();
+    await act(async () => listeners.forEach(listener => listener("background")));
+    jest.setSystemTime(Date.now() + 301_000);
+    await act(async () => listeners.forEach(listener => listener("active")));
+    expect(api.getShopPhotos).toHaveBeenCalledTimes(2);
+    expect(screen.queryByLabelText("Shopfront")).toBeNull();
+    expect(screen.queryByLabelText("Approved shopfront")).toBeNull();
+  });
+
+  it("expires during a save and retries the skipped renewal without losing the draft", async () => {
+    jest.mocked(api.getShopPhotos).mockResolvedValueOnce({ ...album, photos: [linked(20)] })
+      .mockResolvedValue({ ...album, photos: [linked(300, "renewed")] });
+    let fail!: () => void;
+    jest.mocked(api.updateShopPhotos).mockImplementationOnce(() => new Promise((_, reject) => {
+      fail = () => reject(new Error("offline"));
+    }));
+    await render(<ShopPhotos />);
+    await fireEvent.press(screen.getByLabelText("Add inside photo"));
+    await fireEvent.press(screen.getByLabelText("Save"));
+    await advance(20_000);
+    expect(api.getShopPhotos).toHaveBeenCalledTimes(1);
+    expect(screen.queryByLabelText("Approved shopfront")).toBeNull();
+    expect(screen.getByLabelText("Inside")).toBeTruthy();
+    await act(async () => fail());
+    await advance(10_000);
+    expect(api.getShopPhotos).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("Approved shopfront")).toBeTruthy();
+    expect(screen.getByText("Not saved")).toBeTruthy();
+    await fireEvent.press(screen.getByLabelText("Save"));
+    expect(uploadFile).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops renewal retries when the editor loses focus", async () => {
+    jest.mocked(api.getShopPhotos).mockResolvedValueOnce({ ...album, photos: [linked(20)] })
+      .mockRejectedValue(new Error("offline"));
+    const view = await render(<ShopPhotos />);
+    await advance(15_000);
+    mockFocused = false;
+    await view.rerender(<ShopPhotos />);
+    await advance(60_000);
+    expect(api.getShopPhotos).toHaveBeenCalledTimes(2);
+  });
 });
 
 it("replaces a rejected photo, keeps the approved map preview and retries a failed save without another upload", async () => {

@@ -20,7 +20,7 @@ function Picture({ uri, initials, label, pin }: { uri: string | null; initials: 
   const [failed, setFailed] = useState<string | null>(null);
   return uri && failed !== uri ? (
     <Image source={{ uri }} cachePolicy="memory" recyclingKey={uri} style={{ width: "100%", height: "100%" }}
-      contentFit="cover" accessibilityLabel={label} onError={() => setFailed(uri)} />
+      contentFit={pin ? "cover" : "contain"} accessibilityLabel={label} onError={() => setFailed(uri)} />
   ) : <Text className={pin ? "text-body-lg font-bold text-action-yellow-on" : "text-body-lg font-bold text-text-primary"}>{initials}</Text>;
 }
 
