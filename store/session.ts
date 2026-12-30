@@ -256,6 +256,11 @@ export function paperAccess(state: SessionState): string | null {
   return activeShopId(state.user);
 }
 
+/** Personal floor preview. A role change must also replace private screen state. */
+export function previewFloor(state: SessionState): string | null {
+  return paperAccess(state) && isVerifiedShop(state.user) ? actingContextKey(state) : null;
+}
+
 /** The storefront check is separate because the session does not carry shop kind. */
 export function setupOwner(state: SessionState): string | null {
   const preview = designPreview(state);
@@ -677,6 +682,7 @@ export function moneyOwnerKey(state: Pick<SessionState, "user" | "identity">): s
 
 useSession.subscribe((state, previous) => {
   const key = actingContextKey(state);
+  if (previewFloor(state) !== previewFloor(previous)) useShopInboxStore.getState().resetTeam();
   if (key !== actingContextKey(previous)) {
     statementMoney.getState().reset();
     useEarnings.getState().reset();

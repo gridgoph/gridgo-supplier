@@ -1,7 +1,7 @@
 import { create } from "zustand";
 
 /**
- * The Messages tab's badge: every unread client message across the shop's
+ * The Messages tab's badge: unread client messages and, in preview, team messages in the
  * shared Express inbox, for the person signed in (`lib/shopInbox.ts`). Set by
  * `hooks/useShopInboxBadge.ts` and by the Messages tab whenever it reads.
  * Never persisted: it is a count of someone else's live messages.
@@ -12,11 +12,19 @@ import { create } from "zustand";
  * the row (production QA, 6 Dec 2026) — so the Messages tab reads again.
  */
 export const useShopInboxStore = create<{
+  teamDenied: boolean;
+  teamEpoch: number;
+  resetTeam: (denied?: boolean) => void;
   unreadCount: number;
   setUnreadCount: (count: number) => void;
   changedAt: number;
   markChanged: () => void;
 }>((set) => ({
+  teamDenied: false,
+  teamEpoch: 0,
+  resetTeam: (denied = false) => set(s => ({
+    teamDenied: denied, teamEpoch: s.teamEpoch + 1, unreadCount: 0, changedAt: 0,
+  })),
   unreadCount: 0,
   setUnreadCount: (unreadCount) => set({ unreadCount }),
   changedAt: 0,

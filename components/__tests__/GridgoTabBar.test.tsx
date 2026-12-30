@@ -1,3 +1,4 @@
+import { PreviewBrand } from "@/components/PreviewWordmark";
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { ReactElement } from "react";
@@ -70,6 +71,14 @@ describe("GridgoTabBar", () => {
     navigate.mockClear();
     emit.mockClear();
     useAlertsStore.setState({ unreadCount: 0 });
+  });
+
+  it("uses the five shop stickers only in the preview bar", async () => {
+    const view = await renderInSafeArea(<PreviewBrand value><GridgoTabBar {...tabBarProps(1)} /></PreviewBrand>);
+    for (const tab of TABS) expect(screen.getByTestId("shop-tab-" + tab.name)).toBeTruthy();
+    await view.rerender(<GridgoTabBar {...tabBarProps(1)} />);
+    expect(screen.queryByTestId("shop-tab-messages")).toBeNull();
+    await view.unmount();
   });
 
   it("labels every place, including Money", async () => {

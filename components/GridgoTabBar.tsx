@@ -1,3 +1,6 @@
+import { useContext } from "react";
+import { PreviewBrand } from "@/components/PreviewWordmark";
+import { ShopTabIcon } from "@/components/ShopTabIcon";
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { FileText, MessageSquare, Trophy, Users, Wallet, type LucideIcon } from "lucide-react-native";
 import { Platform, Pressable, Text, View } from "react-native";
@@ -237,7 +240,7 @@ type TabItemProps = {
   name: BarTabName;
   label: string;
   focused: boolean;
-  /** Unread client messages; only Messages carries one. */
+  /** The server count for the signed-in person, including team chat in preview. */
   badge: number;
   onPress: () => void;
 };
@@ -245,14 +248,12 @@ type TabItemProps = {
 /**
  * One destination.
  *
- * Only Messages counts anything: the shared inbox's unread client messages
- * (report 2F969819, screen S4), because a client waiting on a reply is the one
- * thing on the bar a shop has to go and answer. Alerts stay a bell in every
- * masthead.
+ * Messages uses the inbox count. Alerts keep their separate bell.
  */
 function TabItem({ name, label, focused, badge, onPress }: TabItemProps) {
   const colors = useThemeColors();
   const Icon = ICONS[name];
+  const preview = useContext(PreviewBrand);
 
   return (
     <Pressable
@@ -274,11 +275,11 @@ function TabItem({ name, label, focused, badge, onPress }: TabItemProps) {
       {({ pressed }) => (
         <>
           <View className={pressed ? "opacity-60" : undefined}>
-            <Icon
-              size={TAB_ICON_SIZE}
-              strokeWidth={2}
-              color={focused ? colors.textPrimary : colors.textMuted}
-            />
+            {preview ? (
+              <ShopTabIcon name={name} focused={focused} size={TAB_ICON_SIZE} />
+            ) : (
+              <Icon size={TAB_ICON_SIZE} strokeWidth={2} color={focused ? colors.textPrimary : colors.textMuted} />
+            )}
             {badge > 0 ? (
               <View
                 className="absolute -right-2 -top-1.5 h-4 min-w-4 items-center justify-center rounded-pill bg-error px-1"

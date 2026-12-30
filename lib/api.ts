@@ -1,3 +1,4 @@
+import { readTeamInbox, type TeamFilter, type TeamPage, type TeamMessage } from "@/lib/teamChats";
 import { appHeaders } from "@/lib/appIdentity";
 import type { NewDeal, NewOrder, NewOrderSummary, NewReply } from "@/lib/newOrders";
 import { readPaperPrices, type PaperPatch, type PaperPrices } from "@/lib/paperPrices";
@@ -4175,3 +4176,25 @@ export async function reportPlayOptInEvent(install: PlayOptInInstall, type: Play
     body: JSON.stringify({ app: "supplier", ...install, type }),
   });
 }
+const teamPath = "/me/team-chats";
+function teamThread(id: string) {
+  if (!/^[A-Za-z0-9_-]+$/.test(id)) throw new Error("Unknown team conversation");
+  return teamPath + "/" + id;
+}
+
+export const teamChats = {
+  async inbox(filter: TeamFilter, offset = 0, limit = 50) {
+    const query = new URLSearchParams({ filter, limit: String(limit), offset: String(offset) });
+    return readTeamInbox(await request<Parameters<typeof readTeamInbox>[0]>(teamPath + "?" + query));
+  },
+  presence: () => request<{ lastActiveAt: string }>(teamPath + "/presence", { method: "POST", body: "{}" }),
+  page: (id: string, after?: string) =>
+    request<TeamPage>(teamThread(id) + "?limit=100" + (after ? "&after=" + encodeURIComponent(after) : "")),
+  send: (id: string, body: string) =>
+    request<{ message: TeamMessage }>(teamThread(id) + "/messages", {
+      method: "POST",
+      body: JSON.stringify({ body: body.trim() }),
+    }),
+  read: (id: string, messageId: string) =>
+    request<{ ok: true }>(teamThread(id) + "/read", { method: "POST", body: JSON.stringify({ messageId }) }),
+};
