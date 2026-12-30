@@ -61,6 +61,7 @@ function rootRoutes(): string[] {
 
 const STAFF: Flags = {
   signedIn: true,
+  hasFloorPreview: false,
   hasShopCode: false,
   hasPaper: false,
   hasShopSetup: false,
@@ -95,6 +96,13 @@ function reachable(flags: Flags): string[] {
 }
 
 describe("Staff reach only the work", () => {
+  it("allows private team chat only during a personal preview turn", () => {
+    for (const flags of [STAFF, MANAGER, OWNER]) {
+      expect(reachable(flags)).not.toContain("team-chat");
+      expect(reachable({ ...flags, hasFloorPreview: true })).toContain("team-chat");
+    }
+    expect(reachable({ ...LOCKED, hasFloorPreview: true })).not.toContain("team-chat");
+  });
   it("limits preview staff to service switches and bars ordinary and locked accounts", () => {
     for (const flags of [OWNER, MANAGER, STAFF, { ...LOCKED, hasPaper: true }]) {
       expect(reachable(flags).filter(route => route.startsWith("paper-prices"))).toEqual([]);

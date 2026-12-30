@@ -10,6 +10,7 @@ import { ErrorNotice } from "@/components/ErrorNotice";
 import { PersonCircle } from "@/components/PersonCircle";
 import { ScreenHeader } from "@/components/ScreenHeader";
 import { ShopChatRow } from "@/components/ShopChatRow";
+import { TeamMessages } from "@/components/team/TeamInbox";
 import { SkeletonList } from "@/components/Skeleton";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useNow } from "@/hooks/useNow";
@@ -29,8 +30,9 @@ import {
   type ShopInbox,
   type ShopInboxFilter,
 } from "@/lib/shopInbox";
+import type { TeamFilter } from "@/lib/teamChats";
 import { useAlertsStore } from "@/store/alerts";
-import { isShopStaff, useSession } from "@/store/session";
+import { actingContextKey, isShopStaff, previewFloor, useSession } from "@/store/session";
 import { useShopInboxStore } from "@/store/shopInbox";
 import { useSupportChatStore } from "@/store/supportChat";
 
@@ -38,8 +40,8 @@ import { useSupportChatStore } from "@/store/supportChat";
  * Messages: the shop's shared inbox (gridgo-supplier#306, report 2F969819
  * screen S5).
  *
- * One inbox for the whole shop — the Owner, managers and staff all see every
- * Express chat, filtered All / Needs reply / Mine by GRIDGO. Each row says who
+ * The ordinary inbox keeps All / Needs reply / Mine. Personal preview accounts
+ * add private team conversations beside the shared Express jobs. Each job says who
  * the client is, the order, the last message and who wrote it, how long a
  * client has waited, and who on the team has handled it.
  *
@@ -48,6 +50,15 @@ import { useSupportChatStore } from "@/store/supportChat";
  * regular job.
  */
 export default function MessagesScreen() {
+  const actor = useSession(previewFloor);
+  const acting = useSession(actingContextKey);
+  const denied = useShopInboxStore((s) => s.teamDenied);
+  return <Inbox key={JSON.stringify([acting, actor, denied])} actor={denied ? null : actor} />;
+}
+
+function Inbox({ actor }: { actor: string | null }) {
+  const [section, select] = useState<TeamFilter>("all");
+  const refreshTeam = useRef<(() => Promise<void>) | null>(null);
   const colors = useThemeColors();
   const user = useSession((s) => s.user);
   const staff = isShopStaff(user);
@@ -77,10 +88,15 @@ export default function MessagesScreen() {
     const current = beginRead();
     setLoading(true);
     try {
-      const [everything, list] = await Promise.all([
-        api.getShopChats("all"),
-        api.listJobs().catch(() => null),
-      ]);
+      if (actor) {
+        const list = await api.listJobs();
+        if (current()) {
+          setJobs(list);
+          setError(null);
+        }
+        return;
+      }
+      const [everything, list] = await Promise.all([api.getShopChats("all"), api.listJobs().catch(() => null)]);
       const shown = filter === "all" ? everything : await api.getShopChats(filter);
       if (!current()) return;
       setInbox(shown);
@@ -90,27 +106,26 @@ export default function MessagesScreen() {
       setError(null);
     } catch (e) {
       if (!current()) return;
+      if (actor) setJobs([]);
       setError(humanizeApiError(e, offlineMessage("load your messages")));
     } finally {
       if (current()) setLoading(false);
     }
-  }, [beginRead, filter, setInboxUnread]);
+  }, [actor, beginRead, filter, setInboxUnread]);
 
   useLiveRefresh(["jobs", "orders", "notifications"], reload);
   // A reply sent from a chat that lands after the shop came back here.
-  const inboxChangedAt = useShopInboxStore((s) => s.changedAt);
-  const handledChange = useRef(0);
-  useEffect(() => {
-    if (!inboxChangedAt || inboxChangedAt === handledChange.current) return;
-    handledChange.current = inboxChangedAt;
-    void reload();
-  }, [inboxChangedAt, reload]);
+  useEffect(() => useShopInboxStore.subscribe((state, previous) => {
+    if (!state.changedAt || state.changedAt === previous.changedAt) return;
+    if (actor) void refreshTeam.current?.();
+    else void reload();
+  }), [actor, reload]);
   useFocusEffect(
     useCallback(() => {
       void reload();
     }, [reload]),
   );
-  const { refreshing, onRefresh } = usePullToRefresh(reload);
+  const { refreshing, onRefresh } = usePullToRefresh(() => Promise.all([reload(), refreshTeam.current?.()]));
 
   const pagesByOrder = useMemo(() => {
     const map = new Map<string, string>();
@@ -139,6 +154,28 @@ export default function MessagesScreen() {
   const threads = inbox?.threads ?? [];
   const loaded = inbox !== null;
 
+  const support =
+    staff || section !== "all" ? null : (
+      <Pressable
+        onPress={() => router.push("/chat")}
+        accessibilityRole="button"
+        accessibilityLabel={teamUnread > 0 ? `GRIDGO team, ${teamUnread} unread` : "GRIDGO team"}
+        className="gg-card gg-touch mb-2 flex-row items-center gap-3"
+        style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+        testID="messages-gridgo-team"
+      >
+        <View className="h-11 w-11 items-center justify-center rounded-pill bg-surface-variant">
+          <Headset size={20} color={colors.textPrimary} strokeWidth={2} aria-hidden />
+        </View>
+        <View className="min-w-0 flex-1 gap-0.5">
+          <Text className="text-body font-medium text-text-primary">GRIDGO team</Text>
+          <Text className="text-caption text-text-muted">Questions about your shop, payouts or a job</Text>
+        </View>
+        {teamUnread > 0 ? <UnreadDot count={teamUnread} /> : null}
+        <ChevronRight size={18} color={colors.textMuted} aria-hidden />
+      </Pressable>
+    );
+
   return (
     <View className="gg-screen">
       <ScrollView
@@ -159,53 +196,61 @@ export default function MessagesScreen() {
               </View>
             }
           />
-          <View className="flex-row flex-wrap gap-2 pb-2" accessibilityRole="tablist">
-            {SHOP_INBOX_FILTERS.map((option) => {
-              const selected = option.value === filter;
-              const label =
-                option.value === "needs_reply" && needsReplyCount > 0 ? `${option.label} · ${needsReplyCount}` : option.label;
-              return (
-                <Pressable
-                  key={option.value}
-                  onPress={() => setFilter(option.value)}
-                  accessibilityRole="tab"
-                  accessibilityState={{ selected }}
-                  accessibilityLabel={label}
-                  className={
-                    selected
-                      ? "gg-touch justify-center rounded-pill bg-action-yellow px-4"
-                      : "gg-touch justify-center rounded-pill border border-outline px-4"
-                  }
-                  testID={`messages-filter-${option.value}`}
-                >
-                  <Text
+          {actor ? null : (
+            <View className="flex-row flex-wrap gap-2 pb-2" accessibilityRole="tablist">
+              {SHOP_INBOX_FILTERS.map((option) => {
+                const selected = option.value === filter;
+                const label =
+                  option.value === "needs_reply" && needsReplyCount > 0
+                    ? `${option.label} · ${needsReplyCount}`
+                    : option.label;
+                return (
+                  <Pressable
+                    key={option.value}
+                    onPress={() => setFilter(option.value)}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected }}
+                    accessibilityLabel={label}
                     className={
-                      selected ? "text-body-lg font-bold text-action-yellow-on" : "text-body-lg text-text-primary"
+                      selected
+                        ? "gg-touch justify-center rounded-pill bg-action-yellow px-4"
+                        : "gg-touch justify-center rounded-pill border border-outline px-4"
                     }
+                    testID={`messages-filter-${option.value}`}
                   >
-                    {label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                    <Text
+                      className={
+                        selected ? "text-body-lg font-bold text-action-yellow-on" : "text-body-lg text-text-primary"
+                      }
+                    >
+                      {label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+          )}
         </View>
 
-        {loading && !loaded ? <SkeletonList label="Loading your messages" count={4} /> : null}
-        {error && !loaded ? (
-          <EmptyState title="Messages are not reachable" body={error} actionLabel="Try again" onAction={() => void reload()} />
-        ) : error ? (
+        {actor ? (
+          <TeamMessages key={section} actor={actor} filter={section} select={select} refreshRef={refreshTeam} />
+        ) : null}
+
+        {!actor && loading && !loaded ? <SkeletonList label="Loading your messages" count={4} /> : null}
+        {!actor && error && !loaded ? (
+          <EmptyState
+            title="Messages are not reachable"
+            body={error}
+            actionLabel="Try again"
+            onAction={() => void reload()}
+          />
+        ) : error && section !== "team" ? (
           <View className="my-2">
             <ErrorNotice message={error} onRetry={() => void reload()} />
           </View>
         ) : null}
 
-        {loaded && !threads.length ? (
-          <EmptyState
-            title={EMPTY[filter].title}
-            body={EMPTY[filter].body}
-          />
-        ) : null}
+        {loaded && !threads.length ? <EmptyState title={EMPTY[filter].title} body={EMPTY[filter].body} /> : null}
 
         <View testID="messages-threads">
           {threads.map((thread) => (
@@ -229,69 +274,58 @@ export default function MessagesScreen() {
           </View>
         ) : null}
 
-        {!staff || otherChats.length ? (
+        {section === "all" && (!staff || otherChats.length) ? (
           <Text className="mb-2 mt-8 text-body font-medium text-text-secondary">Other conversations</Text>
         ) : null}
 
-        {staff ? null : (
-          <Pressable
-            onPress={() => router.push("/chat")}
-            accessibilityRole="button"
-            accessibilityLabel={teamUnread > 0 ? `GRIDGO team, ${teamUnread} unread` : "GRIDGO team"}
-            className="gg-card gg-touch mb-2 flex-row items-center gap-3"
-            style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
-            testID="messages-gridgo-team"
-          >
-            <View className="h-11 w-11 items-center justify-center rounded-pill bg-surface-variant">
-              <Headset size={20} color={colors.textPrimary} strokeWidth={2} aria-hidden />
-            </View>
-            <View className="min-w-0 flex-1 gap-0.5">
-              <Text className="text-body font-medium text-text-primary">GRIDGO team</Text>
-              <Text className="text-caption text-text-muted">Questions about your shop, payouts or a job</Text>
-            </View>
-            {teamUnread > 0 ? <UnreadDot count={teamUnread} /> : null}
-            <ChevronRight size={18} color={colors.textMuted} aria-hidden />
-          </Pressable>
-        )}
-
-        <View className="gap-2">
-          {otherChats.map(({ job, chat }) => {
-            const unread = unreadOrders.includes(job.id);
-            const ref = orderReference(job.id);
-            const open = chat?.status === "open";
-            return (
-              <Pressable
-                key={job.id}
-                onPress={() => router.push(clientChatHref(job.id))}
-                accessibilityRole="button"
-                accessibilityLabel={`Messages about ${job.title}${unread ? ", new messages" : ""}`}
-                className="gg-touch flex-row items-center gap-3 rounded-card border border-outline bg-surface px-3 py-3"
-                style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
-                testID="messages-client-row"
-              >
-                <View
-                  className={
-                    open
-                      ? "h-11 w-11 items-center justify-center rounded-pill bg-accent"
-                      : "h-11 w-11 items-center justify-center rounded-pill bg-surface-variant"
-                  }
+        {!actor ? support : null}
+        {section !== "team" ? (
+          <View className="gap-2">
+            {otherChats.map(({ job, chat }) => {
+              const unread = unreadOrders.includes(job.id);
+              const ref = orderReference(job.id);
+              const open = chat?.status === "open";
+              return (
+                <Pressable
+                  key={job.id}
+                  onPress={() => router.push(clientChatHref(job.id))}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Messages about ${job.title}${unread ? ", new messages" : ""}`}
+                  className="gg-touch flex-row items-center gap-3 rounded-card border border-outline bg-surface px-3 py-3"
+                  style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
+                  testID="messages-client-row"
                 >
-                  <MessagesSquare size={18} color={open ? colors.accentOn : colors.textSecondary} strokeWidth={2} aria-hidden />
-                </View>
-                <View className="min-w-0 flex-1 gap-0.5">
-                  <Text className="text-body font-medium text-text-primary" numberOfLines={1}>
-                    {job.title}
-                  </Text>
-                  <Text className="text-caption text-text-muted" numberOfLines={1}>
-                    {[ref ? `#${ref}` : null, open ? "Open" : "Closed"].filter(Boolean).join("  ")}
-                  </Text>
-                </View>
-                {unread ? <UnreadDot label="New" /> : null}
-                <ChevronRight size={18} color={colors.textMuted} aria-hidden />
-              </Pressable>
-            );
-          })}
-        </View>
+                  <View
+                    className={
+                      open
+                        ? "h-11 w-11 items-center justify-center rounded-pill bg-accent"
+                        : "h-11 w-11 items-center justify-center rounded-pill bg-surface-variant"
+                    }
+                  >
+                    <MessagesSquare
+                      size={18}
+                      color={open ? colors.accentOn : colors.textSecondary}
+                      strokeWidth={2}
+                      aria-hidden
+                    />
+                  </View>
+                  <View className="min-w-0 flex-1 gap-0.5">
+                    <Text className="text-body font-medium text-text-primary" numberOfLines={1}>
+                      {actor && section === "all" ? "CLIENT · " : ""}
+                      {job.title}
+                    </Text>
+                    <Text className="text-caption text-text-muted" numberOfLines={1}>
+                      {[ref ? `#${ref}` : null, open ? "Open" : "Closed"].filter(Boolean).join("  ")}
+                    </Text>
+                  </View>
+                  {unread ? <UnreadDot label="New" /> : null}
+                  <ChevronRight size={18} color={colors.textMuted} aria-hidden />
+                </Pressable>
+              );
+            })}
+          </View>
+        ) : null}
+        {actor ? support : null}
       </ScrollView>
     </View>
   );
@@ -309,7 +343,9 @@ const EMPTY: Record<ShopInboxFilter, { title: string; body: string }> = {
 function UnreadDot({ count, label }: { count?: number; label?: string }) {
   return (
     <View className="rounded-pill bg-accent px-2 py-0.5">
-      <Text className="text-caption font-medium text-accent-on">{label ?? (count && count > 9 ? "9+" : String(count))}</Text>
+      <Text className="text-caption font-medium text-accent-on">
+        {label ?? (count && count > 9 ? "9+" : String(count))}
+      </Text>
     </View>
   );
 }
