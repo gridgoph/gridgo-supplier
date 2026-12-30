@@ -11,6 +11,8 @@ import { ADD_PRODUCTS_COPY } from "@/lib/addProducts";
 import { getAddProducts, getPaperPrices, getHomePrinter, getExpressSettings, getSettings, getShopSetup, getSupplierReadiness, getPrintRequest, listJobs, listKnocks, listNewOrders, listPrintRequests, ApiError, type User } from "@/lib/api";
 import type { Listing } from "@/lib/listings";
 import { loadBoard } from "@/lib/listingsApi";
+import * as guidedSignup from "@/lib/guidedSignup";
+import type { GuidedSignup } from "@/lib/guidedSignup";
 import { useTour } from "@/store/tour";
 import { useGuidedSignup } from "@/store/guidedSignup";
 import { useSession } from "@/store/session";
@@ -522,6 +524,8 @@ describe("Home printer setup reminders", () => {
   });
 
   it("verifies legacy print-request reply turn before opening home printer reminder", async () => {
+    const id = "legacy-turn";
+    useSession.setState({ user: { ...useSession.getState().user!, id } });
     (getSettings as jest.Mock).mockResolvedValue({ newOrderFlow: { enabled: true } });
     const item = requestSummary();
     jest.mocked(listPrintRequests).mockResolvedValue([item]);
@@ -530,6 +534,7 @@ describe("Home printer setup reminders", () => {
     await waitFor(() => expect(getPrintRequest).toHaveBeenCalledWith(item.id));
     await expectQuiet();
     const detail = requestDetail(item);
+    detail.deal.supplierId = id;
     detail.deal.status = "discussing";
     detail.deal.events = [{ id: "offer", kind: "price", status: "open", totalMinor: 1000, readyAt: item.expiresAt }];
     jest.mocked(getPrintRequest).mockResolvedValue(detail);
@@ -566,7 +571,7 @@ describe("Home printer setup reminders", () => {
 });
 
 it("keeps the clear floor and setup card visible behind an open setup sheet when Home blurs", async () => {
-  closeSetupNudge();
+  await act(async () => { closeSetupNudge(); });
   board([custom]);
   switchOn(false);
   useTour.setState({ progress: { [owner.id]: { status: "done" } } });
@@ -585,23 +590,25 @@ it("keeps the clear floor and setup card visible behind an open setup sheet when
   expect(screen.getByText("Finish your shop setup")).toBeTruthy();
   expect(screen.queryByText("Check incoming work")).toBeNull();
   expect(screen.queryByText("Checking incoming work…")).toBeNull();
-  await act(closeSetupNudge);
+  await act(async () => { closeSetupNudge(); });
 });
 
 it("settles Jobs and keeps setup gaps when an unfinished older guided sign-up holds back the checklist", async () => {
-  closeSetupNudge();
+  await act(async () => { closeSetupNudge(); });
   board([custom]);
   switchOn(false);
   useTour.setState({ progress: { [owner.id]: { status: "done" } } });
   useSession.setState({ user: { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } } });
-  const loadShop = jest.spyOn(useGuidedSignup.getState(), "loadShop").mockResolvedValue({
-    id: "signup", supplierId: owner.id, version: 1, nextStep: "payout", completedSteps: ["hours"],
-    data: {},
-  } as never);
-  useGuidedSignup.setState({
-    shopRead: true,
-    signup: { id: "signup", supplierId: owner.id, version: 1, nextStep: "payout", completedSteps: ["hours"], data: {} } as never,
+  const unfinished: GuidedSignup = {
+    version: 1,
+    supplierId: owner.id,
+    nextStep: "payout",
+    steps: { prints: { groups: ["documents"] } },
+  };
+  const readShop = jest.spyOn(guidedSignup, "loadShopSignup").mockResolvedValue({
+    status: "ok", signup: unfinished, payoutStatus: null,
   });
+  const readDraft = jest.spyOn(guidedSignup, "loadGuidedSignup").mockResolvedValue({ status: "not_open_yet" });
   jest.mocked(getSupplierReadiness).mockResolvedValue({
     operational: { ready: true, listings: [] },
     profileCompletion: { complete: false, missing: [{ code: "payout_account", message: "Add your payout account", action: "open_payout_account" }] },
@@ -613,14 +620,15 @@ it("settles Jobs and keeps setup gaps when an unfinished older guided sign-up ho
     expect(screen.queryByText("Checking incoming work…")).toBeNull();
     expect(getShopSetup).not.toHaveBeenCalled();
   } finally {
-    loadShop.mockRestore();
-    useGuidedSignup.getState().reset();
+    readShop.mockRestore();
+    readDraft.mockRestore();
+    await act(async () => { useGuidedSignup.getState().reset(); });
     jest.mocked(getSupplierReadiness).mockResolvedValue({});
   }
 });
 
 it("shows a tappable Knocks entry on a preview storefront when a Knock is waiting", async () => {
-  closeSetupNudge();
+  await act(async () => { closeSetupNudge(); });
   board([custom]);
   useTour.setState({ progress: { [owner.id]: { status: "done" } } });
   useSession.setState({ user: { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } } });
