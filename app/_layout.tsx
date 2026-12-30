@@ -1,4 +1,5 @@
 import "../global.css";
+import { useSetupShop } from "@/hooks/useSetupShop";
 
 import {
   DarkTheme,
@@ -244,6 +245,7 @@ function RootStack({ introDone }: { introDone: boolean }) {
   // typed address reaches nothing GRIDGO would refuse them anyway.
   const owner = signedIn && isShopOwner(user);
   const hasPaper = useSession(paperAccess) !== null;
+  const hasShopSetup = useSetupShop() !== null;
   const hasShopCode = useSession(shopCodeAccess) !== null;
   // Owners and Managers run the team, the hours and the products; a Manager
   // never reaches Money (gridgo-api docs/SHOP_TEAM_API.md, report F315793B).
@@ -636,6 +638,10 @@ function RootStack({ introDone }: { introDone: boolean }) {
         The Owner's floor: the shop's money, prices, hours, profile, support
         chat and team. Staff never reach these, by tap or by address.
       */}
+      <Stack.Protected guard={floorOpen && owner && hasShopSetup}>
+        <Stack.Screen name="shop-photos" options={{ title: "Shop photos", headerBackButtonDisplayMode: "minimal" }} />
+      </Stack.Protected>
+
       <Stack.Protected guard={floorOpen && owner && verified && hasShopCode}>
         <Stack.Screen name="shop-qr" options={{ headerShown: false }} />
         <Stack.Screen name="shop-sign" options={{ headerShown: false }} />

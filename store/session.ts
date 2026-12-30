@@ -256,6 +256,16 @@ export function paperAccess(state: SessionState): string | null {
   return activeShopId(state.user);
 }
 
+/** The storefront check is separate because the session does not carry shop kind. */
+export function setupOwner(state: SessionState): string | null {
+  const preview = designPreview(state);
+  const user = state.user;
+  if (!preview || requiresUpdate(preview) || !user ||
+      (user.shopRole !== undefined && user.shopRole !== "owner") ||
+      (user.verificationStatus !== "pending" && user.verificationStatus !== "approved")) return null;
+  return activeShopId(user);
+}
+
 /** Shop codes belong to approved owners only, even if a pending shop can take jobs. */
 export function shopCodeAccess(state: SessionState): string | null {
   const preview = designPreview(state);

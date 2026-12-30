@@ -790,6 +790,8 @@ export type StoredFile = {
     | "product_setup"
     /** The shop's logo or cover, attached to a shop media slot. */
     | "supplier_shop_image"
+    /** Moderated storefront media. Bound only through the shop photos route. */
+    | "shop_photo"
     /** The shop's receipt for paying GRIDGO its weekly settlement. Private to the owner and GRIDGO. */
     | "shop_payment_receipt";
   originalFilename: string;
@@ -1706,6 +1708,14 @@ export async function savePaperPrices(shopId: string, patch: PaperPatch): Promis
   return readPaperPrices(await request("/me/paper-prices", {
     method: "PATCH", body: JSON.stringify(patch),
   }), shopId);
+}
+
+export function getShopPhotos() {
+  return request<unknown>("/me/shop-photos");
+}
+
+export function updateShopPhotos(body: import("@/lib/shopPhotos").PhotoPatch) {
+  return request<unknown>("/me/shop-photos", { method: "PATCH", body: JSON.stringify(body) });
 }
 
 /** The normal shop header pins all three operations to the selected shop. */

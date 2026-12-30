@@ -228,3 +228,9 @@ For older Documents listings, a stored paper row takes precedence over the entir
 Keep legacy B&W, full colour, the last rate for a size and all option rates when clearing a box could change fallback prices. Treat pending rows without an approved row as conversions because the server keeps its conversion marker private. The shop can restore just the cleared rate and jump to the size switches. Pausing and saving are separate choices. Other edits stay in the same draft.
 
 Keep price alignment in `TextInput` style. The native CSS adapter cannot convert a text alignment class. Run `PaperPriceGrid.native.test.tsx` after changing these boxes, then open Documents and Plans on Android.
+
+## Preview shop photos
+
+My shop opens Shop photos for a current preview owner with a pending or approved storefront and a supported build. Staff, managers, PIN workers and home printers stay out. The server checks eligibility on every read and write. Photos are optional and never control map eligibility. See `gridgo-api/docs/SHOP_SETUP_API.md`.
+
+`/shop-photos` keeps picks and links in memory. Changed files use the authenticated `shop_photo` upload purpose, which the server sanitizes. The only binding is a versioned PATCH to `/me/shop-photos`. The editor shows a pending or rejected replacement, while the map preview keeps the approved front. Each link is renewed through the album read. Missing, failed or expired images use initials. After a version conflict, Undo cannot enable another upload until a newer album arrives. A refresh keeps edits tied to their original version. Only a successful explicit reload discards the selected draft. Changing the acting owner or shop clears the editor.

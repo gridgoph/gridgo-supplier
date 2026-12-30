@@ -26,6 +26,7 @@ const PURPOSE_LIMIT_BYTES: Record<StoredFile["purpose"], number> = {
   support_chat_image: 15 * MIB,
   shop_team_photo: 5 * MIB,
   product_setup: 20 * MIB,
+  shop_photo: 15 * MIB,
   supplier_shop_image: 15 * MIB,
   shop_payment_receipt: 15 * MIB,
 };

@@ -256,6 +256,7 @@ export async function uploadFile(
           Authorization: `Bearer ${token}`,
           Accept: "application/json",
           "Idempotency-Key": uploadKey,
+          ...(purpose === "shop_photo" ? { "X-GRIDGO-Role": "supplier" } : {}),
           ...workerHeader(turn),
           ...appHeaders(),
           ...shopHeaders(),
@@ -329,6 +330,10 @@ export function messageFor(
   purpose?: api.StoredFile["purpose"],
 ): string {
   const code = typeof body?.error === "string" ? body.error : "";
+  if (purpose === "shop_photo") {
+    if (status === 415 || status === 422) return "Choose a still JPEG, PNG or WebP photo up to 15 MiB.";
+    if (status === 403 || status === 404) return "Shop photos aren’t available for this account.";
+  }
   const known = (["production_photo", "finished_product_photo", "packing_photo"].includes(purpose ?? "") ? PHOTO_ONLY_MESSAGES[code] : undefined) ?? UPLOAD_MESSAGES[code];
   if (known) return known;
   if (status === 401) return "Your session ended. Sign in again to send this file.";
