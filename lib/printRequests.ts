@@ -13,7 +13,17 @@ export type RequestSummary = {
   summary: string;
   date: string;
   expiresAt: string;
+  status?: Deal["status"];
+  actionBy?: "client" | "supplier" | null;
+  acceptStartsAt?: string;
 };
+
+// The one-order list supplies the next actor. The older list needs a separate check.
+export function needsShopReply(item: RequestSummary, now: Date) {
+  return item.actionBy === "supplier" && (item.status === "waiting" || item.status === "discussing") &&
+    (!item.acceptStartsAt || Date.parse(item.acceptStartsAt) <= now.getTime()) &&
+    Date.parse(item.expiresAt) > now.getTime();
+}
 
 export type RequestEvent =
   | {
@@ -38,6 +48,7 @@ export type RequestEvent =
     };
 
 export type Deal = {
+  supplierId?: string;
   id: string;
   version: number;
   status: "cancelled" | "ordered" | "waiting" | "discussing" | "agreed" | "declined" | "expired";
@@ -51,6 +62,13 @@ export type Deal = {
   events: RequestEvent[];
   orderId?: string;
 };
+
+/** Match the setup check for requests whose list omits the next actor. */
+export function dealNeedsShopReply(deal: Deal, now: Date) {
+  return !deal.orderId && (deal.status === "waiting" || deal.status === "discussing") &&
+    !requestExpired(deal.expiresAt, now) &&
+    !deal.events.some(event => event.kind !== "message" && event.status === "open");
+}
 
 export type PrintJob = {
   service: {

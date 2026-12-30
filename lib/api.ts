@@ -757,6 +757,7 @@ export type Settings = {
   paymentGatewayDisplayName?: unknown;
   /** The new Add products switch. Read only through `addProductsSwitchedOn` in `lib/addProducts.ts`. */
   addProducts?: unknown;
+  knock?: { enabled?: boolean };
   oneOrderFlow?: { enabled?: boolean };
   newOrderFlow?: { enabled?: boolean };
 };
@@ -1708,6 +1709,14 @@ export async function savePaperPrices(shopId: string, patch: PaperPatch): Promis
   return readPaperPrices(await request("/me/paper-prices", {
     method: "PATCH", body: JSON.stringify(patch),
   }), shopId);
+}
+
+export function getShopSetup() {
+  return request<unknown>("/me/shop-setup");
+}
+
+export function snoozeShopSetup() {
+  return request<unknown>("/me/shop-setup/snooze", { method: "POST", body: "{}" });
 }
 
 export function getShopPhotos() {

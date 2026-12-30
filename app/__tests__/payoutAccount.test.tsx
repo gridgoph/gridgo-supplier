@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 import PayoutAccountScreen from "@/app/payout-account";
 import { askConfirm } from "@/store/sheets";
@@ -10,12 +10,19 @@ import {
   type PayoutAccount,
 } from "@/lib/api";
 
+let mockBlur: () => void;
+let mockFocus: () => void;
+
 jest.mock("expo-router", () => ({
   router: { push: jest.fn(), back: jest.fn(), canGoBack: () => true },
   useLocalSearchParams: () => ({}),
-  useFocusEffect: (callback: () => void) => {
+  useFocusEffect: (callback: () => (() => void) | void) => {
     const { useEffect } = jest.requireActual<typeof import("react")>("react");
-    useEffect(callback, [callback]);
+    useEffect(() => {
+      mockFocus = () => { mockBlur = callback() ?? (() => {}); };
+      mockFocus();
+      return () => mockBlur?.();
+    }, [callback]);
   },
 }));
 
@@ -93,6 +100,24 @@ describe("where the shop gets paid", () => {
       }),
     );
     await waitFor(() => expect(mockRouter.back).toHaveBeenCalled());
+    await view.unmount();
+  });
+
+  it("finishes an interrupted payout save only after Express gives back focus", async () => {
+    (getPayoutAccount as jest.Mock).mockResolvedValue(ACCOUNT);
+    let finish!: () => void;
+    (updatePayoutAccount as jest.Mock).mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ ...ACCOUNT, accountName: "Updated", version: 3 });
+    }));
+    const view = await render(<PayoutAccountScreen />);
+    await fireEvent.changeText(await screen.findByLabelText("Account name"), "Updated");
+    await fireEvent.press(screen.getByLabelText("Save changes"));
+    await act(async () => mockBlur());
+    await act(async () => finish());
+    expect(mockRouter.back).not.toHaveBeenCalled();
+    await act(async () => mockFocus());
+    expect(mockRouter.back).toHaveBeenCalledTimes(1);
+    expect(updatePayoutAccount).toHaveBeenCalledTimes(1);
     await view.unmount();
   });
 

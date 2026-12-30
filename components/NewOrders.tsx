@@ -1,26 +1,33 @@
+import { useLayoutEffect } from "react";
 import { router } from "expo-router";
 import { Text, View } from "react-native";
 import { ErrorNotice } from "@/components/ErrorNotice";
 import { Pressable } from "@/components/Pressable";
 import { useServerNow } from "@/hooks/useNow";
-import { useRequestRead } from "@/hooks/usePrintRequests";
+import { useRequestRead, type WorkCheck } from "@/hooks/usePrintRequests";
 import { listNewOrders } from "@/lib/api";
 import { answerTime, oneOrderFlowOn } from "@/lib/newOrders";
-import { requestDay, requestExpired } from "@/lib/printRequests";
+import { needsShopReply, requestDay, requestExpired } from "@/lib/printRequests";
 
 export function RushTag() {
   return <Text className="rounded-pill bg-rush px-3 py-0.5 text-caption font-bold tracking-wider text-white">RUSH</Text>;
 }
 
-export function NewOrders() {
-  const { data, error, refresh } = useRequestRead(listNewOrders, true, oneOrderFlowOn);
+export function NewOrders({ onCheck }: { onCheck?: (result: WorkCheck) => void }) {
+  const { data, checking, error, refresh } = useRequestRead(listNewOrders, true, oneOrderFlowOn);
   const now = useServerNow(data?.length ? 1000 : null);
   const active = data?.filter((item) => !requestExpired(item.expiresAt, now));
-  if (!active && !error) return null;
+  const check = checking ? "checking" : !active || error ? "failed"
+    : active.some(item => needsShopReply(item, now)) ? "waiting" : "clear";
+  useLayoutEffect(() => {
+    onCheck?.(check);
+    return () => onCheck?.("checking");
+  }, [onCheck, check]);
+  if ((!active && !error) || (onCheck && !active?.length && (checking || error))) return null;
   return (
     <View className="mb-4 gap-2">
       <Text accessibilityRole="header" className="text-h3 text-text-primary">New orders</Text>
-      {error ? <ErrorNotice message={error} onRetry={() => void refresh()} /> : null}
+      {error && !onCheck ? <ErrorNotice message={error} onRetry={() => void refresh()} /> : null}
       {active?.length === 0 && !error ? (
         <Text className="text-body text-text-secondary">No new orders right now.</Text>
       ) : null}

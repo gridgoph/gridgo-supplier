@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { ScrollView, Text, View } from "react-native";
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -12,6 +12,7 @@ import { ClosureDatesCard } from "@/components/hours/ClosureDatesCard";
 import { ExtendTodayCard } from "@/components/hours/ExtendTodayCard";
 import { ShopStatusCard } from "@/components/hours/ShopStatusCard";
 import { WeeklyHoursCard } from "@/components/hours/WeeklyHoursCard";
+import { useSetupShop } from "@/hooks/useSetupShop";
 import { useLiveRefresh } from "@/hooks/useLiveRefresh";
 import { useNow } from "@/hooks/useNow";
 import * as api from "@/lib/api";
@@ -29,6 +30,7 @@ import {
   type WeekDraft,
   type WeekWindow,
 } from "@/lib/shopHours";
+import { liveGeneration } from "@/lib/live";
 import { shopAccountKey } from "@/lib/shopContext";
 import { saveSchedule } from "@/store/shopSchedule";
 import { useGuidedSignup } from "@/store/guidedSignup";
@@ -52,9 +54,13 @@ export default function ShopHoursScreen() {
   // done once the shop saves a week, and until then it draws its usual hours,
   // so the footer saves them as they stand. An edit in the weekly card owns
   // its own save (and the one yellow button) instead.
-  const fromSetup = useLocalSearchParams<{ setup?: string }>().setup === "1";
+  const params = useLocalSearchParams<{ setup?: string; checklist?: string }>();
+  const fromSetup = params.setup === "1";
+  const checklist = useSetupShop() !== null && params.checklist === "1";
+  const focused = useRef(false);
+  const savedGeneration = useRef<number | null>(null);
   const hoursStepOpen = useGuidedSignup((s) => s.signup?.nextStep === "hours");
-  const settingUp = fromSetup && hoursStepOpen;
+  const settingUp = checklist || (fromSetup && hoursStepOpen);
   const insets = useSafeAreaInsets();
   const [weekEditing, setWeekEditing] = useState(false);
   const [setupError, setSetupError] = useState<string | null>(null);
@@ -76,7 +82,12 @@ export default function ShopHoursScreen() {
 
   useFocusEffect(
     useCallback(() => {
-      void load();
+      focused.current = true;
+      const saved = savedGeneration.current;
+      savedGeneration.current = null;
+      if (saved === liveGeneration() && router.canGoBack()) router.back();
+      else void load();
+      return () => { focused.current = false; };
     }, [load]),
   );
   useLiveRefresh(["catalog", "settings", "identity"], () => {
@@ -202,11 +213,19 @@ export default function ShopHoursScreen() {
     );
   }
 
+  function returnAfterSave(generation: number) {
+    if (generation !== liveGeneration()) return;
+    if (!focused.current) savedGeneration.current = generation;
+    else if (router.canGoBack()) router.back();
+  }
+
   async function saveUsualHours() {
+    const generation = liveGeneration();
     setSetupError(null);
     const refused = await saveSchedule({});
+    if (generation !== liveGeneration()) return;
     if (refused) setSetupError(refused);
-    else if (router.canGoBack()) router.back();
+    else returnAfterSave(generation);
   }
 
   return (
@@ -247,9 +266,12 @@ export default function ShopHoursScreen() {
           hours={hours}
           now={now}
           saving={saving}
-          onSave={(draft: WeekDraft) =>
-            saveSchedule({ week: weekFromDraft(draft), overrides: overridesFromDraft(draft) })
-          }
+          onSave={async (draft: WeekDraft) => {
+            const generation = liveGeneration();
+            const refused = await saveSchedule({ week: weekFromDraft(draft), overrides: overridesFromDraft(draft) });
+            if (!refused && checklist) returnAfterSave(generation);
+            return refused;
+          }}
           onEditingChange={setWeekEditing}
         />
 
