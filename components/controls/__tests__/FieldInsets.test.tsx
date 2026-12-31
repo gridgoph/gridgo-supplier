@@ -4,11 +4,13 @@ import path from "node:path";
 import { render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 
+import { colors } from "@/constants/theme";
 import { ShopLocationPicker } from "@/components/ShopLocationPicker";
 import { MoneyField } from "@/components/controls/MoneyField";
 import { NoteField } from "@/components/controls/NoteField";
 import { PasswordField } from "@/components/controls/PasswordField";
 import { TextField } from "@/components/controls/TextField";
+import { Field } from "@/components/previewProducts/Controls";
 
 jest.mock("react-native-webview", () => {
   const React = jest.requireActual<typeof import("react")>("react");
@@ -85,6 +87,16 @@ describe("field text insets", () => {
     expectNativeInset("Supplier price");
   });
 
+  it("gives the preview price input the outline and keeps the currency overlay transparent to taps", async () => {
+    await render(
+      <MoneyField size="product" value="" onChange={jest.fn()} accessibilityLabel="Your price" />,
+    );
+    const field = screen.getByLabelText("Your price");
+    expect(field.props.className).toContain("gg-field");
+    expect(field.props.placeholderTextColor).toBe(colors.light.textSecondary);
+    expect(screen.getByText("₱").parent?.props.pointerEvents).toBe("none");
+  });
+
   it("applies native insets without vertically centering multiline notes", async () => {
     await render(
       <NoteField
@@ -114,5 +126,23 @@ describe("field text insets", () => {
     expect(search.textAlignVertical).toBe("center");
 
     expectNativeInset("Address at this pin", "top");
+  });
+
+  it("applies native insets to preview product editor single-line and multiline fields", async () => {
+    await render(
+      <>
+        <Field label="Product name" value="Key rings" placeholder="Name" onChange={jest.fn()} />
+        <Field
+          label="What the client should prepare"
+          value=""
+          placeholder="Optional"
+          multiline
+          onChange={jest.fn()}
+        />
+      </>,
+    );
+
+    expectNativeInset("Product name");
+    expectNativeInset("What the client should prepare", "top");
   });
 });

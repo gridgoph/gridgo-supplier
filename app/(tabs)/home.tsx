@@ -44,13 +44,13 @@ import { expressStalled, missedJobsPaused, statusPillLabel } from "@/lib/shopSta
 import { MissedJobsPaused } from "@/components/jobs/MissedJobsPaused";
 import { shopAccountKey } from "@/lib/shopContext";
 import { useAlertsStore } from "@/store/alerts";
-import { actingContextKey, canRunShop, isMatchable, isShopOwner, isShopStaff, moneyOwnerKey, setupOwner, useSession } from "@/store/session";
+import { actingContextKey, canRunShop, isMatchable, isShopOwner, isShopStaff, moneyOwnerKey, productPreviewOwner, setupOwner, useSession } from "@/store/session";
 import { KnockEntry } from "@/components/home/KnockEntry";
 import { ShopSetupCard } from "@/components/home/ShopSetupCard";
 import { useExpressAlert } from "@/store/expressAlert";
 import { useToasts } from "@/store/toasts";
 import { jobNotice } from "@/hooks/useShopSetup";
-import { useSetupShop } from "@/hooks/useSetupShop";
+import { stillSetupOwner, useSetupShop } from "@/hooks/useSetupShop";
 import { waitingJob } from "@/lib/shopSetup";
 import { useSetupNudgeCheck } from "@/hooks/useSetupNudgeCheck";
 import { useSetupResume } from "@/hooks/useSetupResume";
@@ -114,6 +114,7 @@ export default function HomeScreen() {
 
 function Floor() {
   const candidate = useSession(setupOwner);
+  const productOwner = useSession(productPreviewOwner);
   const [attempt, setAttempt] = useState(0);
   const retryQueues = useCallback(() => {
     if (candidate) setAttempt(n => n + 1);
@@ -397,6 +398,7 @@ function Floor() {
   // the same priority here as on the storefront checklist.
   const expressAlert = useExpressAlert(s => !!candidate && !!(s.pending || s.open));
   const notice = useToasts(s => !!candidate && jobNotice(s));
+  const offerProduct = setupShop && productOwner && !setupPending && !expressAlert && !notice;
   const allowNextStep = !candidate || (!!home && !workPendingOrUnknown && !expressAlert && !notice);
   useSetupNudgeCheck(readiness, shopAccountKey(user), allowNextStep && isShopOwner(user) && !setupPending && !offerPending && !askPriceBanner);
   useTourAutoStart(!setupPending && (waitingOnOps || (loaded && !error && jobs.length === 0)));
@@ -424,6 +426,13 @@ function Floor() {
   const documentsSetup = documentsSetupHref(listings);
   // With Not ready up, setting prices is its first step: one card, not two that disagree.
   const askInNotReady = askPriceBanner && notReady;
+
+  function addProduct() {
+    const alert = useExpressAlert.getState();
+    if (!setupShop || !stillSetupOwner(setupShop) || !productOwner || productPreviewOwner(useSession.getState()) !== productOwner ||
+        alert.pending || alert.open || jobNotice(useToasts.getState())) return;
+    router.push("/preview-products/pick" as Href);
+  }
 
   function openChangePrices() {
     router.push({ pathname: "/shop/add-products", params: { from: "home" } } as unknown as Href);
@@ -786,8 +795,10 @@ function Floor() {
             ) : !todo.express.length && !workPendingOrUnknown ? (
               <EmptyState
                 title="Nothing to do right now"
-                body="No job is waiting on you. A new one lands here with a sound, and Express jobs come first."
-                {...(needsBoardWork || notReady || staff
+                body={offerProduct ? "We’ll alert you when a job arrives." : "No job is waiting on you. A new one lands here with a sound, and Express jobs come first."}
+                {...(offerProduct
+                  ? { secondaryLabel: "Add a product", onSecondary: addProduct }
+                  : needsBoardWork || notReady || staff
                   ? {}
                   : {
                       secondaryLabel: "Open schedule",
@@ -801,6 +812,9 @@ function Floor() {
               <TourTarget step="home.jobsTab">
                 <LinkPill label="All jobs" onPress={() => router.push("/(tabs)/jobs")} testID="todo-all-jobs" />
               </TourTarget>
+              {expressOnly && !first && !rest.length && !todo.express.length && !workPendingOrUnknown && offerProduct ? (
+                <LinkPill label="Add a product" onPress={addProduct} />
+              ) : null}
               {staff ? null : (
                 <LinkPill label="Schedule" onPress={() => router.push("/(tabs)/schedule")} testID="todo-schedule" />
               )}

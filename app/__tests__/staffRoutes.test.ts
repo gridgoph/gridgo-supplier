@@ -65,6 +65,7 @@ const STAFF: Flags = {
   hasShopCode: false,
   hasPaper: false,
   hasShopSetup: false,
+  canPreviewProducts: false,
   signedOut: false,
   accessBlocked: false,
   legalBlocked: false,
@@ -132,6 +133,19 @@ describe("Staff reach only the work", () => {
     expect(reachable({ ...tester, verified: false, matchable: false })).toContain(name);
     for (const flags of [OWNER, STAFF, MANAGER, LOCKED, { ...tester, floorOpen: false }]) {
       expect(reachable(flags)).not.toContain(name);
+    }
+  });
+
+  it("guards preview products independently of ordinary catalogue management", () => {
+    const tester = { ...OWNER, canPreviewProducts: true };
+    expect(reachable(tester)).toContain("preview-products");
+    for (const matchable of [false, true]) {
+      expect(reachable({ ...tester, matchable })).toEqual(expect.arrayContaining(["preview-products", "services"]));
+    }
+    expect(reachable({ ...OWNER, matchable: false })).not.toContain("services");
+    expect(reachable({ ...tester, floorOpen: false })).not.toContain("services");
+    for (const flags of [OWNER, STAFF, MANAGER, LOCKED, { ...tester, floorOpen: false }, { ...tester, owner: false }]) {
+      expect(reachable(flags)).not.toContain("preview-products");
     }
   });
 

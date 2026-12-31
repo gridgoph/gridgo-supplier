@@ -83,6 +83,40 @@ it("keeps setup spacing and the bottom inset together on Android", async () => {
   expect(scroll?.props.contentContainerClassName).toBeUndefined();
 });
 
+it("replaces the prices sheet with the product picker without completing setup", async () => {
+  open(prices);
+  await render(<ShopSetupRoute />);
+  await fireEvent.press(await screen.findByRole("button", { name: "Add a product" }));
+  expect(router.replace).toHaveBeenCalledWith("/preview-products/pick");
+  expect(useSetupNudge.getState().sheetOpen).toBe(false);
+  expect(useSetupNudge.getState().checklist?.setup.current).toBe("prices");
+});
+
+it("waits for setup to confirm there is no incoming work before offering products", async () => {
+  open(prices);
+  let finish!: () => void;
+  jest.mocked(api.getShopSetup).mockImplementationOnce(() => new Promise(resolve => {
+    finish = () => resolve({ setup: { ...prices, jobWaiting: true, show: false } });
+  }));
+  await render(<ShopSetupRoute />);
+  expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull();
+  await act(async () => finish());
+  expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull();
+  expect(router.back).toHaveBeenCalledTimes(1);
+});
+
+it.each<Partial<api.User>>([
+  { designPreview: undefined }, { shopRole: "manager" }, { shopRole: "staff" },
+  { worker: { pinStaffId: "pin", name: "" } }, { verificationStatus: "rejected" }, { id: "other", shopId: "shop" },
+])("withholds the setup product shortcut without both owner permissions %j", async change => {
+  useSession.getState().adoptClerkUser({ ...owner, ...change });
+  useHomePrinter.setState({ home: false, error: null });
+  open(prices);
+  await render(<ShopSetupRoute />);
+  expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull();
+  expect(router.replace).not.toHaveBeenCalledWith("/preview-products/pick");
+});
+
 it("can skip recommended prices for payout without marking them done", async () => {
   open(prices);
   await render(<ShopSetupRoute />);
@@ -91,6 +125,7 @@ it("can skip recommended prices for payout without marking them done", async () 
   await fireEvent.press(screen.getByText("Next: payout QR"));
   expect(screen.getByLabelText("Your prices, to do")).toBeTruthy();
   expect(screen.getByLabelText("Payout QR, current step")).toBeTruthy();
+  expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull();
   await fireEvent.press(screen.getByLabelText("Upload QR, 1 min"));
   expect(router.replace).toHaveBeenCalledWith("/payout-account");
 });

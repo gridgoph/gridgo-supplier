@@ -1,4 +1,5 @@
 import { readTeamInbox, type TeamFilter, type TeamPage, type TeamMessage } from "@/lib/teamChats";
+import type { PriceDraft, PricePreview, Product, ProductDraft, ProductOptions, ProductPreview, Selection } from "@/lib/previewProducts";
 import { appHeaders } from "@/lib/appIdentity";
 import type { NewDeal, NewOrder, NewOrderSummary, NewReply } from "@/lib/newOrders";
 import { readPaperPrices, type PaperPatch, type PaperPrices } from "@/lib/paperPrices";
@@ -4237,4 +4238,43 @@ export const teamChats = {
     }),
   read: (id: string, messageId: string) =>
     request<{ ok: true }>(teamThread(id) + "/read", { method: "POST", body: JSON.stringify({ messageId }) }),
+};
+
+// Owner-only design preview. The approved version is never part of a write.
+const productsPath = "/me/preview-products";
+function productPath(row: Product) {
+  return productsPath + "/" + encodeURIComponent(row.id);
+}
+async function changeProduct(path: string, body: object, method = "POST") {
+  const result = await request<{ item: Product }>(path, { method, body: JSON.stringify(body) });
+  return result.item;
+}
+export const previewProducts = {
+  options: () => request<ProductOptions>(productsPath + "/options"),
+  pricePreview: (draft: PriceDraft, selection?: Selection) =>
+    request<PricePreview>(productsPath + "/price-preview", {
+      method: "POST",
+      body: JSON.stringify({ draft, selection }),
+    }),
+  list: async () => (await request<{ items: Product[] }>(productsPath)).items,
+  get: async (id: string) =>
+    (await request<{ item: Product }>(productsPath + "/" + encodeURIComponent(id))).item,
+  create: (draft: ProductDraft) => changeProduct(productsPath, { draft }),
+  save: (row: Product, draft: ProductDraft) =>
+    changeProduct(productPath(row), { expectedVersion: row.version, draft }, "PUT"),
+  submit: (row: Product) => changeProduct(productPath(row) + "/submit", { expectedVersion: row.version }),
+  copy: (row: Product, name: string) =>
+    changeProduct(productPath(row) + "/copy", { expectedVersion: row.version, name }),
+  visibility: (row: Product, paused: boolean) =>
+    changeProduct(productPath(row) + "/visibility", { expectedVersion: row.version, paused }),
+  remove: (row: Product) =>
+    request<{ ok: true }>(productPath(row), {
+      method: "DELETE",
+      body: JSON.stringify({ expectedVersion: row.version }),
+    }),
+  preview: (draft: ProductDraft, selection: Selection) =>
+    request<ProductPreview>(productsPath + "/preview", {
+      method: "POST",
+      body: JSON.stringify({ draft, selection }),
+    }),
 };

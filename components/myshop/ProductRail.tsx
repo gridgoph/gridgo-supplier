@@ -19,6 +19,7 @@ import {
 import { listingReadinessFor, type Readiness } from "@/lib/readiness";
 
 type Props = {
+  regular?: boolean;
   listings: Listing[];
   /** Every listing on the shop, not just this page. */
   total: number;
@@ -53,7 +54,7 @@ export function liveCount(listings: Listing[], services: ServiceLine[], shopAppr
  * than the full editor, because what a shop wants from here is usually one of
  * those three, and the editor is one more tap inside the sheet.
  */
-export function ProductRail({ listings, total, services, readiness, shopApproved, loading, error }: Props) {
+export function ProductRail({ regular, listings, total, services, readiness, shopApproved, loading, error }: Props) {
   const colors = useThemeColors();
   const addHref = useAddProductsHref();
   const live = liveCount(listings, services, shopApproved, readiness);
@@ -62,12 +63,12 @@ export function ProductRail({ listings, total, services, readiness, shopApproved
     <View className="gap-3">
       <View className="flex-row items-center justify-between">
         <Text className="text-h3 text-text-primary" accessibilityRole="header">
-          {listings.length ? `Products, ${live} live` : "Products"}
+          {regular ? "Existing catalogue" : listings.length ? `Products, ${live} live` : "Products"}
         </Text>
         <Pressable
           onPress={() => router.push("/catalogues")}
           accessibilityRole="button"
-          accessibilityLabel={`See all ${total} products`}
+          accessibilityLabel={regular ? `See all ${total} in existing catalogue` : `See all ${total} products`}
           className="gg-touch justify-center"
         >
           <Text className="text-body font-medium text-brand">See all</Text>

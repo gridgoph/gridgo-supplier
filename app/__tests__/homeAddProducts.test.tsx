@@ -357,7 +357,72 @@ describe("Jobs print request entry", () => {
   });
 });
 
+const previewOwner: User = { ...owner, designPreview: { enabled: true, minimumBuilds: { android: 0, ios: 0 } } };
+const completeSetup = {
+  shopId: owner.id, steps: ["hours", "prices", "payoutQr", "photo"].map(key => ({ key, done: true })),
+  completed: 4, total: 4, current: null, currentNumber: null, complete: true,
+  snoozedUntil: null, jobWaiting: false, show: false,
+};
+
+it("keeps both product paths when the only Express document listing is hidden", async () => {
+  board([listing("hidden", {
+    subcategoryCode: "document_printing", name: "Document printing", pricingUnit: "per_page",
+    express: true, printLayouts: ["fit_to_paper"], onTheBoard: false,
+  })]);
+  switchOn(false);
+  useSession.setState({ user: previewOwner });
+  jest.mocked(getShopSetup).mockResolvedValueOnce({ setup: { ...completeSetup, jobWaiting: true } })
+    .mockResolvedValue({ setup: completeSetup });
+  await render(<HomeScreen />);
+  await screen.findByText("Check incoming work");
+  expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull();
+  await refocus();
+  await fireEvent.press(await screen.findByRole("button", { name: "Add a product" }));
+  expect(router.push).toHaveBeenLastCalledWith("/preview-products/pick");
+  await fireEvent.press(screen.getByTestId("more-orders-add"));
+  expect(router.push).toHaveBeenLastCalledWith("/shop/add");
+  await act(async () => useSession.setState({ user: owner }));
+  await waitFor(() => expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull());
+  expect(screen.getByTestId("more-orders-add")).toBeTruthy();
+});
+
+it("opens the picker directly from empty Jobs only after incoming work clears", async () => {
+  board([]);
+  switchOn(false);
+  useSession.setState({ user: previewOwner });
+  jest.mocked(getShopSetup).mockResolvedValueOnce({ setup: { ...completeSetup, jobWaiting: true } })
+    .mockResolvedValue({ setup: completeSetup });
+  await render(<HomeScreen />);
+  await screen.findByText("Check incoming work");
+  expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull();
+  await refocus();
+  await fireEvent.press(await screen.findByRole("button", { name: "Add a product" }));
+  expect(router.push).toHaveBeenCalledWith("/preview-products/pick");
+  expect(getAddProducts).not.toHaveBeenCalled();
+  await act(async () => useExpressAlert.setState({ pending: "offer" }));
+  expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull();
+  await act(async () => useExpressAlert.getState().reset());
+  await act(async () => useSession.setState({ user: owner }));
+  await screen.findByText("Nothing to do right now");
+  expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull();
+  await fireEvent.press(screen.getByText("Put something on the board"));
+  expect(router.push).toHaveBeenLastCalledWith("/catalogues");
+});
+
+it.each<Partial<User>>([
+  { designPreview: undefined }, { shopRole: "staff" }, { shopRole: "manager" },
+  { worker: { pinStaffId: "pin", name: "" } }, { shopStatus: "removed" },
+])("hides the preview picker on empty Jobs for ineligible accounts %j", async change => {
+  board([]);
+  switchOn(false);
+  useSession.setState({ user: { ...previewOwner, ...change } });
+  await render(<HomeScreen />);
+  await screen.findByText("Nothing to do right now");
+  expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull();
+});
+
 function expectNoAllClear() {
+  expect(screen.queryByRole("button", { name: "Add a product" })).toBeNull();
   expect(screen.queryByText("All done for now")).toBeNull();
   expect(screen.queryByText("Nothing to do right now")).toBeNull();
 }

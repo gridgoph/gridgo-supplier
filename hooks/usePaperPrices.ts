@@ -11,7 +11,7 @@ import { actingContextKey, paperAccess, useSession } from "@/store/session";
 import { askConfirm, askPick } from "@/store/sheets";
 import { useToasts } from "@/store/toasts";
 
-const overview = "/paper-prices";
+const overview = "/paper-prices" satisfies Href;
 export function usePaperPrices(shopId: string, actor: string, editor: boolean, service?: Service) {
   const navigation = useNavigation();
   const checklist = useLocalSearchParams<{ checklist?: string }>().checklist === "1";
@@ -142,8 +142,7 @@ export function usePaperPrices(shopId: string, actor: string, editor: boolean, s
 
   function back() {
     if (router.canGoBack()) router.back();
-    else if (service) router.replace(overview);
-    else router.replace("/account");
+    else router.replace(service ? overview : "/account");
   }
 
   async function save() {
