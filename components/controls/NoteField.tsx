@@ -9,6 +9,7 @@ type Props = {
   placeholder: string;
   accessibilityLabel: string;
   maxLength?: number;
+  placeholderTextColor?: string;
 };
 
 /**
@@ -24,6 +25,7 @@ export function NoteField({
   placeholder,
   accessibilityLabel,
   maxLength = 240,
+  placeholderTextColor,
 }: Props) {
   const colors = useThemeColors();
   const remaining = maxLength - value.length;
@@ -34,7 +36,7 @@ export function NoteField({
         value={value}
         onChangeText={onChange}
         placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={placeholderTextColor ?? colors.textMuted}
         accessibilityLabel={accessibilityLabel}
         multiline
         maxLength={maxLength}

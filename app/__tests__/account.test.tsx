@@ -123,6 +123,9 @@ describe("the shop's account", () => {
     expect(router.push).toHaveBeenCalledWith("/paper-prices");
     await fireEvent.press(await screen.findByLabelText("Shop photos"));
     expect(router.push).toHaveBeenCalledWith("/shop-photos");
+    await fireEvent.press(screen.getByLabelText("Products"));
+    expect(router.push).toHaveBeenCalledWith("/preview-products");
+    expect(screen.getByText("Existing catalogue")).toBeTruthy();
   });
 
   it("leads with the shop and the person", async () => {

@@ -10,6 +10,9 @@ type Props = {
   accessibilityLabel: string;
   /** Picks the keyboard, autofill and capitalisation the field really needs. */
   kind?: "email" | "password" | "new-password" | "phone" | "name" | "text" | "code" | "count";
+  inputMode?: TextInputProps["inputMode"];
+  maxLength?: number;
+  placeholderTextColor?: string;
   onSubmit?: () => void;
   returnKeyType?: TextInputProps["returnKeyType"];
   editable?: boolean;
@@ -27,6 +30,9 @@ export function TextField({
   placeholder,
   accessibilityLabel,
   kind = "text",
+  inputMode,
+  maxLength,
+  placeholderTextColor,
   onSubmit,
   returnKeyType,
   editable = true,
@@ -41,14 +47,16 @@ export function TextField({
         onChangeText={onChange}
         editable={editable}
         placeholder={placeholder}
-        placeholderTextColor={colors.textMuted}
+        placeholderTextColor={placeholderTextColor ?? colors.textMuted}
         accessibilityLabel={accessibilityLabel}
         onSubmitEditing={onSubmit}
         returnKeyType={returnKeyType}
+        inputMode={inputMode}
+        maxLength={maxLength}
         autoCapitalize={CAPITALIZE[kind]}
         autoCorrect={kind === "text"}
         autoComplete={AUTOCOMPLETE[kind]}
-        keyboardType={KEYBOARD[kind]}
+        keyboardType={inputMode ? undefined : KEYBOARD[kind]}
         secureTextEntry={secure}
         textContentType={CONTENT_TYPE[kind]}
         className="gg-field"

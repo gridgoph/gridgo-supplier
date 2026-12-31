@@ -71,7 +71,7 @@ async function pickFiles(types: string[], multiple: boolean, limit = 0): Promise
 }
 
 /** Each selection owns its retry key and any in-flight transport. */
-export function useFileUpload(purpose: StoredFile["purpose"]) {
+export function useFileUpload(purpose: StoredFile["purpose"], { requireReady = false } = {}) {
   const [items, setItems] = useState<UploadItem[]>([]);
   const counter = useRef(0);
   const selections = useRef(new Map<string, Selection>());
@@ -107,7 +107,7 @@ export function useFileUpload(purpose: StoredFile["purpose"]) {
       const result = await uploadFile(item, purpose, (fraction) => {
         if (attempt.signal.aborted) return;
         patch(item.key, { progress: fraction, stage: fraction >= 1 ? "processing" : "uploading" });
-      }, { signal: attempt.signal });
+      }, { signal: attempt.signal, requireReady });
       if (!selections.current.has(item.key)) return;
 
       if (result.ok && !attempt.signal.aborted) {
@@ -120,7 +120,7 @@ export function useFileUpload(purpose: StoredFile["purpose"]) {
     } finally {
       selection.attempt = undefined;
     }
-  }, [patch, purpose]);
+  }, [patch, purpose, requireReady]);
 
   const accept = useCallback(async (inputs: UploadSource[], pickAgain: PickAgain, replaceKey?: string) => {
     if (!mounted.current || !inputs.length) return;
@@ -174,6 +174,7 @@ export function useFileUpload(purpose: StoredFile["purpose"]) {
   }, []);
 
   const takePhoto = useCallback(async () => accept(await capture(), capture), [accept, capture]);
+  const addImage = useCallback((source: UploadSource) => accept([source], () => pickGallery(false)), [accept]);
   const pickImage = useCallback(async () => accept(await pickGallery(false), () => pickGallery(false)), [accept]);
   const pickImages = useCallback(async (limit = 0) => (
     accept(await pickGallery(true, limit), () => pickGallery(false))
@@ -213,6 +214,7 @@ export function useFileUpload(purpose: StoredFile["purpose"]) {
   return {
     items,
     busy: isUploadBusy(items) || items.some((item) => item.stage === "idle"),
+    addImage,
     takePhoto,
     pickImage,
     pickDocument,

@@ -195,6 +195,59 @@ describe("preview productSelection and agreedTerms", () => {
     expect(jobRows).toContainEqual({ label: "Unit", value: "Whole job" });
   });
 
+  it("adds the total pieces to a pack line only when the pack count is known", () => {
+    const rows = (productSelection: ProductionItem["productSelection"]) => productionSpecRows({ ...previewBase, productSelection });
+    expect(rows({ name: "Stickers", mode: "pack", quantity: 30, packQty: 50 })).toEqual([
+      { label: "Product", value: "Stickers" },
+      { label: "Quantity", value: "30" },
+      { label: "Unit", value: "Per pack" },
+      { label: "Pack size", value: "50 per pack" },
+      { label: "Total pieces", value: "1,500" },
+    ]);
+    for (const selection of [
+      { name: "Stickers", mode: "pack", quantity: 3 },
+      { name: "Stickers", mode: "pack", packQty: 50 },
+      { name: "Stickers", mode: "pack", quantity: Number.MAX_SAFE_INTEGER, packQty: 50 },
+      { name: "Stickers", mode: "each", quantity: 3 },
+    ]) expect(rows(selection).some((row) => row.label === "Total pieces")).toBe(false);
+    expect(productionSpecRows({ ...item, pricingUnit: "per_pack", packageQty: 50 }).some((row) => row.label === "Total pieces")).toBe(false);
+  });
+
+  it.each([
+    ["set", "Per set", "1 set", "8 sets"],
+    ["sets", "Per set", "1 set", "8 sets"],
+    ["Gift boxes", "Per Gift box", "1 Gift box", "8 Gift boxes"],
+    ["COPIES", "Per COPY", "1 COPY", "8 COPIES"],
+    ["glass", "Per glass", "1 glass", "8 glass"],
+    ["lanyards", "lanyards", "1 lanyards", "8 lanyards"],
+    ["set of 3 cards", "Per set of 3 cards", "1 set of 3 cards", "8 set of 3 cards"],
+    ["box of cards", "Per box of cards", "1 box of cards", "8 box of cards"],
+    ["Bundle OF assorted lanyards", "Per Bundle OF assorted lanyards", "1 Bundle OF assorted lanyards", "8 Bundle OF assorted lanyards"],
+    ["A4 sheets", "Per A4 sheets", "1 A4 sheets", "8 A4 sheets"],
+    ["constructor", "Per constructor", "1 constructor", "8 constructor"],
+  ])("words the custom unit %s", (unit, per, one, many) => {
+    const line = (quantity: number): ProductionItem => ({ ...previewBase, productSelection: { name: "Kit", mode: "unit", quantity, unit } });
+    expect(productionSpecRows(line(8))).toContainEqual({ label: "Unit", value: per });
+    expect(orderFallbackQuantityLabel({ quantity: 1, productionItems: [line(1)] })).toBe(one);
+    expect(orderFallbackQuantityLabel({ quantity: 1, productionItems: [line(8)] })).toBe(many);
+  });
+
+  it("adds up several handoff lines only when every line counts pieces", () => {
+    const line = (productSelection?: ProductionItem["productSelection"]): ProductionItem => ({ ...previewBase, productSelection });
+    const packs = line({ name: "Stickers", mode: "pack", quantity: 3, packQty: 50 });
+    const shirts = line({ name: "Shirts", mode: "each", quantity: 12 });
+    const label = (...productionItems: ProductionItem[]) => orderFallbackQuantityLabel({ quantity: 1, productionItems });
+    expect(label(packs, shirts)).toBe("162 pieces");
+    expect(label(shirts, shirts)).toBe("24 pieces");
+    expect(label(line({ name: "Kits", mode: "unit", unit: "sets", quantity: 8 }), shirts)).toBeNull();
+    expect(label(line({ name: "Stickers", mode: "pack", quantity: 3 }), shirts)).toBeNull();
+    expect(label(line({ name: "Shirts", mode: "each" }), shirts)).toBeNull();
+    expect(label(line(), shirts)).toBeNull();
+    expect(label(line({}))).toBeNull();
+    // No selection: several ordinary lines keep the order's own quantity.
+    expect(orderFallbackQuantityLabel({ quantity: 520, productionItems: [item, item] })).toBe("520");
+  });
+
   it("renders Ask written structuredSpec.size alongside a different Size choice, distinguishes colliding Placement/Use groups, and omits Unit", () => {
     const askDiff: ProductionItem = {
       ...previewBase,

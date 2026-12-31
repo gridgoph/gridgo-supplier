@@ -56,7 +56,7 @@ import { shopAccountKey } from "@/lib/shopContext";
 import { useAppUpdate } from "@/store/appUpdate";
 import { legalGateFor, useLegalConsent } from "@/store/legalConsent";
 import { usePushPrompt } from "@/store/pushPrompt";
-import { canRunShop, designPreview, paperAccess, previewFloor, shopCodeAccess, isMatchable, isShopOwner, isSignedIn, isVerifiedShop, useSession, verifyLater } from "@/store/session";
+import { canRunShop, designPreview, paperAccess, previewFloor, productPreviewOwner, shopCodeAccess, isMatchable, isShopOwner, isSignedIn, isVerifiedShop, useSession, verifyLater } from "@/store/session";
 import "@/store/shopWorker";
 import { useWorkerAutoLock } from "@/hooks/useWorkerAutoLock";
 
@@ -247,6 +247,7 @@ function RootStack({ introDone }: { introDone: boolean }) {
   const hasFloorPreview = useSession(previewFloor) !== null;
   const hasPaper = useSession(paperAccess) !== null;
   const hasShopSetup = useSetupShop() !== null;
+  const canPreviewProducts = useSession(productPreviewOwner) !== null;
   const hasShopCode = useSession(shopCodeAccess) !== null;
   // Owners and Managers run the team, the hours and the products; a Manager
   // never reaches Money (gridgo-api docs/SHOP_TEAM_API.md, report F315793B).
@@ -648,6 +649,15 @@ function RootStack({ introDone }: { introDone: boolean }) {
         <Stack.Screen name="shop-photos" options={{ title: "Shop photos", headerBackButtonDisplayMode: "minimal" }} />
       </Stack.Protected>
 
+      {/* Preview owners may declare their first service before matching opens. */}
+      <Stack.Protected guard={floorOpen && owner && (matchable || canPreviewProducts)}>
+        <Stack.Screen name="services" options={{ headerShown: false }} />
+      </Stack.Protected>
+
+      <Stack.Protected guard={floorOpen && owner && canPreviewProducts}>
+        <Stack.Screen name="preview-products" options={{ title: "Products", headerShown: false }} />
+      </Stack.Protected>
+
       <Stack.Protected guard={floorOpen && owner && verified && hasShopCode}>
         <Stack.Screen name="shop-qr" options={{ headerShown: false }} />
         <Stack.Screen name="shop-sign" options={{ headerShown: false }} />
@@ -848,8 +858,6 @@ function RootStack({ introDone }: { introDone: boolean }) {
             headerBackButtonDisplayMode: "minimal",
           }}
         />
-        {/* The catalogue draws its own headers for the list and one category. */}
-        <Stack.Screen name="services" options={{ headerShown: false }} />
         <Stack.Protected guard={__DEV__}>
           <Stack.Screen
             name="design-system"

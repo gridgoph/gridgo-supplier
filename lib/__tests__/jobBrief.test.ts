@@ -55,6 +55,21 @@ describe("job brief summaries", () => {
     expect(mockupSummary(order({ productionItems: items }))).toEqual({ summary: "1 reference picture", empty: false });
   });
 
+  it("adds packs up as the pieces inside them, and gives no count when the lines are not all pieces", () => {
+    const line = (id: string, productSelection?: object) => ({
+      id, itemName: "Prints", quantity: 1, pricingUnit: "whole_job", packageQty: null, measurement: null, structuredSpec: {}, options: [],
+      artworkFileId: null, mockupFileId: null, ...(productSelection ? { productSelection } : {}),
+    });
+    const packs = line("l1", { name: "Stickers", mode: "pack", quantity: 3, packQty: 50 });
+    const shirts = line("l2", { name: "Shirts", mode: "each", quantity: 12 });
+    const summary = (...productionItems: ReturnType<typeof line>[]) => makeSummary(order({ productionItems }));
+    expect(summary(packs, shirts)).toBe("2 items · 162 pieces");
+    expect(summary(line("l1", { name: "Stickers", mode: "pack", quantity: 3 }), shirts)).toBe("2 items");
+    expect(summary(line("l1", { name: "Kits", mode: "unit", unit: "sets", quantity: 8 }), shirts)).toBe("2 items");
+    expect(summary(line("l1"), shirts)).toBe("2 items");
+    expect(summary(packs)).toBe("3 packs × Stickers · 50 per pack");
+  });
+
   it("counts a design link as artwork, and says when it is the only artwork", () => {
     const link = { formatCode: "canva_link", url: "https://www.canva.com/design/ABC/view" };
     const item = { id: "l1", itemName: "Flyers", quantity: 500, pricingUnit: null, packageQty: null, measurement: null, structuredSpec: {}, options: [], artworkFileId: null, mockupFileId: null, artworkLinks: [link] };

@@ -47,6 +47,9 @@ const CONTROLS = "components/controls";
  * height while the address field can move into view.
  */
 const HANDLED_BY_ITS_CALLERS = [
+  "components/previewProducts/Controls.tsx",
+  "components/previewProducts/Prices.tsx",
+  "components/previewProducts/Preparation.tsx",
   "components/ConversationDetails.tsx",
   "components/PriceTalk.tsx",
   "components/ShopLocationPicker.tsx",
@@ -157,6 +160,13 @@ const CALLER_CHECKS: { component: string; users: RegExp; least: number }[] = [
 const OWN_NUMBER_PAD = ["components/express/PinHandOver.tsx"];
 
 describe("every field a shop types into sits in a keyboard-aware surface", () => {
+  it("wraps each product editor step in the shared keyboard-aware page", () => {
+    const source = (file: string) => fs.readFileSync(path.join(ROOT, file), "utf8");
+    expect(source("components/previewProducts/Visit.tsx")).toContain("<FormScrollView");
+    for (const file of ["components/previewProducts/Editor.tsx", "app/preview-products/pick.tsx", "app/preview-products/copy.tsx"]) {
+      expect(source(file)).toContain("<PageShell");
+    }
+  });
   const files = [
     ...sourceFiles(path.join(ROOT, "app")),
     ...sourceFiles(path.join(ROOT, "components")),

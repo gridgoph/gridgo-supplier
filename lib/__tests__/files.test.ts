@@ -309,6 +309,20 @@ describe("large uploads", () => {
     expect(native).toHaveBeenCalledTimes(1);
   });
 
+  it("requires a ready catalogue photo when the product editor asks for confirmation", async () => {
+    const upload = () => uploadFile(item(), "catalog_item_photo", jest.fn(), { requireReady: true });
+    const file = { fileId: "photo", state: "ready", purpose: "catalog_item_photo" };
+    for (const invalid of [{ fileId: "photo" }, { ...file, state: "checking" }, { ...file, purpose: "artwork" }]) {
+      task(async () => response(201, { file: invalid }));
+      await expect(upload()).resolves.toMatchObject({ ok: false });
+    }
+    task(async () => response(201, { file }));
+    await expect(upload()).resolves.toEqual({ ok: true, fileId: "photo" });
+    expect(native).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({
+      headers: expect.objectContaining({ "X-GRIDGO-Role": "supplier" }),
+    }));
+  });
+
   it("keeps the DOCX artwork limit at 16 MiB", async () => {
     task(async () => response());
     const fileName = "artwork.docx";

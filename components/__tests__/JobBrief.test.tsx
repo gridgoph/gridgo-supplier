@@ -396,3 +396,20 @@ it("shows accepted Ask agreedTerms and structuredSpec.size alongside colliding c
   expect(screen.queryByText("Custom quote")).toBeNull();
   expect(screen.queryByText(/whole job/i)).toBeNull();
 });
+
+it("totals the packs in What to make and keeps every choice in full once open", async () => {
+  const cut = "Round corners with a white border on every sticker and a peel tab on the left side";
+  const packs = order({
+    title: "Stickers", quantity: 3,
+    productionItems: [{
+      id: "line", itemName: "Stickers", quantity: 3, pricingUnit: "whole_job", packageQty: 50, measurement: null,
+      structuredSpec: {}, options: [], artworkFileId: null, mockupFileId: null,
+      productSelection: { name: "Stickers", mode: "pack", quantity: 3, packQty: 50, choices: [{ group: "Cut", name: cut }] },
+    }],
+  });
+  await render(<JobBrief order={packs} sections={["make"]} defaultOpen="make" />);
+  expect(screen.getByText("50 per pack")).toBeTruthy();
+  expect(screen.getByText("Total pieces")).toBeTruthy();
+  expect(screen.getByText("150")).toBeTruthy();
+  expect(screen.getByText(cut).props.numberOfLines).toBeUndefined();
+});
