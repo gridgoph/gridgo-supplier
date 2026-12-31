@@ -71,6 +71,9 @@ export const TAB_BAR_MIN_BOTTOM_GAP = 8;
 /** One outline size for every destination, so the row is one set. */
 export const TAB_ICON_SIZE = 24;
 
+/** The preview stickers carry more detail than an outline, so they draw larger. */
+export const SHOP_TAB_ICON_SIZE = 32;
+
 export type TabBarMetrics = {
   /** The content row, above whatever the platform reserves below it. */
   columnHeight: number;
@@ -94,6 +97,25 @@ export function tabBarMetrics(platformOS: string): TabBarMetrics {
 }
 
 export const TAB_BAR_METRICS = tabBarMetrics(Platform.OS);
+
+/**
+ * The preview bar: the same row height, with the larger sticker's 8dp taken
+ * from inside it. Labels stay where they are.
+ */
+export function shopTabBarMetrics(platformOS: string): TabBarMetrics {
+  const metrics = tabBarMetrics(platformOS);
+  // 6 + 32 icon + 0 + 16 label + 3 = 57. The artwork has its own air inside the
+  // 32pt box, so it still clears the hairline and the label.
+  if (platformOS === "ios") return { ...metrics, itemPaddingTop: 6, itemGap: 0 };
+  // 12 + 32 icon + 4 + 16 label + 16 = 80, which the container already had room for.
+  return metrics;
+}
+
+/**
+ * The preview badge's corner inside the 32dp icon box. Pinned by its left edge,
+ * so "9+" grows away from the speech bubbles, and low enough to stay in the bar.
+ */
+export const SHOP_TAB_BADGE_OFFSET = { left: 25, top: -4 };
 
 /**
  * What sits below the content row: the platform's own inset where there is
@@ -144,7 +166,7 @@ const ICONS: Record<BarTabName, LucideIcon> = {
  *
  * The heights themselves are in the geometry note above this file's metrics.
  *
- * Column content is icon (24) + `itemGap` + label (16) inside the platform's
+ * Column content is icon (24, or 32 in the preview) + `itemGap` + label (16) inside the platform's
  * own item padding, bottom-aligned; on Android the residual slack inside the
  * 80dp container sits above the icon. The 44dp touch floor is exceeded on both.
  *
@@ -254,6 +276,7 @@ function TabItem({ name, label, focused, badge, onPress }: TabItemProps) {
   const colors = useThemeColors();
   const Icon = ICONS[name];
   const preview = useContext(PreviewBrand);
+  const metrics = preview ? shopTabBarMetrics(Platform.OS) : TAB_BAR_METRICS;
 
   return (
     <Pressable
@@ -266,27 +289,34 @@ function TabItem({ name, label, focused, badge, onPress }: TabItemProps) {
       // scales under dynamic type; never a rigid h-13, which clipped it.
       className="min-w-0 flex-1 items-center justify-end"
       style={{
-        minHeight: TAB_BAR_METRICS.columnHeight,
-        paddingTop: TAB_BAR_METRICS.itemPaddingTop,
-        paddingBottom: TAB_BAR_METRICS.itemPaddingBottom,
-        rowGap: TAB_BAR_METRICS.itemGap,
+        minHeight: metrics.columnHeight,
+        paddingTop: metrics.itemPaddingTop,
+        paddingBottom: metrics.itemPaddingBottom,
+        rowGap: metrics.itemGap,
       }}
     >
       {({ pressed }) => (
         <>
           <View className={pressed ? "opacity-60" : undefined}>
             {preview ? (
-              <ShopTabIcon name={name} focused={focused} size={TAB_ICON_SIZE} />
+              <ShopTabIcon name={name} focused={focused} size={SHOP_TAB_ICON_SIZE} />
             ) : (
               <Icon size={TAB_ICON_SIZE} strokeWidth={2} color={focused ? colors.textPrimary : colors.textMuted} />
             )}
             {badge > 0 ? (
               <View
-                className="absolute -right-2 -top-1.5 h-4 min-w-4 items-center justify-center rounded-pill bg-error px-1"
+                className={`absolute ${preview ? "" : "-right-2 -top-1.5 "}h-4 min-w-4 items-center justify-center rounded-pill bg-error px-1`}
+                style={preview ? SHOP_TAB_BADGE_OFFSET : undefined}
                 testID="tab-badge-messages"
                 aria-hidden
               >
-                <Text className="text-nav font-bold" style={{ color: colors.errorOn, includeFontPadding: false }}>
+                <Text
+                  // The tab already says the count aloud. Held to 1.2 in the
+                  // preview, where "9+" would otherwise reach the next column.
+                  maxFontSizeMultiplier={preview ? 1.2 : undefined}
+                  className="text-nav font-bold"
+                  style={{ color: colors.errorOn, includeFontPadding: false }}
+                >
                   {badge > 9 ? "9+" : String(badge)}
                 </Text>
               </View>

@@ -2,13 +2,17 @@ import { PreviewBrand } from "@/components/PreviewWordmark";
 import type { BottomTabBarProps } from "expo-router/js-tabs";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import type { ReactElement } from "react";
+import { Platform } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import {
   GridgoTabBar,
+  SHOP_TAB_BADGE_OFFSET,
+  SHOP_TAB_ICON_SIZE,
   TAB_BAR_METRICS,
   TAB_BAR_MIN_BOTTOM_GAP,
   TAB_ICON_SIZE,
+  shopTabBarMetrics,
   tabBarMetrics,
   tabBarPaddingBottom,
 } from "@/components/GridgoTabBar";
@@ -71,6 +75,7 @@ describe("GridgoTabBar", () => {
     navigate.mockClear();
     emit.mockClear();
     useAlertsStore.setState({ unreadCount: 0 });
+    useShopInboxStore.setState({ unreadCount: 0 });
   });
 
   it("uses the five shop stickers only in the preview bar", async () => {
@@ -79,6 +84,87 @@ describe("GridgoTabBar", () => {
     await view.rerender(<GridgoTabBar {...tabBarProps(1)} />);
     expect(screen.queryByTestId("shop-tab-messages")).toBeNull();
     await view.unmount();
+  });
+
+  describe("preview sticker size", () => {
+    const hidden = { includeHiddenElements: true };
+    const staffProps = {
+      state: { index: 0, routes: ["home", "messages", "team"].map((name) => ({ key: name, name })) },
+      navigation: { emit, navigate },
+    } as unknown as BottomTabBarProps;
+
+    afterEach(() => jest.restoreAllMocks());
+
+    it.each(["ios", "android"])("keeps the %s row and label where they were around a 32dp icon", (os) => {
+      const before = tabBarMetrics(os);
+      const m = shopTabBarMetrics(os);
+      expect(SHOP_TAB_ICON_SIZE).toBe(32);
+      expect(TAB_ICON_SIZE).toBe(24);
+      expect(m.columnHeight).toBe(before.columnHeight);
+      expect(m.itemPaddingBottom).toBe(before.itemPaddingBottom);
+      expect(m.itemPaddingTop + SHOP_TAB_ICON_SIZE + m.itemGap + 16 + m.itemPaddingBottom).toBe(m.columnHeight);
+    });
+
+    it.each([
+      ["ios", "Owner", 5],
+      ["ios", "Staff", 3],
+      ["android", "Owner", 5],
+      ["android", "Staff", 3],
+    ] as const)("draws every %s sticker at 32dp for %s", async (os, who, count) => {
+      jest.replaceProperty(Platform, "OS", os);
+      useShopInboxStore.setState({ unreadCount: 12 });
+      const props = who === "Staff" ? staffProps : tabBarProps(0);
+      await renderInSafeArea(<PreviewBrand value><GridgoTabBar {...props} /></PreviewBrand>);
+
+      const icons = screen.getAllByTestId(/^shop-tab-/);
+      expect(icons).toHaveLength(count);
+      for (const icon of icons) expect(flattenStyle(icon.props.style)).toMatchObject({ width: 32, height: 32 });
+      const tab = screen.getByRole("tab", { name: "Messages, 12 unread" });
+      const m = shopTabBarMetrics(os);
+      expect(flattenStyle(tab.props.style)).toMatchObject({
+        minHeight: tabBarMetrics(os).columnHeight,
+        paddingTop: m.itemPaddingTop,
+        rowGap: m.itemGap,
+      });
+      expect(screen.getByText("9+", hidden).props.maxFontSizeMultiplier).toBe(1.2);
+      expect(flattenStyle(screen.getByTestId("tab-badge-messages", hidden).props.style)).toMatchObject(SHOP_TAB_BADGE_OFFSET);
+      await fireEvent.press(tab);
+      expect(navigate).toHaveBeenCalledWith("messages");
+    });
+
+    it("leaves the ordinary badge where it was", async () => {
+      useShopInboxStore.setState({ unreadCount: 3 });
+      await renderInSafeArea(<GridgoTabBar {...tabBarProps(0)} />);
+      const badge = screen.getByTestId("tab-badge-messages", hidden);
+      expect(badge.props.className).toContain("-right-2 -top-1.5");
+      expect(badge.props.style).toBeUndefined();
+    });
+
+    it("keeps the badge inside the bar and its column, and off the speech bubbles", () => {
+      const badge = 16;
+      const { left, top } = SHOP_TAB_BADGE_OFFSET;
+      for (const os of ["ios", "android"]) {
+        // More than the 1dp hairline at the top of the bar.
+        expect(shopTabBarMetrics(os).itemPaddingTop + top).toBeGreaterThan(1);
+      }
+      // "9+" at its largest is about 23dp wide; five columns on a 320dp phone are 64dp each.
+      expect(left + 23).toBeLessThanOrEqual(SHOP_TAB_ICON_SIZE + (320 / 5 - SHOP_TAB_ICON_SIZE) / 2);
+
+      // Top-right corners of the two bubbles in ShopTabIcon, as [start, control, end] in its 36-unit box.
+      const corners = [
+        [[19, 5], [26, 5], [26, 12]],
+        [[27, 13], [33, 13], [33, 19]],
+      ];
+      const scale = SHOP_TAB_ICON_SIZE / 36;
+      const reach = badge / 2 + (2.4 / 2) * scale;
+      for (const [a, b, c] of corners) {
+        for (let t = 0; t <= 1; t += 0.05) {
+          const at = (k: number) => ((1 - t) ** 2 * a[k] + 2 * t * (1 - t) * b[k] + t * t * c[k]) * scale;
+          const gap = Math.hypot(at(0) - (left + badge / 2), at(1) - (top + badge / 2)) - reach;
+          expect(gap).toBeGreaterThan(1);
+        }
+      }
+    });
   });
 
   it("labels every place, including Money", async () => {
