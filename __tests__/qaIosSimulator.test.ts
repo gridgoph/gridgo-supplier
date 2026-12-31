@@ -3,6 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSyn
 import { tmpdir } from "os";
 import { join } from "path";
 
+import { clerkPublishableKey } from "@/lib/clerk";
 import { authDoorOpen, launchHref } from "@/lib/launch";
 import { useSession } from "@/store/session";
 
@@ -80,7 +81,18 @@ describe("the simulator scripts", () => {
     const text = files.map((entry) => readFileSync(join(entry.parentPath, entry.name), "utf8")).join("\n") + workflow;
     expect(text).not.toMatch(/[ps]k_(test|live)_[A-Za-z0-9]/);
     expect(text.match(/https?:\/\/[^\s"'`)]+/g)).toEqual(["https://api.qa.invalid"]);
-    expect(script).toContain("'clerk.qa.invalid$' | base64");
+  });
+
+  it("make a sign-in key the release app accepts, for a host that cannot exist", () => {
+    // The script's own line, run as it is, then the check the app makes at launch.
+    const line = /^ *(EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY=.+)$/m.exec(script)![1];
+    const run = spawnSync("bash", ["-euo", "pipefail", "-c", `${line}\nprintf '%s' "$EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY"`], {
+      encoding: "utf8",
+      env: { PATH: process.env.PATH } as unknown as NodeJS.ProcessEnv,
+    });
+    expect(run.status).toBe(0);
+    expect(clerkPublishableKey(run.stdout, false)).toBe(run.stdout);
+    expect(Buffer.from(run.stdout.replace("pk_live_", ""), "base64").toString()).toMatch(/^[a-z0-9.]+\.invalid\$$/);
   });
 
   it("leave the simulator's settings, launching and tapping to the Xcode tests", () => {

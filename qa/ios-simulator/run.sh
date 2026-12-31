@@ -42,8 +42,9 @@ build() {
   [ ! -d node_modules/expo-updates ] || fail "this app gained over-the-air updates; turn them off here first"
   # Made up, not a credential: the format wraps a host name, and this host is
   # on the reserved .invalid domain. Release builds refuse any other prefix.
+  # The app also refuses "=", so the host's length must need no base64 padding.
   export EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY
-  EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_live_$(printf '%s' 'clerk.qa.invalid$' | base64)"
+  EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY="pk_live_$(printf '%s' 'clerk.qa1.invalid$' | base64)"
   export EXPO_PUBLIC_API_URL="$api"
   export EXPO_NO_DOTENV=1 EXPO_NO_TELEMETRY=1 COCOAPODS_DISABLE_STATS=true
 
