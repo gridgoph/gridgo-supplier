@@ -155,7 +155,7 @@ it("keeps the regular GO colour and uses the tester yellow only when selected", 
 });
 
 
-it("keeps yellow GO as lettering on the yellow intro", async () => {
+it("keeps yellow GO as lettering on the yellow shop sign", async () => {
   const { PreviewBrand, WordmarkGo } = jest.requireActual("@/components/PreviewWordmark");
   await render(<PreviewBrand value><WordmarkGo onYellow /></PreviewBrand>);
   const go = StyleSheet.flatten(screen.getByTestId("wordmark-go").props.style);

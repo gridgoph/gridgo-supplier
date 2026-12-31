@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { BrandIntro } from "@/components/BrandIntro";
+import { PreviewBrand } from "@/components/PreviewWordmark";
 
 /**
  * The opening is motion, and motion is not what a test can read. What it can
@@ -10,7 +11,7 @@ import { BrandIntro } from "@/components/BrandIntro";
  * dismissed is the one way this could keep someone out of the app.
  */
 
-function renderIntro(onDone: () => void = jest.fn()) {
+function renderIntro(onDone: () => void = jest.fn(), preview = false) {
   return render(
     <SafeAreaProvider
       initialMetrics={{
@@ -18,7 +19,7 @@ function renderIntro(onDone: () => void = jest.fn()) {
         insets: { top: 47, left: 0, right: 0, bottom: 34 },
       }}
     >
-      <BrandIntro onDone={onDone} />
+      <PreviewBrand value={preview}><BrandIntro onDone={onDone} /></PreviewBrand>
     </SafeAreaProvider>,
   );
 }
@@ -37,6 +38,15 @@ describe("BrandIntro", () => {
   it("names which of the three apps just opened", async () => {
     await renderIntro();
     expect(screen.getByText("SUPPLIER")).toBeTruthy();
+  });
+
+  it.each([false, true])("letters GRIDGO in the same two dark tones for every shop (preview: %s)", async (preview) => {
+    await renderIntro(jest.fn(), preview);
+    const hidden = { includeHiddenElements: true };
+    expect(screen.getByText(/^GRID/, hidden).props.className).toContain("text-action-yellow-on");
+    const go = screen.getByText("GO", hidden);
+    expect(go.props.className).toBe("text-action-yellow-on-muted");
+    expect(go.props.style).toBeUndefined();
   });
 
   // Presses last: a second render in this file after one comes back empty
