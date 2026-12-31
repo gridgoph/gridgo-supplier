@@ -35,7 +35,7 @@ type Props = {
  * The job's name gets the full width of the row rather than competing with the
  * status chip for it — a title clipped to "School event flye…" is not something
  * a shop can pick out of a day. Time anchors the left edge, the status and the
- * spec sit underneath.
+ * spec sit underneath. On a preview product the next step has a line of its own.
  *
  * A row is a destination, never an action — accepting or advancing a job always
  * happens on that job's own screen.
@@ -44,6 +44,8 @@ export function JobRow({ job, now = new Date(), onPress }: Props) {
   const status = presentJobStatus(job);
   const urgency = deadlineUrgency(stillDue(job) ? shopDueAt(job) : null, now);
   const next = primaryAction(job);
+  // Preview selections carry the long specs. Every other row keeps its layout and spoken label.
+  const preview = hasProductSelection(job);
   const time = formatDeadlineTime(shopDueAt(job));
   const late = urgency.level === "overdue";
   const express = isExpressOrder(job);
@@ -80,7 +82,7 @@ export function JobRow({ job, now = new Date(), onPress }: Props) {
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${job.title}, ${orderReferenceSpoken(job.id) ?? `order ${job.id}`}, ${status.label}${late ? ", late" : ""}${express ? ", Express" : ""}${sampleTag ? `, ${SAMPLE_TAG_LABEL[sampleTag]}` : ""}`}
+      accessibilityLabel={`${job.title}, ${orderReferenceSpoken(job.id) ?? `order ${job.id}`}, ${status.label}${late ? ", late" : ""}${express ? ", Express" : ""}${sampleTag ? `, ${SAMPLE_TAG_LABEL[sampleTag]}` : ""}${preview && next ? `, next: ${next.label}` : ""}`}
       className={`gg-touch ${stacked ? "gap-1.5" : "flex-row items-start gap-3"} rounded-field border border-outline bg-surface px-3 py-3`}
       testID="job-row"
       style={({ pressed }) => (pressed ? { opacity: 0.7 } : undefined)}
@@ -121,10 +123,12 @@ export function JobRow({ job, now = new Date(), onPress }: Props) {
           {group ? <GroupOrderChip group={group} /> : null}
           {sampleTag ? <SampleTagChip tag={sampleTag} /> : null}
           <Text className="min-w-0 flex-1 text-caption text-text-muted" numberOfLines={1}>
-            {hasProductSelection(job) ? orderSpecSummary(job) : `${job.quantity} × ${job.size || "size not set"}`}
-            {next ? ` · ${next.label}` : ""}
+            {preview ? orderSpecSummary(job) : `${job.quantity} × ${job.size || "size not set"}`}
+            {!preview && next ? ` · ${next.label}` : ""}
           </Text>
         </View>
+        {/* On its own line: after a long spec it was the part cut off the end. */}
+        {preview && next ? <Text className="text-caption text-text-secondary">{next.label}</Text> : null}
       </View>
     </Pressable>
   );

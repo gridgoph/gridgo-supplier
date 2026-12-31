@@ -15,7 +15,7 @@ import { pickupChatOf } from "@/lib/pickupChat";
 import { progressPhotoSummary, showsProgressPhotos } from "@/lib/productionPhoto";
 import { refundStanding } from "@/lib/refund";
 import { unreleasedMinor } from "@/lib/payout";
-import { itemOrderedQuantity, orderProductionItems, previewSelectionHighlights, readableSpec, readProductSelection } from "@/lib/productionSpecs";
+import { hasProductSelection, itemOrderedQuantity, orderProductionItems, orderSelectedPieces, previewSelectionHighlights, readableSpec, readProductSelection } from "@/lib/productionSpecs";
 import { printLayoutFacts, PRINT_LAYOUT_LABEL } from "@/lib/printLayout";
 import { exactColourCount } from "@/lib/colorTargets";
 import { VOUCHER_CASH_ON_HOLD, voucherCashBlocked } from "@/lib/voucherCashBlocked";
@@ -146,6 +146,11 @@ export function makeSummary(order: BriefOrder): string {
   // Named colours are agreed spec the shop must match; a closed row says they are there.
   const named = exactColourCount(items);
   const colours = named ? ` · ${plural(named, "exact colour", "exact colours")}` : "";
+  if (items.length > 1 && hasProductSelection(order)) {
+    // Packs count as the pieces inside them; lines that do not add up to pieces give no count.
+    const pieces = orderSelectedPieces(order);
+    return `${plural(items.length, "item", "items")}${pieces != null ? ` · ${plural(pieces, "piece", "pieces")}` : ""}${colours}${noted}`;
+  }
   if (items.length > 1) {
     const quantities = items.map((item) => itemOrderedQuantity(item));
     if (quantities.every((count): count is number => count != null)) {

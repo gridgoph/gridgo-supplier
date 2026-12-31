@@ -67,6 +67,40 @@ export type NormalizedAgreedTerms = {
   recommendedOptions: string | null;
 };
 
+/** Units shops commonly type, singular to plural. Anything else keeps the shop's own words. */
+const UNIT_PLURALS: Record<string, string> = {
+  bag: "bags", book: "books", booklet: "booklets", bottle: "bottles", box: "boxes", bundle: "bundles", card: "cards",
+  carton: "cartons", copy: "copies", dozen: "dozens", item: "items", kit: "kits", pack: "packs", pad: "pads", page: "pages",
+  pair: "pairs", piece: "pieces", ream: "reams", roll: "rolls", set: "sets", sheet: "sheets", unit: "units",
+};
+const UNIT_SINGULARS = Object.fromEntries(Object.entries(UNIT_PLURALS).map(([one, many]) => [many, one]));
+
+/** "set of 3 cards" or "box of cards": the last word is not the unit, so the wording stays as typed. */
+function describesUnit(unit: string): boolean {
+  return /\d|\bof\b/i.test(unit);
+}
+
+/** The shop's unit with its last word made singular or plural, or null when that word is not a known unit. */
+function inflectUnit(unit: string, plural: boolean): string | null {
+  if (describesUnit(unit)) return null;
+  const last = /[a-z]+$/i.exec(unit)?.[0];
+  if (!last) return null;
+  const word = last.toLowerCase();
+  const one = Object.hasOwn(UNIT_PLURALS, word) ? word : Object.hasOwn(UNIT_SINGULARS, word) ? UNIT_SINGULARS[word] : null;
+  if (!one) return null;
+  const next = plural ? UNIT_PLURALS[one] : one;
+  if (next === word) return unit;
+  const cased = last === last.toUpperCase() ? next.toUpperCase() : last[0] + next.slice(1);
+  return unit.slice(0, -last.length) + cased;
+}
+
+/** "Per set" for "set" or "sets". An unknown word that looks plural is shown as typed. */
+function perUnitLabel(unit: string): string {
+  const one = inflectUnit(unit, false);
+  if (one) return `Per ${one}`;
+  return !describesUnit(unit) && /[^s]s$/i.test(unit) ? unit : `Per ${unit}`;
+}
+
 function selectionUnitLabel(mode: string | null, unit: string | null): string | null {
   const shortUnit = displayMeasureUnit(unit);
   switch (mode) {
@@ -82,7 +116,7 @@ function selectionUnitLabel(mode: string | null, unit: string | null): string | 
       if (shortUnit === "ft") return "Per foot";
       return unit ? `Per ${unit}` : "Per length";
     case "unit":
-      return unit ? `Per ${unit}` : "Per unit";
+      return unit ? perUnitLabel(unit) : "Per unit";
     case "job":
       return "Whole job";
     case "ask":
@@ -213,10 +247,12 @@ export function productListingDescription(item: Pick<ProductionItem, "productSel
  * stored `productSelection` and returns null if no reliable count is present.
  */
 export function orderFallbackQuantityLabel(order: Pick<Order, "quantity" | "productionItems">): string | null {
+  const items = order.productionItems ?? [];
   if (!hasProductSelection(order)) {
+    // An unreadable selection still marks a preview line, whose quantity may be a placeholder.
+    if (items.some((item) => item.productSelection != null)) return null;
     return typeof order.quantity === "number" && Number.isFinite(order.quantity) ? String(order.quantity) : null;
   }
-  const items = order.productionItems ?? [];
   if (items.length === 1) {
     const selection = readProductSelection(items[0]);
     if (selection) {
@@ -226,20 +262,15 @@ export function orderFallbackQuantityLabel(order: Pick<Order, "quantity" | "prod
         return selection.packQty != null ? `${packs} (${selection.packQty} per pack)` : packs;
       }
       if (selection.mode === "unit" && selection.unit) {
-        return `${selection.quantity.toLocaleString("en-PH")} ${selection.unit}`;
+        const unit = inflectUnit(selection.unit, selection.quantity !== 1) ?? selection.unit;
+        return `${selection.quantity.toLocaleString("en-PH")} ${unit}`;
       }
       return selection.quantity.toLocaleString("en-PH");
     }
   }
-  const counts = items.map((item) => {
-    const selection = readProductSelection(item);
-    if (selection?.mode === "pack") return null;
-    return itemOrderedQuantity(item);
-  });
-  if (counts.length && counts.every((count): count is number => count != null)) {
-    return counts.reduce((sum, count) => sum + count, 0).toLocaleString("en-PH");
-  }
-  return null;
+  // Several lines add up only when every one is known to count pieces.
+  const pieces = orderSelectedPieces(order);
+  return pieces == null ? null : `${pieces.toLocaleString("en-PH")} ${pieces === 1 ? "piece" : "pieces"}`;
 }
 
 /**
@@ -320,6 +351,8 @@ function previewSelectionRows(item: ProductionItem, selection: NormalizedProduct
   const unitLabel = selectionUnitLabel(selection.mode, selection.unit);
   if (unitLabel) rows.push({ label: "Unit", value: unitLabel });
   if (selection.packQty != null) rows.push({ label: "Pack size", value: `${selection.packQty} per pack` });
+  const packPieces = selection.mode === "pack" ? orderSelectedPieces({ productionItems: [item] }) : null;
+  if (packPieces != null) rows.push({ label: "Total pieces", value: packPieces.toLocaleString("en-PH") });
   if (selection.size) rows.push({ label: "Size", value: specName(selection.size) });
   if (selection.material) rows.push({ label: "Material", value: specName(selection.material) });
   if (selection.widthMilli != null) rows.push({ label: "Width", value: formatMeasured(selection.widthMilli, selection.unit) });
