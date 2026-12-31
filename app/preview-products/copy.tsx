@@ -17,7 +17,8 @@ export default function CopyProduct() {
     )
       return page.fail("Give the copy a different name.");
     void page.run("Making a copy", async () => {
-      const next = page.check(await previewProducts.copy(row, name));
+      const next = page.check(await page.commit("Making a copy", () => previewProducts.copy(row, name)));
+      await page.released();
       if (!page.current()) return;
       page.queue([]);
       page.record([]);

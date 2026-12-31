@@ -10,6 +10,7 @@ import {
 } from "@/lib/productionDays";
 import {
   eligibleLines,
+  modes,
   shopHoursMessage,
   type Choices,
   type Mode,
@@ -141,14 +142,7 @@ export function editForm(d: ProductDraft) {
   );
   const rates: Partial<Record<Mode, string>> = {};
   if (p && "priceMinor" in p) rates[p.mode] = pesos(p.priceMinor);
-  const legacyDecimals = Boolean(
-    wholePesos(d.subcategoryCode) &&
-      ((p?.mode === "each" && p.tiers.some((t) => t.priceMinor % 100 !== 0)) ||
-        (p?.mode === "table" && p.cells.some((c) => c.priceMinor % 100 !== 0)) ||
-        (p?.mode === "pack" && p.priceMinor != null && p.priceMinor % 100 !== 0)),
-  );
   return {
-    legacyDecimals,
     name: d.name,
     description: d.description,
     prep: d.prep,
@@ -221,7 +215,7 @@ function pricing(f: Form, complete: boolean): NonNullable<ProductDraft["pricing"
   const mode = f.mode;
   function base(value: string) {
     const amount = price(value);
-    if (wholePesos(f.subcategoryCode) && !f.legacyDecimals && amount % 100)
+    if (wholePesos(f.subcategoryCode) && amount % 100)
       throw new Error("Use whole pesos for this product type.");
     return amount;
   }
@@ -306,6 +300,112 @@ function pricing(f: Form, complete: boolean): NonNullable<ProductDraft["pricing"
       return { mode, priceMinor };
   }
 }
+
+/** Price rows GRIDGO cannot store: a cell or step needs its price and its names or quantity. */
+function priceGaps(f: Form): string[] {
+  const gaps: string[] = [];
+  if (f.mode === "each") {
+    // The untouched "From 1" row of a new product is not unfinished work.
+    if (f.tiers.length === 1 && f.tiers[0].qty.trim() === "1" && !f.tiers[0].price) return gaps;
+    f.tiers.forEach((t, i) => {
+      if (t.price && !t.qty.trim()) gaps.push(`Step ${i + 1} (₱${t.price}) has no quantity.`);
+      else if (!t.price && t.qty.trim()) gaps.push(`Step ${i + 1} (from ${t.qty.trim()}) has no price.`);
+    });
+  }
+  if (f.mode === "table") {
+    f.sizes.forEach((size, i) => {
+      const cells = f.matrix[i].filter((c) => c.price);
+      if (size.trim() && !cells.length) gaps.push(`Size ${size.trim()} has no price.`);
+      if (!size.trim() && cells.length)
+        gaps.push(`Size ${i + 1} has no name (${cells.map((c) => "₱" + c.price).join(", ")}).`);
+    });
+    f.materials.forEach((material, j) => {
+      const cells = f.matrix.map((row) => row[j]).filter((c) => c.price);
+      if (material.trim() && !cells.length) gaps.push(`Material ${material.trim()} has no price.`);
+      if (!material.trim() && cells.length)
+        gaps.push(`Material ${j + 1} has no name (${cells.map((c) => "₱" + c.price).join(", ")}).`);
+    });
+  }
+  return gaps;
+}
+
+/**
+ * What a private draft cannot hold yet, in the owner's words, and the form
+ * without it. Ask before saving that form: GRIDGO would drop or refuse these.
+ * Wrong values, such as 5,50, are not listed. They stop the save instead.
+ */
+export function unfinishedWork(f: Form, day?: number): { gaps: string[]; rest: Form } {
+  const gaps = priceGaps(f);
+  const rest: Form = {
+    ...f,
+    tiers: f.tiers.filter((t) => t.price && t.qty.trim()),
+    matrix: f.matrix.map((row, i) =>
+      row.map((c, j) => (f.sizes[i].trim() && f.materials[j].trim() ? c : { ...c, price: "" })),
+    ),
+  };
+  const timeIssue = f.time && choiceProblem(f.time, day);
+  if (timeIssue) {
+    gaps.push(`Ready time: ${timeIssue}`);
+    rest.time = null;
+  }
+  if (f.rush) {
+    const needs = [
+      ...(rest.time ? [] : ["a usual ready time"]),
+      ...(f.rushTime && !choiceProblem(f.rushTime, day) ? [] : ["a rush time"]),
+      ...(f.rushFee ? [] : ["a fee"]),
+    ];
+    if (f.mode === "ask") gaps.push(rushWithAsk);
+    else if (needs.length) gaps.push(`Rush needs ${needs.join(" and ")}.`);
+    if (f.mode === "ask" || needs.length) rest.rush = false;
+  }
+  return { gaps, rest };
+}
+/**
+ * Prices and setup entered under another way to charge. The form keeps them for
+ * switching back, but GRIDGO stores one way per product, so ask before a save
+ * drops them. Untouched starting rows are not work.
+ */
+export function unsavedModes(f: Form): string[] {
+  const priced = (rows: { price: string }[]) => rows.filter((r) => r.price.trim()).length;
+  const named = (names: string[], cells: (i: number) => { price: string }[], word: string) => {
+    const left = names.flatMap((name, i) => (name.trim() && !priced(cells(i)) ? [name.trim()] : []));
+    return left.length ? [`${word}${left.length === 1 ? "" : "s"} ${left.join(", ")}`] : [];
+  };
+  const setup: Partial<Record<Mode, () => string[]>> = {
+    each: () => {
+      const steps = f.tiers.flatMap((t, i) =>
+        !t.price.trim() && t.qty.trim() && !(i === 0 && t.qty.trim() === "1") ? [t.qty.trim()] : [],
+      );
+      return steps.length ? [`${steps.length === 1 ? "quantity" : "quantities"} ${steps.join(", ")}`] : [];
+    },
+    table: () => [
+      ...named(f.sizes, (i) => f.matrix[i], "size"),
+      ...named(f.materials, (j) => f.matrix.map((row) => row[j]), "material"),
+    ],
+    area: () => (f.minW.trim() || f.minH.trim() ? ["smallest size"] : []),
+    length: () => [
+      ...(f.minLength.trim() ? ["shortest length"] : []),
+      ...(f.lengthUnit === "foot" ? ["feet as the unit"] : []),
+    ],
+    pack: () => (f.pack.trim() ? ["pieces in each pack"] : []),
+    unit: () => (f.unit.trim() ? ["unit name"] : []),
+  };
+  const lost = (Object.keys(modes) as Mode[]).flatMap((mode) => {
+    if (mode === f.mode) return [];
+    const n =
+      mode === "each"
+        ? priced(f.tiers)
+        : mode === "table"
+          ? priced(f.matrix.flat())
+          : priced([{ price: f.rates[mode] ?? "" }]);
+    const parts = [...(n ? [`${n} ${n === 1 ? "price" : "prices"}`] : []), ...(setup[mode]?.() ?? [])];
+    return parts.length ? [`${modes[mode]}: ${parts.join("; ")} will be removed.`] : [];
+  });
+  // Per square foot and Ask me for a price share the printer width.
+  if (f.width.trim() && f.mode !== "area" && f.mode !== "ask") lost.push("Printer width will be removed.");
+  return lost;
+}
+export const rushWithAsk = "Rush times and fees are not kept when clients ask for a price.";
 
 // The API stores rates, not their origin. Compare integer amounts and their
 // units, never object key order. A type change can retain the previous rates.
@@ -395,6 +495,8 @@ export function draftFrom(f: Form, c: Choices, stage: Stage | "draft" = "time"):
   };
   if (stage === "choices") return result;
   result.pricing = pricing(f, complete);
+  const [gap] = complete ? priceGaps(f) : [];
+  if (gap) throw new Error(gap + " Finish it or remove it.");
   if (stage === "prices") return result;
   if (complete && !f.photoFileIds.length) throw new Error("Add a photo of your work.");
   if (stage === "photos") return result;

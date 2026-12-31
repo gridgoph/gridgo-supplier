@@ -76,8 +76,8 @@ export function ClientPreview({ draft, choices, fromStarter, validated }: Props)
             validated(true);
           }
         })
-        .catch((e) => {
-          if (!handleDenial(e) && current) {
+        .catch(async (e) => {
+          if (!(await handleDenial(e)) && current) {
             settle({ key, error: productError(e) });
           }
         });

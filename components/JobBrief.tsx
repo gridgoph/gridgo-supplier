@@ -42,7 +42,7 @@ import { itemMemberName } from "@/lib/expressOrder";
 import { orderArtwork } from "@/lib/orderArtwork";
 import { counterCheck } from "@/lib/pickupCheck";
 import { progressPhotoViews } from "@/lib/productionPhoto";
-import { orderProductionItems, productionSpecRows, specName } from "@/lib/productionSpecs";
+import { orderProductionItems, productListingDescription, productionSpecRows, readProductSelection, specName } from "@/lib/productionSpecs";
 import { VOUCHER_CASH_EARNINGS_LINE, VOUCHER_CASH_ON_HOLD, voucherCashBlocked } from "@/lib/voucherCashBlocked";
 
 type Props = {
@@ -179,18 +179,26 @@ function SectionBody({
       return (
         <View className="gap-3">
           {items.map((item) => {
-            const rows = productionSpecRows(item);
+            const selection = readProductSelection(item);
+            const itemTitle = selection?.name || item.itemName;
+            const listingDescription = productListingDescription(item);
+            const rawRows = productionSpecRows(item);
+            const rows = items.length > 1
+              ? rawRows.filter((row) => !(row.label === "Product" && row.value === itemTitle))
+              : rawRows;
             // GRIDGO names the material even where the line's own spec did not;
             // a line with none says so rather than leaving the row out.
+            // Preview products carry their own confirmed selection, so do not
+            // invent a "Material: Not specified" row when the product has none.
             const material =
-              details && !rows.some((row) => /^materials?$/i.test(row.label))
+              !selection && details && !rows.some((row) => /^materials?$/i.test(row.label))
                 ? (items.length === 1 ? details.material : NOT_SPECIFIED)
                 : null;
             return (
               <View key={item.id}>
                 {items.length > 1 ? (
                   <Text className="pt-1 text-body font-medium text-text-primary">
-                    {item.itemName}
+                    {itemTitle}
                     {itemMemberName(item) ? (
                       <Text className="text-body text-text-muted">{` · For ${itemMemberName(item)}`}</Text>
                     ) : null}
@@ -198,13 +206,19 @@ function SectionBody({
                 ) : null}
                 {rows.map((spec, index) => (
                   <SpecRow
-                    key={`${spec.label}:${index}`}
+                    key={`${item.id}:${spec.label}:${index}`}
                     label={spec.label}
                     value={spec.value}
                     muted={spec.value === NOT_SPECIFIED}
                   />
                 ))}
                 {material ? <SpecRow label="Material" value={specName(material)} muted={material === NOT_SPECIFIED} /> : null}
+                {listingDescription ? (
+                  <View className="mt-2 gap-0.5 rounded-field bg-surface-variant px-3 py-2" testID="listing-description">
+                    <Text className="text-caption font-medium text-text-muted">Listing description</Text>
+                    <Text className="text-body text-text-secondary">{listingDescription}</Text>
+                  </View>
+                ) : null}
                 <PrintLayoutSpec item={item} />
                 <CoverSpineSpec item={item} />
                 {colour

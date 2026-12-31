@@ -38,10 +38,15 @@ export default function Products() {
     previewProducts
       .list()
       .then((rows) => {
-        if (active() && current()) setItems(rows.map(check));
+        if (!active() || !current()) return;
+        const fresh = rows.map(check);
+        // A change can answer after this read began. Never go back to the older version.
+        setItems((shown) =>
+          fresh.map((item) => shown?.find((s) => s.id === item.id && s.version > item.version) ?? item),
+        );
       })
-      .catch((e) => {
-        if (!handleDenial(e) && active() && current()) {
+      .catch(async (e) => {
+        if (!(await handleDenial(e, { board: true })) && active() && current()) {
           setItems(undefined);
           fail(productError(e));
         }
@@ -82,10 +87,7 @@ export default function Products() {
           items={items}
           open={page.openProduct}
           remove={(p) => page.remove(p, nextRead)}
-          toggle={(p) => {
-            nextRead();
-            page.toggle(p);
-          }}
+          toggle={(p) => page.toggle(p, nextRead)}
         />
       ) : !page.error ? (
         <>

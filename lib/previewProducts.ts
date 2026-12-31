@@ -48,6 +48,58 @@ export type ProductDraft = {
   photoFileIds: string[];
   formatCodes: string[];
 };
+export const paperCategory = "document_publication";
+// The plan's picker order and labels. A category or type outside it follows
+// in GRIDGO's order under its own name.
+const planCategories = [
+  [paperCategory, "Paper"],
+  ["marketing_collateral", "Marketing"],
+  ["corporate_event_merch", "Merchandise"],
+  ["recognition_awards_signage", "Awards", "Awards and signs"],
+  ["specialized_prototyping", "Specialty"],
+];
+const planTypes = [
+  "custom_apparel",
+  "tarpaulins_outdoor_banners",
+  "business_cards",
+  "flyers",
+  "drinkware",
+  "booth_panels",
+  "stickers_packaging_labels",
+  "posters_standees",
+  "three_d_printing_scale_models",
+  "business_store_signages",
+  "brochures",
+  "binding_hardbound",
+  "id_photos",
+  "tote_bags",
+  "lanyards_id_accessories",
+  "corporate_giveaways",
+  "certificates_diplomas",
+  "plaques_trophies",
+  "medals_ribbons",
+  "packaging_box_production",
+];
+function planned<T extends { code: string }>(rows: T[], codes: string[]) {
+  const place = (code: string) => (codes.includes(code) ? codes.indexOf(code) : codes.length);
+  return [...rows].sort((a, b) => place(a.code) - place(b.code));
+}
+/** The plan's short name. `full` is the wording beside "Where does it fit?". */
+export function categoryLabel(code: string, name: string, full = false) {
+  const match = planCategories.find((c) => c[0] === code);
+  return match ? ((full && match[2]) || match[1]) : name;
+}
+/** Paper is always offered: its price tables need no service. */
+export function pickerCategories(categories: Category[]) {
+  const rows = categories.some((c) => c.code === paperCategory)
+    ? categories
+    : [{ code: paperCategory, name: "Paper" }, ...categories];
+  return planned(
+    rows.map(({ code, name }) => ({ code, label: categoryLabel(code, name) })),
+    planCategories.map((c) => c[0]),
+  );
+}
+
 export type PaperDestination = import("@/lib/paperPrices").Service;
 export type PriceSummary = {
   mode: Mode;
@@ -171,7 +223,7 @@ export function productChoices(
   }
   // Discovery includes types outside the shop's services. Only types with a
   // matching usable line participate in the editor or batch.
-  const catalogue = productTypes.filter((t) => !t.paperDestination);
+  const catalogue = planned(productTypes.filter((t) => !t.paperDestination), planTypes);
   return {
     categories,
     catalogue,
@@ -279,7 +331,8 @@ export function productError(error: unknown) {
   if (code === "product_name_taken") return "Choose a different name for your copy.";
   if (code === "file_not_ready") return "Replace the unavailable photo with a new upload from this shop.";
   if (error instanceof ApiError) {
-    if (error.status === 403 || error.status === 404)
+    if (error.status === 404) return "GRIDGO could not find this product. Try again or reopen Products.";
+    if (error.status === 403)
       return "This product or preview is unavailable for this shop. Return to My shop.";
     const body = error.body;
     const details = body && typeof body === "object" && "details" in body ? body.details : body;

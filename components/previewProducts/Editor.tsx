@@ -4,9 +4,12 @@ import { router, useFocusEffect, useRoute } from "expo-router";
 import { usePreventRemove } from "expo-router/react-navigation";
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { SecondaryButton } from "@/components/SecondaryButton";
-import { productChoices, shopHoursMessage } from "@/lib/previewProducts";
+import { modes, productChoices, shopHoursMessage, type ProductDraft } from "@/lib/previewProducts";
 import { getAcceptedFileFormats, previewProducts } from "@/lib/api";
-import { draftFrom, type Stage } from "@/lib/productForm";
+import { apiErrorCode } from "@/lib/apiErrors";
+import { useReadVersion } from "@/hooks/useReadVersion";
+import { ErrorNotice } from "@/components/ErrorNotice";
+import { draftFrom, rushWithAsk, unfinishedWork, unsavedModes, type Stage } from "@/lib/productForm";
 import { productChanges } from "@/lib/productChanges";
 import { askConfirm } from "@/store/sheets";
 import { ClientPreview } from "./ClientPreview";
@@ -21,26 +24,31 @@ export function Editor({ step }: { step: Step }) {
   const page = useProductPage();
   const { navigation, row, form, dirty, choices, batch, sent, confirmedRef, current, fail, update } = page;
   const refreshOnReturn = useRef(false);
-  const { setChoices, handleDenial } = page;
+  const [settingsFailed, setSettingsFailed] = useState(false);
+  const nextRead = useReadVersion();
+  const { setChoices, handleDenial, sameVisit } = page;
+  // Finish even if the owner has moved to the next step: every step uses these
+  // settings. A failure keeps its notice and is tried again on the next return.
+  const refreshSettings = useCallback(() => {
+    const active = nextRead();
+    refreshOnReturn.current = false;
+    setSettingsFailed(false);
+    Promise.all([previewProducts.options(), getAcceptedFileFormats()])
+      .then(([options, formats]) => {
+        if (!active() || !sameVisit()) return;
+        setChoices(productChoices(options, formats));
+        if (current()) fail("");
+      })
+      .catch(async (e) => {
+        if ((await handleDenial(e)) || !active() || !sameVisit()) return;
+        refreshOnReturn.current = true;
+        setSettingsFailed(true);
+      });
+  }, [nextRead, sameVisit, setChoices, current, fail, handleDenial]);
   useFocusEffect(
     useCallback(() => {
-      if (!refreshOnReturn.current || !choices) return;
-      refreshOnReturn.current = false;
-      let active = true;
-      Promise.all([previewProducts.options(), getAcceptedFileFormats()])
-        .then(([options, formats]) => {
-          if (active && current()) {
-            setChoices(productChoices(options, formats));
-            fail("");
-          }
-        })
-        .catch((e) => {
-          if (!handleDenial(e) && active && current()) fail("Could not refresh shop settings. Try again.");
-        });
-      return () => {
-        active = false;
-      };
-    }, [current, fail, setChoices, choices, handleDenial]),
+      if (refreshOnReturn.current) refreshSettings();
+    }, [refreshSettings]),
   );
   const [pending, uploading] = useState(false);
   const [ready, validated] = useState(false);
@@ -51,11 +59,14 @@ export function Editor({ step }: { step: Step }) {
   const viewing = step === "approved" || step === "waiting";
   // Only leaving the entire edit discards work. Back within it is a normal
   // native pop, including Photos opened directly from Product.
-  usePreventRemove(first && !viewing && dirty && !page.stale, ({ data }) => {
-    if (!current()) return;
+  usePreventRemove(first && !viewing && (dirty || page.gone), ({ data }) => {
+    // A save in progress owns this moment. Its own guard holds Back.
+    if (page.writingRef.current || !current()) return;
     void askConfirm({
       question: "Discard unsaved changes?",
-      consequence: "The last saved version will stay in Products.",
+      consequence: page.gone
+        ? "This product was deleted, so nothing on this screen is saved."
+        : "The last saved version will stay in Products.",
       confirmLabel: "Discard changes",
       cancelLabel: "Keep editing",
       destructive: true,
@@ -114,7 +125,7 @@ export function Editor({ step }: { step: Step }) {
   const editing = !!row.approved || row.status !== "draft" || step === "files";
   async function policy() {
     if (!confirmedRef.current)
-      confirmedRef.current = await askConfirm({
+      confirmedRef.current = await page.ask({
         question: "Do these photos follow the rules?",
         consequence:
           (form?.custom ? "Use your own work." : "Use your own work or the matching GRIDGO sample.") +
@@ -134,19 +145,59 @@ export function Editor({ step }: { step: Step }) {
       fail(e instanceof Error ? e.message : "Check your entries.");
     }
   }
-  function save(exit: boolean) {
-    if (!row || !form || !choices || pending || page.stale) return;
+  // GRIDGO drops a deleted product's photos, so a new draft may have to go without.
+  async function createDraft(draft: ProductDraft) {
+    try {
+      return await page.commit("Saving draft", () => previewProducts.create(draft));
+    } catch (e) {
+      if (apiErrorCode(e) !== "file_not_ready" || !draft.photoFileIds.length || !current()) throw e;
+      const without = await page.ask({
+        question: "Save without the photos?",
+        consequence:
+          "GRIDGO can no longer use one or more of them. Your other details will be saved. Add photos again before you send it.",
+        confirmLabel: "Save without photos",
+        cancelLabel: "Keep editing",
+      });
+      if (!without || !current()) return null;
+      return page.commit("Saving draft", () => previewProducts.create({ ...draft, photoFileIds: [] }));
+    }
+  }
+  function save(exit: boolean, asNew = false) {
+    if (!row || !form || !choices || pending || (page.stale && !asNew)) return;
+    const changed = dirty || asNew;
+    const { gaps, rest } =
+      exit && changed ? unfinishedWork(form, line?.dayMinutes) : { gaps: [], rest: form };
+    const others = changed ? unsavedModes(form) : [];
+    if (!exit && changed && form.rush && form.mode === "ask") others.push(rushWithAsk);
     let draft;
     try {
-      draft = draftFrom(form, choices, exit ? "draft" : "time");
+      draft = draftFrom(rest, choices, exit ? "draft" : "time");
     } catch (e) {
       return fail(e instanceof Error ? e.message : "Check your entries.");
     }
     void page.run("Saving draft", async () => {
       if (
+        gaps.length + others.length &&
+        !(await page.ask({
+          question: others.length ? "Save without your other pricing details?" : "Leave out unfinished details?",
+          consequence: [
+            ...(others.length ? [`This product will use “${modes[form.mode]}”.`, ...others] : []),
+            ...gaps.slice(0, 4),
+            ...(gaps.length > 4 ? ["And " + (gaps.length - 4) + " more."] : []),
+            "A draft cannot keep these" + (others.length ? "." : " yet.") + " Everything else will be saved.",
+          ].join(" "),
+          confirmLabel: "Save without them",
+          cancelLabel: "Keep editing",
+          destructive: true,
+        }))
+      )
+        return;
+      if (!current()) return;
+      if (
         row.status === "pending" &&
         dirty &&
-        !(await askConfirm({
+        !asNew &&
+        !(await page.ask({
           question: "Withdraw the pending version?",
           consequence:
             "Saving a draft withdraws the pending submission. You can review your edits before sending again.",
@@ -156,13 +207,21 @@ export function Editor({ step }: { step: Step }) {
       )
         return;
       if (!current()) return;
-      const saved = dirty ? page.check(await previewProducts.save(row, draft)) : row;
-      if (!current()) return;
-      page.remember(saved);
-      page.mark(false);
-      if (exit) {
+      const saved = asNew
+        ? await createDraft(draft)
+        : dirty
+          ? await page.commit("Saving draft", () => previewProducts.save(row, draft))
+          : row;
+      // GRIDGO has saved it. Keep its version even if Back left this step first.
+      if (!saved || !page.sameVisit()) return;
+      page.check(saved);
+      if (asNew && page.rowRef.current?.id === row.id) page.conflict(false);
+      page.adopt(row, saved, form);
+      if (exit || !current()) {
         const inBatch = sent.length + batch.length > 0;
-        if (!inBatch) page.note("Draft saved in Products.");
+        if (gaps.length) page.note("Draft saved without the unfinished details.");
+        else if (asNew) page.note("Saved as a new draft in Products.");
+        else if (!inBatch) page.note("Draft saved in Products.");
         // Let the native removal guard stand down before resetting the stack.
         setTimeout(() => {
           if (current()) page.finish(inBatch ? "result" : undefined);
@@ -173,14 +232,18 @@ export function Editor({ step }: { step: Step }) {
   const action = dirty ? null : row.submitAction;
   const immediate = action === "immediate";
   function submit() {
-    if (!row || !ready || page.stale || dirty || !(immediate || action === "review")) return;
+    if (!row || !form || !ready || page.stale || dirty || !(immediate || action === "review")) return;
     void page.run(immediate ? "Saving changes" : "Sending product", async () => {
       if (!immediate && !(await policy())) return;
       if (!current()) return;
-      const result = page.check(await previewProducts.submit(row));
-      if (!current()) return;
+      const label = immediate ? "Saving changes" : "Sending product";
+      const result = page.check(await page.commit(label, () => previewProducts.submit(row)));
+      if (!page.sameVisit()) return;
+      page.adopt(row, result, form);
+      if (!current()) return page.note(immediate ? "Changes saved." : "Sent to GRIDGO.");
       page.record((rows) => [...rows, result]);
-      page.remember(result);
+      await page.released();
+      if (!current()) return;
       if (batch.length) {
         page.queue(batch.slice(1));
         page.start(batch[0]);
@@ -258,8 +321,23 @@ export function Editor({ step }: { step: Step }) {
   return (
     <PageShell
       page={page}
+      recover={
+        viewing || !(dirty || page.gone) ? null : (
+          <>
+            <Hint>Your details are still on this screen. Save them as a new draft to keep them.</Hint>
+            <PrimaryButton label="Save as new draft" disabled={pending} onPress={() => save(true, true)} />
+          </>
+        )
+      }
       footer={
         <>
+          {settingsFailed ? (
+            <ErrorNotice
+              announce
+              message="Could not refresh shop settings. Try again."
+              onRetry={refreshSettings}
+            />
+          ) : null}
           {needsHours || page.error === shopHoursMessage ? (
             <PrimaryButton
               label="Open Shop hours"

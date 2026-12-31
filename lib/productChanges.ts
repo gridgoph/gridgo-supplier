@@ -1,6 +1,8 @@
 import { formatPhpShort as money } from "@/lib/money";
 import {
+  categoryLabel,
   modes,
+  productName,
   type Product,
   type PriceSummary,
   type ProductDraft,
@@ -20,19 +22,21 @@ function describeTime(value?: ProductionTimeBody) {
 function terms(d: ProductDraft, summary: PriceSummary | null, choices: Choices) {
   const lines: Terms = new Map();
   const line = choices.lines.find((l) => l.id === d.supplierServiceId);
+  const type = choices.catalogue.find((t) => t.code === d.subcategoryCode);
+  const category = choices.lines.find((l) => l.categoryCode === d.categoryCode)?.name;
   lines.set("Product name", d.name);
   lines.set("Description", d.description);
   lines.set(
     "Product type",
     (d.custom ? "Custom" : "") +
       (d.custom && d.subcategoryCode ? " · " : "") +
-      (choices.types.find((t) => t.code === d.subcategoryCode)?.name ?? d.subcategoryCode ?? ""),
+      (type ? productName(type) : (d.subcategoryCode ?? "")),
   );
+  lines.set("Category", d.categoryCode ? categoryLabel(d.categoryCode, category ?? d.categoryCode) : "");
   lines.set(
-    "Category",
-    choices.lines.find((l) => l.categoryCode === d.categoryCode)?.name ?? d.categoryCode ?? "",
+    "Service",
+    line ? categoryLabel(line.categoryCode, line.name) + " · " + line.id : (d.supplierServiceId ?? ""),
   );
-  lines.set("Service", line ? line.name + " · " + line.id : (d.supplierServiceId ?? ""));
   const p = d.pricing;
   if (summary) lines.set("How you charge", modes[summary.mode]);
   if (p?.mode === "area" || p?.mode === "ask") {

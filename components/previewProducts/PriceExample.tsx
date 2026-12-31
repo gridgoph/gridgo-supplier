@@ -88,7 +88,7 @@ export function usePriceExample(form: Form, ratesOnly = false) {
         const result = await previewProducts.pricePreview(draft, order?.error ? undefined : order?.selection);
         if (active) receive({ key, result });
       } catch (e) {
-        if (!handleDenial(e) && active) receive({ key, error: productError(e) });
+        if (!(await handleDenial(e)) && active) receive({ key, error: productError(e) });
       }
     }, 240);
     return () => {
@@ -121,7 +121,7 @@ export function PriceExample({ model }: { model: ReturnType<typeof usePriceExamp
       {order && p ? (
         <View className="gg-panel gap-3">
           <Label>Try an order</Label>
-          <Hint>Exact server total for this quantity and options.</Hint>
+          {!extras ? <Hint>Total for this order.</Hint> : null}
           {p.mode !== "job" ? (
             <View className="flex-row items-center gap-3">
               <View className="w-24">

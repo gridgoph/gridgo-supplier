@@ -9,11 +9,14 @@ import {
   milli,
   newCell,
   newOption,
+  rushWithAsk,
+  unsavedModes,
   wholePesos,
   type Form,
   type Update,
 } from "@/lib/productForm";
 import {
+  categoryLabel,
   eligibleLines,
   modes,
   productName,
@@ -148,7 +151,7 @@ function Matrix({ f, update, rates }: Fields & { rates?: Rates }) {
                         (f.sizes[i] || "Size " + (i + 1)) + " " + (f.materials[j] || "Material " + (j + 1))
                       }
                       placeholder="Off"
-                      wholePesos={wholePesos(f.subcategoryCode) && !f.legacyDecimals}
+                      wholePesos={wholePesos(f.subcategoryCode)}
                       value={cell.price}
                       onChange={(price) =>
                         update({ matrix: replace(f.matrix, i, replace(row, j, { ...cell, price })) })
@@ -182,7 +185,7 @@ function Matrix({ f, update, rates }: Fields & { rates?: Rates }) {
                           preserveInput
                           accessibilityLabel={sizeLabel + " " + materialLabel}
                           placeholder="Off"
-                          wholePesos={wholePesos(f.subcategoryCode) && !f.legacyDecimals}
+                          wholePesos={wholePesos(f.subcategoryCode)}
                           value={cell.price}
                           onChange={(price) =>
                             update({ matrix: replace(f.matrix, i, replace(row, j, { ...cell, price })) })
@@ -228,7 +231,7 @@ function PriceForm({
   const match = showExampleRates ? matchingExample(example.draft, c.catalogue) : undefined;
   const mode = f.mode;
   const tarp = f.subcategoryCode === banner;
-  const whole = wholePesos(f.subcategoryCode) && !f.legacyDecimals && ["each", "table", "pack"].includes(mode);
+  const whole = wholePesos(f.subcategoryCode) && ["each", "table", "pack"].includes(mode);
   const lines = eligibleLines(c, f.subcategoryCode);
   const type = c.catalogue.find((t) => t.code === f.subcategoryCode);
   async function chooseType() {
@@ -309,7 +312,7 @@ function PriceForm({
               <Chip
                 key={l.id}
                 label={
-                  l.name +
+                  categoryLabel(l.categoryCode, l.name, true) +
                   (lines.filter((x) => x.categoryCode === l.categoryCode).length > 1
                     ? " · Line " + (i + 1)
                     : "") +
@@ -341,6 +344,11 @@ function PriceForm({
           onPress={choicesPage}
         />
       </View>
+      {unsavedModes(f).length ? (
+        <Hint>
+          Details from your other ways to charge stay here while you edit. Saving keeps only “{modes[mode]}”.
+        </Hint>
+      ) : null}
       {mode === "area" || (mode === "ask" && (tarp || f.custom || f.width)) ? (
         <Field
           label={
@@ -413,7 +421,10 @@ function PriceForm({
         />
       ) : null}
       {mode === "ask" ? (
-        <Hint>Clients send the size and details. Include their selected extras when you quote.</Hint>
+        <>
+          <Hint>Clients send the size and details. Include their selected extras when you quote.</Hint>
+          {f.rush ? <Hint>{rushWithAsk}</Hint> : null}
+        </>
       ) : (
         <View className="gg-card gap-3">
           {whole ? <Hint>Enter whole pesos.</Hint> : null}

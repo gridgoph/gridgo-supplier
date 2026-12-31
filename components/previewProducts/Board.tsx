@@ -15,6 +15,8 @@ import {
   type Product,
   eligibleLines,
   matchingProducts,
+  paperCategory,
+  pickerCategories,
   productName,
   type PaperDestination,
 } from "@/lib/previewProducts";
@@ -210,7 +212,7 @@ export function Picker({
   const showCustom = c.lines.length > 0;
   const products = showCustom ? [...types.slice(0, 8), null, ...types.slice(8)] : types;
   const links = matchingProducts(
-    c.paper.filter((t) => !category || category === "paper" || category === t.categoryCode),
+    c.paper.filter((t) => !category || category === paperCategory || category === t.categoryCode),
     query,
   );
   const paperLinks = links.length ? (
@@ -235,7 +237,7 @@ export function Picker({
       </View>
     </View>
   ) : null;
-  const paperFirst = !!query.trim() || category === "paper" || !c.lines.length;
+  const paperFirst = !!query.trim() || category === paperCategory || !c.lines.length;
   return (
     <>
       <View className="flex-row items-center gap-2">
@@ -254,9 +256,8 @@ export function Picker({
       <ScrollView horizontal showsHorizontalScrollIndicator={false} keyboardShouldPersistTaps="handled">
         <View className="flex-row gap-2">
           <Chip label="All" selected={!category} onPress={() => filter("")} />
-          <Chip label="Paper" selected={category === "paper"} onPress={() => filter("paper")} />
-          {c.categories.map((l) => (
-            <Chip key={l.code} label={l.name} selected={category === l.code} onPress={() => filter(l.code)} />
+          {pickerCategories(c.categories).map((l) => (
+            <Chip key={l.code} label={l.label} selected={category === l.code} onPress={() => filter(l.code)} />
           ))}
         </View>
       </ScrollView>
@@ -271,92 +272,88 @@ export function Picker({
           <SecondaryButton label="Services you offer" onPress={() => services()} />
         </View>
       ) : null}
-      {category !== "paper" ? (
-        <>
-          {showCustom && !types.length && !links.length ? (
-            <Hint>No match here. Add it in your own words.</Hint>
-          ) : null}
-          <View className="flex-row flex-wrap gap-y-3" style={{ columnGap: "2%" }}>
-            {products.map((t) => {
-              const selected = picks.some((p) => p.subcategoryCode === t?.code);
-              const label = t ? productName(t) : "Something else";
-              const lines = t ? eligibleLines(c, t.code) : customLines;
-              const matches = t ? items.filter((p) => p.draft.subcategoryCode === t.code) : [];
-              const added = matches.length > 0;
-              const setup = !added && !lines.length;
-              const service = t?.categoryCode ?? category;
-              return (
-                <Pressable
-                  key={t?.code ?? "custom"}
-                  accessibilityRole={added || setup ? "button" : "checkbox"}
-                  accessibilityHint={
-                    setup
-                      ? "Open Services you offer to set up this category"
-                      : added
-                        ? "Open an existing product"
-                        : undefined
-                  }
-                  accessibilityLabel={label}
-                  accessibilityState={added || setup ? undefined : { checked: selected }}
-                  onPress={() => {
-                    if (added) return open(matches);
-                    if (setup) return services(service);
-                    change(
-                      selected
-                        ? picks.filter((p) => p.subcategoryCode !== t?.code)
-                        : [
-                            ...picks,
-                            {
-                              name: t ? label : query.trim(),
-                              subcategoryCode: t?.code,
-                              categoryCode: service || undefined,
-                            },
-                          ],
-                    );
-                  }}
-                  className={
-                    selected
-                      ? "w-[32%] items-center overflow-hidden rounded-field border-2 border-accent bg-surface pb-2"
-                      : "w-[32%] items-center overflow-hidden rounded-field border border-outline bg-surface pb-2"
-                  }
-                >
-                  <View className="h-20 w-full items-center justify-center overflow-hidden bg-surface-variant">
-                    {t ? (
-                      <Image
-                        source={images.previewProducts[illustration(t.code)]}
-                        style={{ width: "100%", height: "100%" }}
-                        resizeMode="cover"
-                        accessible={false}
-                      />
-                    ) : (
-                      <Sticker name="more" size={52} />
-                    )}
-                  </View>
-                  <Text className="px-1 pt-2 text-center text-button text-text-primary">{label}</Text>
-                  {setup ? (
-                    <Text className="px-1 text-center text-caption font-bold text-text-secondary">
-                      Set up service ›
-                    </Text>
-                  ) : t?.examples[0] && t.examples[0] !== label ? (
-                    <Text className="px-1 text-center text-caption text-text-secondary" numberOfLines={2}>
-                      {t.examples[0]}
-                    </Text>
-                  ) : null}
-                  {selected ? (
-                    <View className="absolute right-1 top-1 rounded-pill bg-accent p-1">
-                      <Check size={18} color={colors.accentOn} />
-                    </View>
-                  ) : added ? (
-                    <Text className="absolute right-1 top-1 rounded-pill bg-surface px-2 text-caption text-text-primary">
-                      Added
-                    </Text>
-                  ) : null}
-                </Pressable>
-              );
-            })}
-          </View>
-        </>
+      {showCustom && !types.length && !links.length ? (
+        <Hint>No match here. Add it in your own words.</Hint>
       ) : null}
+      <View className="flex-row flex-wrap gap-y-3" style={{ columnGap: "2%" }}>
+        {products.map((t) => {
+          const selected = picks.some((p) => p.subcategoryCode === t?.code);
+          const label = t ? productName(t) : "Something else";
+          const lines = t ? eligibleLines(c, t.code) : customLines;
+          const matches = t ? items.filter((p) => p.draft.subcategoryCode === t.code) : [];
+          const added = matches.length > 0;
+          const setup = !added && !lines.length;
+          const service = t?.categoryCode ?? category;
+          return (
+            <Pressable
+              key={t?.code ?? "custom"}
+              accessibilityRole={added || setup ? "button" : "checkbox"}
+              accessibilityHint={
+                setup
+                  ? "Open Services you offer to set up this category"
+                  : added
+                    ? "Open an existing product"
+                    : undefined
+              }
+              accessibilityLabel={label}
+              accessibilityState={added || setup ? undefined : { checked: selected }}
+              onPress={() => {
+                if (added) return open(matches);
+                if (setup) return services(service);
+                change(
+                  selected
+                    ? picks.filter((p) => p.subcategoryCode !== t?.code)
+                    : [
+                        ...picks,
+                        {
+                          name: t ? label : query.trim(),
+                          subcategoryCode: t?.code,
+                          categoryCode: service || undefined,
+                        },
+                      ],
+                );
+              }}
+              className={
+                selected
+                  ? "w-[32%] items-center overflow-hidden rounded-field border-2 border-accent bg-surface pb-2"
+                  : "w-[32%] items-center overflow-hidden rounded-field border border-outline bg-surface pb-2"
+              }
+            >
+              <View className="h-20 w-full items-center justify-center overflow-hidden bg-surface-variant">
+                {t ? (
+                  <Image
+                    source={images.previewProducts[illustration(t.code)]}
+                    style={{ width: "100%", height: "100%" }}
+                    resizeMode="cover"
+                    accessible={false}
+                  />
+                ) : (
+                  <Sticker name="more" size={52} />
+                )}
+              </View>
+              <Text className="px-1 pt-2 text-center text-button text-text-primary">{label}</Text>
+              {setup ? (
+                <Text className="px-1 text-center text-caption font-bold text-text-secondary">
+                  Set up service ›
+                </Text>
+              ) : t?.examples[0] && t.examples[0] !== label ? (
+                <Text className="px-1 text-center text-caption text-text-secondary" numberOfLines={2}>
+                  {t.examples[0]}
+                </Text>
+              ) : null}
+              {selected ? (
+                <View className="absolute right-1 top-1 rounded-pill bg-accent p-1">
+                  <Check size={18} color={colors.accentOn} />
+                </View>
+              ) : added ? (
+                <Text className="absolute right-1 top-1 rounded-pill bg-surface px-2 text-caption text-text-primary">
+                  Added
+                </Text>
+              ) : null}
+            </Pressable>
+          );
+        })}
+      </View>
       {!paperFirst ? paperLinks : null}
     </>
   );

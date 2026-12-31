@@ -8,7 +8,7 @@ import { SecondaryButton } from "@/components/SecondaryButton";
 import { UploadList } from "@/components/UploadList";
 import { images } from "@/constants/images";
 import { useFileUpload } from "@/hooks/useFileUpload";
-import { illustration, type Form, type Update } from "@/lib/productForm";
+import { illustration, rushWithAsk, type Form, type Update } from "@/lib/productForm";
 import type { Choices } from "@/lib/previewProducts";
 import { productSample } from "@/lib/productSample";
 import { formatPhpShort } from "@/lib/money";
@@ -212,7 +212,7 @@ export function Timing({
       </View>
       {showFiles ? <Files f={f} update={update} choices={c} /> : null}
       {f.mode === "ask" ? (
-        <Hint>Agree on rush work when you send your quote.</Hint>
+        <Hint>Agree on rush work when you send your quote.{f.rush ? " " + rushWithAsk : ""}</Hint>
       ) : (
         <View className="gg-card gap-3">
           <View className="flex-row items-center justify-between">

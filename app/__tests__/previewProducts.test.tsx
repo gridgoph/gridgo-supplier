@@ -1,5 +1,6 @@
 import { act, fireEvent, renderRouter, screen, waitFor } from "expo-router/testing-library";
-import { Stack, router } from "expo-router";
+import { Stack, router, useNavigationContainerRef } from "expo-router";
+import { useEffect } from "react";
 import { Text } from "react-native";
 import { Asset } from "expo-asset";
 import { getInfoAsync } from "expo-file-system/legacy";
@@ -31,10 +32,18 @@ import ProductApproved from "../preview-products/approved";
 import ProductWaiting from "../preview-products/waiting";
 
 jest.mock("standard-navigation", () => ({}), { virtual: true });
+let container: ReturnType<typeof useNavigationContainerRef>;
+function RootLayout() {
+  const ref = useNavigationContainerRef();
+  useEffect(() => {
+    container = ref;
+  }, [ref]);
+  return <Stack />;
+}
 function renderProducts() {
   return renderRouter(
     {
-      _layout: () => <Stack />,
+      _layout: RootLayout,
       "services/[category]": () => <Text>Service declaration</Text>,
       "services/index": () => <Text>Service list</Text>,
       "shop-hours": () => <Text>Shop hours settings</Text>,
@@ -581,6 +590,7 @@ it("uses a saved immediate action without promising review, preserving pause", a
   await press("Save changes");
   expect(apiRows.submit).toHaveBeenCalledWith(saved);
   expect(apiRows.save).not.toHaveBeenCalled();
+  await tick();
   expect(view.getPathname()).toBe("/preview-products/result");
   await back();
   expect(view.getPathname()).toBe("/preview-products");
@@ -634,6 +644,32 @@ it("prices an unfinished product, ignores an old quote and clears amounts on bla
   expect(apiRows.preview).not.toHaveBeenCalled();
   expect(apiRows.save).not.toHaveBeenCalled();
   await view.unmount();
+});
+
+it("shows short category chips and offers every product under Paper, beside the price tables", async () => {
+  const books = { ...options.productTypes[0], code: "binding_hardbound", name: "Books", categoryCode: "document_publication", examples: [] };
+  apiRows.list.mockResolvedValue([]);
+  apiRows.options.mockResolvedValue({
+    ...options,
+    categories: [
+      { code: "marketing_collateral", name: "Marketing & Promotional Collateral", supplierServiceIds: [] },
+      { code: "document_publication", name: "Documents & Publications", supplierServiceIds: [] },
+      ...options.categories,
+    ],
+    productTypes: [...options.productTypes, { ...books, usable: false, supplierServiceIds: [] }, ...paper],
+  });
+  const view = renderProducts();
+  await view;
+  await press("Add a product");
+  expect(screen.getByLabelText("Marketing")).toBeTruthy();
+  expect(screen.queryByText(/Promotional Collateral/)).toBeNull();
+  await press("Paper");
+  expect(screen.getByText("Documents")).toBeTruthy();
+  expect(screen.getByText("Plans")).toBeTruthy();
+  expect(screen.queryByLabelText("Drinkware")).toBeNull();
+  await press("Books");
+  expect(view.getPathname()).toBe("/services/document_publication");
+  await (await view).unmount();
 });
 
 it("never draws another shop's board or carries a private form over a shop switch", async () => {
@@ -904,7 +940,10 @@ describe("when GRIDGO no longer authorizes the current editor", () => {
         error: "forbidden",
       });
       if (source === "board") apiRows.list.mockRejectedValueOnce(error);
-      if (source === "options") apiRows.options.mockRejectedValueOnce(error);
+      if (source === "options") {
+        apiRows.list.mockResolvedValueOnce([row]).mockRejectedValue(error);
+        apiRows.options.mockRejectedValueOnce(error);
+      }
       if (source === "rates") apiRows.pricePreview.mockRejectedValueOnce(error);
       if (source === "preview") apiRows.preview.mockRejectedValueOnce(error);
       if (source === "save") apiRows.save.mockRejectedValueOnce(error);
@@ -1127,6 +1166,7 @@ it("creates independent drafts across services and quotes changed shirt options 
     custom: false,
     photoFileIds: [],
   });
+  await tick();
   expect(screen.getByText(/example rates/)).toBeTruthy();
   expect(screen.getByText("Product 1 of 3")).toBeTruthy();
   expect(screen.getByLabelText("Your price 1").props.value).toBe("145");
@@ -1264,6 +1304,7 @@ it("uploads an explicitly chosen sample, retries it and sends only the first com
     expect(apiRows.save.mock.calls[0][1]).toMatchObject({ ...shirt.starter, photoFileIds: ["ready"] });
     expect(apiRows.save.mock.calls[0][1]).not.toHaveProperty("samplePhotoId");
     await press("Send for review");
+    await tick();
     expect(screen.getByText("Product 2 of 3")).toBeTruthy();
     await press("Keep as draft and exit");
     await tick();
@@ -1672,7 +1713,7 @@ describe("save actions, server fee display, and empty-state catalogue label", ()
     expect(await screen.findByText("₱4,500")).toBeTruthy();
     expect(screen.getByText("₱1,525")).toBeTruthy();
     expect(screen.getByText("₱6,025")).toBeTruthy();
-    expect(screen.getByText(/Exact server total for this quantity and options/)).toBeTruthy();
+    expect(screen.getByText("Total for this order.")).toBeTruthy();
     await view.unmount();
   });
 
@@ -1731,5 +1772,782 @@ describe("save actions, server fee display, and empty-state catalogue label", ()
     expect(screen.queryByLabelText("Remove size 1")).toBeNull();
     expect(screen.getByLabelText("A2 Gloss").props.value).toBe("");
     await view.unmount();
+  });
+});
+
+describe("unfinished drafts and stale answers", () => {
+  const gone = new ApiError(404, { error: "not_found" });
+  const mugs: Product = {
+    ...row,
+    status: "draft",
+    approved: null,
+    reason: null,
+    draft: {
+      ...draft,
+      name: "Mugs",
+      custom: false,
+      subcategoryCode: "drinkware",
+      pricing: { mode: "each", tiers: [{ minQty: 1, priceMinor: 12000 }] },
+    },
+  };
+  const live: Product = { ...row, status: "approved", reason: null, submitAction: null };
+
+  it("warns about an unpriced step before saving, keeps it on screen, and says what was left out", async () => {
+    apiRows.list.mockResolvedValue([mugs]);
+    apiRows.save.mockResolvedValue({ ...mugs, version: 4 });
+    const view = await renderProducts();
+    await press("Open Mugs");
+    await press("Add a step");
+    await fireEvent.changeText(screen.getByLabelText("Minimum quantity 2"), "100");
+    await press("Next · Photos");
+    expect(screen.getByText("Step 2 (from 100) has no price. Finish it or remove it.")).toBeTruthy();
+    jest.mocked(askConfirm).mockResolvedValueOnce(false);
+    await press("Save draft and exit");
+    expect(askConfirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({ consequence: expect.stringContaining("Step 2 (from 100) has no price.") }),
+    );
+    expect(apiRows.save).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Minimum quantity 2").props.value).toBe("100");
+    await press("Save draft and exit");
+    expect(apiRows.save).toHaveBeenCalledWith(
+      mugs,
+      expect.objectContaining({ pricing: { mode: "each", tiers: [{ minQty: 1, priceMinor: 12000 }] } }),
+    );
+    await tick();
+    expect(await screen.findByText("Draft saved without the unfinished details.")).toBeTruthy();
+    expect(screen.queryByText("Draft saved in Products.")).toBeNull();
+    await view.unmount();
+  });
+
+  it("lets the owner leave with rush switched on but empty after a warning", async () => {
+    apiRows.save.mockResolvedValue(row);
+    const view = await renderProducts();
+    await press("Open Cards");
+    await press("Ready time");
+    await fireEvent(screen.getByLabelText("Offer rush"), "valueChange", true);
+    await press("Save draft and exit");
+    expect(askConfirm).toHaveBeenCalledWith(
+      expect.objectContaining({ consequence: expect.stringContaining("Rush needs a rush time and a fee.") }),
+    );
+    expect(apiRows.save.mock.calls[0][1].rush).toBeUndefined();
+    await view.unmount();
+  });
+
+  it("has nothing to save after an added row is removed or a name is typed back", async () => {
+    apiRows.list.mockResolvedValue([mugs]);
+    const view = await renderProducts();
+    await press("Open Mugs");
+    await press("Add a step");
+    expect(screen.getByText("Save draft and exit")).toBeTruthy();
+    await press("Remove step 2");
+    expect(screen.getByText("Keep as draft and exit")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Product name"), "Mug");
+    expect(screen.getByText("Save draft and exit")).toBeTruthy();
+    await fireEvent.changeText(screen.getByLabelText("Product name"), "Mugs");
+    await press("Keep as draft and exit");
+    expect(apiRows.save).not.toHaveBeenCalled();
+    await view.unmount();
+  });
+
+  it("says when a status check fails and retries it", async () => {
+    const pending: Product = { ...row, status: "pending", reason: null, approved: null };
+    apiRows.list.mockResolvedValue([pending]);
+    const view = await renderProducts();
+    await press("Open Cards");
+    expect(await screen.findByText(/Could not check for updates/)).toBeTruthy();
+    apiRows.get.mockResolvedValueOnce({ ...live, version: 4 });
+    await press("Try again");
+    expect(await screen.findByText("Pause product")).toBeTruthy();
+    expect(screen.queryByText(/Could not check for updates/)).toBeNull();
+    await view.unmount();
+  });
+
+  it("ignores a detail read that started before Resume, and clears the note on the next step", async () => {
+    const paused = { ...live, paused: true };
+    let late!: (value: Product) => void;
+    apiRows.list.mockResolvedValue([paused]);
+    apiRows.get.mockImplementationOnce(() => new Promise<Product>((resolve) => { late = resolve; }));
+    apiRows.visibility.mockResolvedValue({ ...live, version: 4 });
+    const view = await renderProducts();
+    await press("Open Cards");
+    await press("Resume product");
+    expect(await screen.findByText(/Resumed\./)).toBeTruthy();
+    await act(async () => late(paused));
+    expect(screen.getByText("Pause product")).toBeTruthy();
+    expect(screen.queryByText("Hidden by you")).toBeNull();
+    await press("Prices and options");
+    expect(screen.queryByText(/Resumed\./)).toBeNull();
+    await view.unmount();
+  });
+
+  it("keeps a pending detail read when the owner cancels a pause", async () => {
+    let late!: (value: Product) => void;
+    apiRows.list.mockResolvedValue([live]);
+    apiRows.get.mockImplementationOnce(() => new Promise<Product>((resolve) => { late = resolve; }));
+    jest.mocked(askConfirm).mockResolvedValueOnce(false);
+    const view = await renderProducts();
+    await press("Open Cards");
+    await press("Pause product");
+    await act(async () => late({ ...live, version: 4, paused: true }));
+    expect(await screen.findByText("Resume product")).toBeTruthy();
+    await view.unmount();
+  });
+
+  it("keeps edits when only this product was deleted, and saves them as a new draft", async () => {
+    apiRows.save.mockRejectedValue(gone);
+    apiRows.create.mockResolvedValue({ ...mugs, id: "new", version: 1 });
+    const view = await renderProducts();
+    await press("Open Cards");
+    await press("Prices and options");
+    await fireEvent.changeText(screen.getByLabelText("Product name"), "Kept name");
+    apiRows.list.mockResolvedValue([]);
+    await press("Save draft and exit");
+    expect(await screen.findByText(/This product is no longer in Products/)).toBeTruthy();
+    expect(screen.queryByText("Products are unavailable for this account.")).toBeNull();
+    expect(screen.getByLabelText("Product name").props.value).toBe("Kept name");
+    jest.mocked(askConfirm).mockResolvedValueOnce(false);
+    await press("Reopen Products");
+    expect(screen.getByLabelText("Product name").props.value).toBe("Kept name");
+    await press("Save as new draft");
+    expect(apiRows.create).toHaveBeenCalledWith(expect.objectContaining({ name: "Kept name" }));
+    await tick();
+    expect(await screen.findByText("Saved as a new draft in Products.")).toBeTruthy();
+    await view.unmount();
+  });
+
+  it.each([
+    ["offline", new Error("offline"), true],
+    ["refused", new ApiError(404, { error: "not_found" }), false],
+  ] as const)("settles a 404 from the board: %s", async (_name, answer, kept) => {
+    apiRows.save.mockRejectedValue(gone);
+    const view = await renderProducts();
+    await press("Open Cards");
+    await press("Prices and options");
+    await fireEvent.changeText(screen.getByLabelText("Product name"), "Private edit");
+    apiRows.list.mockRejectedValue(answer);
+    await press("Save draft and exit");
+    if (kept) {
+      expect(await screen.findByText(/could not find this product/)).toBeTruthy();
+      expect(screen.getByDisplayValue("Private edit")).toBeTruthy();
+    } else {
+      expect(await screen.findByText("Products are unavailable for this account.")).toBeTruthy();
+      expect(screen.queryByDisplayValue("Private edit", { includeHiddenElements: true })).toBeNull();
+    }
+    await view.unmount();
+  });
+
+  it("drops the work if the account changes while a 404 is being checked", async () => {
+    apiRows.save.mockRejectedValue(gone);
+    const view = await renderProducts();
+    await press("Open Cards");
+    await press("Prices and options");
+    await fireEvent.changeText(screen.getByLabelText("Product name"), "Private edit");
+    let answer!: (rows: Product[]) => void;
+    apiRows.list.mockImplementation(() => new Promise<Product[]>((resolve) => { answer = resolve; }));
+    await press("Save draft and exit");
+    await act(async () => useSession.setState({ user: { ...owner, shopRole: "manager" } }));
+    await act(async () => answer([]));
+    expect(screen.queryByDisplayValue("Private edit", { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByText("Save as new draft")).toBeNull();
+    await view.unmount();
+  });
+
+  it("shows no total label on a product priced by quote", async () => {
+    apiRows.list.mockResolvedValue([{ ...mugs, draft: { ...mugs.draft, pricing: { mode: "ask" } } }]);
+    const view = await renderProducts();
+    await press("Open Mugs");
+    await tick();
+    expect(await screen.findByText("Quote required")).toBeTruthy();
+    expect(screen.queryByText("Total for this order.")).toBeNull();
+    await view.unmount();
+  });
+
+  const conflict = new ApiError(409, { error: "product_stale" });
+
+  it("says when shop settings could not refresh, and retries on the spot or on the next return", async () => {
+    const closed = { ...options, services: [{ ...options.services[0], dayMinutes: undefined }] };
+    apiRows.options.mockResolvedValueOnce(closed).mockRejectedValueOnce(new Error("offline"));
+    const view = await renderProducts();
+    await press("Open Cards");
+    await press("Ready time");
+    await press("Open Shop hours");
+    await back();
+    expect(await screen.findByText("Could not refresh shop settings. Try again.")).toBeTruthy();
+    // Still offline on the second trip: the notice returns.
+    apiRows.options.mockRejectedValueOnce(new Error("offline"));
+    await press("Open Shop hours");
+    await back();
+    expect(apiRows.options).toHaveBeenCalledTimes(3);
+    expect(await screen.findByText("Could not refresh shop settings. Try again.")).toBeTruthy();
+    await press("Try again");
+    expect(await screen.findByText("Offer rush")).toBeTruthy();
+    expect(screen.queryByText(/Could not refresh shop settings/)).toBeNull();
+    await view.unmount();
+  });
+
+  it("applies refreshed settings after the owner has moved to the next step", async () => {
+    apiRows.list.mockResolvedValue([{ ...mugs, draft: { ...mugs.draft, custom: true, subcategoryCode: undefined } }]);
+    const closed = { ...options, services: [{ ...options.services[0], dayMinutes: undefined }] };
+    let answer!: (value: typeof options) => void;
+    apiRows.options.mockResolvedValueOnce(closed);
+    const view = await renderProducts();
+    await press("Open Mugs");
+    apiRows.options.mockImplementationOnce(() => new Promise((resolve) => { answer = resolve; }));
+    await press("Services you offer");
+    await back();
+    await press("Next · Photos");
+    await act(async () => answer(options));
+    await press("Next · Ready time");
+    expect(await screen.findByText("Offer rush")).toBeTruthy();
+    await view.unmount();
+  });
+
+  it("asks before Back discards a conflicted edit, and can save it as a new draft", async () => {
+    apiRows.list.mockResolvedValue([mugs]);
+    apiRows.save.mockRejectedValue(conflict);
+    apiRows.create.mockRejectedValueOnce(new Error("offline")).mockResolvedValue({ ...mugs, id: "new", version: 1 });
+    const view = renderProducts();
+    await view;
+    await press("Open Mugs");
+    await fireEvent.changeText(screen.getByLabelText("Product name"), "Kept name");
+    await press("Save draft and exit");
+    expect(await screen.findByText(/Someone changed this product/)).toBeTruthy();
+    jest.mocked(askConfirm).mockResolvedValueOnce(false);
+    await back();
+    await tick();
+    expect(askConfirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({ question: "Discard unsaved changes?" }),
+    );
+    expect(view.getPathname()).toBe("/preview-products/prices");
+    expect(screen.getByLabelText("Product name").props.value).toBe("Kept name");
+    await press("Save as new draft");
+    expect(await screen.findByText(/Could not reach GRIDGO/)).toBeTruthy();
+    // A failed attempt must not offer saving over the newer version again.
+    expect(screen.queryByText("Save draft and exit")).toBeNull();
+    await press("Save as new draft");
+    await tick();
+    expect(await screen.findByText("Saved as a new draft in Products.")).toBeTruthy();
+    expect(apiRows.create).toHaveBeenLastCalledWith(expect.objectContaining({ name: "Kept name" }));
+    expect(apiRows.save).toHaveBeenCalledTimes(1);
+    expect(screen.getByText("Add a product")).toBeTruthy();
+    await (await view).unmount();
+  });
+
+  it("discards a conflicted edit only after the owner confirms Back", async () => {
+    apiRows.list.mockResolvedValue([mugs]);
+    apiRows.save.mockRejectedValue(conflict);
+    const view = renderProducts();
+    await view;
+    await press("Open Mugs");
+    await fireEvent.changeText(screen.getByLabelText("Product name"), "Dropped");
+    await press("Save draft and exit");
+    await screen.findByText(/Someone changed this product/);
+    await back();
+    await tick();
+    expect(view.getPathname()).toBe("/preview-products");
+    expect(await screen.findByText("Add a product")).toBeTruthy();
+    expect(apiRows.create).not.toHaveBeenCalled();
+    await (await view).unmount();
+  });
+
+  it("asks before Back leaves a deleted product that had no new edits", async () => {
+    const sendable: Product = { ...mugs, submitAction: "review" };
+    apiRows.list.mockResolvedValue([sendable]);
+    apiRows.remove.mockRejectedValue(gone);
+    const view = renderProducts();
+    await view;
+    await press("Open Mugs");
+    apiRows.list.mockResolvedValue([]);
+    await press("Delete draft");
+    expect(await screen.findByText(/This product is no longer in Products/)).toBeTruthy();
+    jest.mocked(askConfirm).mockResolvedValueOnce(false);
+    await back();
+    await tick();
+    expect(view.getPathname()).toBe("/preview-products/prices");
+    expect(screen.getByText("Save as new draft")).toBeTruthy();
+    await (await view).unmount();
+  });
+
+  it("names prices from another way to charge before either save path removes them", async () => {
+    apiRows.list.mockResolvedValue([mugs]);
+    apiRows.save.mockResolvedValue({ ...mugs, version: 4 });
+    const view = await renderProducts();
+    await press("Open Mugs");
+    jest.mocked(askPick).mockResolvedValueOnce("ask");
+    await press("How do you charge?");
+    const named = expect.objectContaining({
+      question: "Save without your other pricing details?",
+      consequence: expect.stringContaining("Per piece: 1 price will be removed."),
+    });
+    jest.mocked(askConfirm).mockResolvedValueOnce(false);
+    await press("Save draft and exit");
+    expect(askConfirm).toHaveBeenLastCalledWith(named);
+    expect(apiRows.save).not.toHaveBeenCalled();
+    apiRows.preview.mockResolvedValue({
+      item: {
+        name: "Mugs",
+        description: "",
+        prep: "",
+        photos: [],
+        formatCodes: ["pdf"],
+        productionTime: draft.productionTime!,
+        pricing: { mode: "ask" },
+        clientFromPriceMinor: null,
+        groups: [],
+      },
+      quote: { productionTime: draft.productionTime!, priceMinor: null, clientItemSubtotalMinor: null },
+    } as never);
+    await press("Next · Photos");
+    await press("Next · Ready time");
+    await press("Preview listing");
+    await tick();
+    jest.mocked(askConfirm).mockClear();
+    jest.mocked(askConfirm).mockResolvedValueOnce(false);
+    await press("Save draft to continue");
+    expect(askConfirm).toHaveBeenLastCalledWith(named);
+    expect(apiRows.save).not.toHaveBeenCalled();
+    await press("Save draft to continue");
+    expect(apiRows.save).toHaveBeenCalledWith(
+      mugs,
+      expect.objectContaining({ pricing: expect.objectContaining({ mode: "ask" }) }),
+    );
+    await view.unmount();
+  });
+
+  it("saves a deleted product's work without photos GRIDGO has removed", async () => {
+    const unavailable = new ApiError(409, { error: "file_not_ready" });
+    apiRows.save.mockRejectedValue(gone);
+    apiRows.create
+      .mockRejectedValueOnce(unavailable)
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValue({ ...mugs, id: "new", version: 1 });
+    const view = await renderProducts();
+    await press("Open Cards");
+    await press("Prices and options");
+    await fireEvent.changeText(screen.getByLabelText("Product name"), "Kept name");
+    apiRows.list.mockResolvedValue([]);
+    await press("Save draft and exit");
+    jest.mocked(askConfirm).mockResolvedValueOnce(false);
+    await press("Save as new draft");
+    expect(askConfirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({ question: "Save without the photos?" }),
+    );
+    expect(apiRows.create).toHaveBeenCalledTimes(1);
+    expect(screen.getByLabelText("Product name").props.value).toBe("Kept name");
+    await press("Save as new draft");
+    await tick();
+    expect(await screen.findByText("Saved as a new draft in Products.")).toBeTruthy();
+    expect(apiRows.create).toHaveBeenLastCalledWith(
+      expect.objectContaining({ name: "Kept name", photoFileIds: [] }),
+    );
+    await view.unmount();
+  });
+
+  it("warns about setup without a price from another way to charge, and keeps it until then", async () => {
+    apiRows.list.mockResolvedValue([mugs]);
+    const view = await renderProducts();
+    await press("Open Mugs");
+    jest.mocked(askPick).mockResolvedValueOnce("pack");
+    await press("How do you charge?");
+    await fireEvent.changeText(screen.getByLabelText("Pieces in each pack"), "50");
+    jest.mocked(askPick).mockResolvedValueOnce("each");
+    await press("How do you charge?");
+    expect(screen.getByText(/Saving keeps only “Per piece”/)).toBeTruthy();
+    jest.mocked(askConfirm).mockResolvedValueOnce(false);
+    await press("Save draft and exit");
+    expect(askConfirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({
+        question: "Save without your other pricing details?",
+        consequence: expect.stringContaining("Per pack: pieces in each pack will be removed."),
+      }),
+    );
+    expect(apiRows.save).not.toHaveBeenCalled();
+    jest.mocked(askPick).mockResolvedValueOnce("pack");
+    await press("How do you charge?");
+    expect(screen.getByLabelText("Pieces in each pack").props.value).toBe("50");
+    await view.unmount();
+  });
+});
+
+describe("Back while GRIDGO is saving", () => {
+  const conflict = new ApiError(409, { error: "product_stale" });
+  const saved: Product = { ...row, status: "draft", reason: null, version: 4, draft: { ...draft, name: "Kept name" } };
+  function pending<T>() {
+    let resolve!: (value: T) => void;
+    let reject!: (error: unknown) => void;
+    const promise = new Promise<T>((yes, no) => {
+      resolve = yes;
+      reject = no;
+    });
+    return { promise, resolve, reject };
+  }
+  /** A native Back that lands as the request starts, before the screen can hold it. */
+  const answerAfterBack = (promise: Promise<Product>) => () => {
+    container.goBack();
+    return promise;
+  };
+  /** Prices with a new name, then on to Photos. */
+  async function editThenPhotos() {
+    await press("Open Cards");
+    await press("Prices and options");
+    await fireEvent.changeText(screen.getByLabelText("Product name"), "Kept name");
+    await act(async () => router.push("/preview-products/photos"));
+  }
+
+  it("holds Back until the save answers, then exits once", async () => {
+    const save = pending<Product>();
+    apiRows.save.mockReturnValue(save.promise);
+    const view = renderProducts();
+    await view;
+    await editThenPhotos();
+    await press("Save draft and exit");
+    await back();
+    await back();
+    await tick();
+    expect(view.getPathname()).toBe("/preview-products/photos");
+    // Holding Back must not raise the discard question over the save.
+    expect(askConfirm).not.toHaveBeenCalled();
+    await act(async () => save.resolve(saved));
+    await tick();
+    expect(view.getPathname()).toBe("/preview-products");
+    expect(await screen.findByText("Draft saved in Products.")).toBeTruthy();
+    expect(apiRows.save).toHaveBeenCalledTimes(1);
+    await (await view).unmount();
+  });
+
+  it("frees Back after a failed save and keeps the edit", async () => {
+    const save = pending<Product>();
+    apiRows.save.mockReturnValue(save.promise);
+    const view = renderProducts();
+    await view;
+    await editThenPhotos();
+    await press("Save draft and exit");
+    await back();
+    expect(view.getPathname()).toBe("/preview-products/photos");
+    await act(async () => save.reject(new Error("offline")));
+    expect(await screen.findByText(/Could not reach GRIDGO/)).toBeTruthy();
+    await back();
+    expect(view.getPathname()).toBe("/preview-products/prices");
+    expect(screen.getByLabelText("Product name").props.value).toBe("Kept name");
+    await (await view).unmount();
+  });
+
+  it("keeps GRIDGO's version when Back lands just before the hold", async () => {
+    const save = pending<Product>();
+    apiRows.save.mockImplementationOnce(answerAfterBack(save.promise)).mockResolvedValue({ ...saved, version: 5 });
+    const view = renderProducts();
+    await view;
+    await editThenPhotos();
+    await press("Save draft and exit");
+    expect(view.getPathname()).toBe("/preview-products/prices");
+    // The step below waits too: no second save and no further Back.
+    await press("Save draft and exit");
+    await back();
+    expect(view.getPathname()).toBe("/preview-products/prices");
+    expect(apiRows.save).toHaveBeenCalledTimes(1);
+    await act(async () => save.resolve(saved));
+    expect(await screen.findByText("Draft saved in Products.")).toBeTruthy();
+    // Nothing is unsaved now, and the next save builds on the version GRIDGO returned.
+    await fireEvent.changeText(screen.getByLabelText("Description"), "Second edit");
+    await press("Save draft and exit");
+    expect(apiRows.save).toHaveBeenLastCalledWith(
+      expect.objectContaining({ version: 4 }),
+      expect.objectContaining({ name: "Kept name", description: "Second edit" }),
+    );
+    expect(screen.queryByText(/Someone changed this product/)).toBeNull();
+    await (await view).unmount();
+  });
+
+  it("creates one new draft when Back lands during Save as new draft", async () => {
+    const create = pending<Product>();
+    apiRows.save.mockRejectedValueOnce(conflict).mockResolvedValue({ ...saved, id: "new", version: 2 });
+    apiRows.create.mockImplementationOnce(answerAfterBack(create.promise));
+    const view = renderProducts();
+    await view;
+    await editThenPhotos();
+    await press("Save draft and exit");
+    await screen.findByText(/Someone changed this product/);
+    await press("Save as new draft");
+    expect(view.getPathname()).toBe("/preview-products/prices");
+    await press("Save as new draft");
+    await act(async () => create.resolve({ ...saved, id: "new", version: 1, approved: null }));
+    expect(await screen.findByText("Saved as a new draft in Products.")).toBeTruthy();
+    expect(screen.queryByText("Save as new draft")).toBeNull();
+    await fireEvent.changeText(screen.getByLabelText("Description"), "Second edit");
+    await press("Save draft and exit");
+    expect(apiRows.create).toHaveBeenCalledTimes(1);
+    expect(apiRows.save).toHaveBeenLastCalledWith(expect.objectContaining({ id: "new", version: 1 }), expect.anything());
+    await (await view).unmount();
+  });
+
+  it("holds Back between the two tries to save without lost photos", async () => {
+    const second = pending<Product>();
+    apiRows.save.mockRejectedValue(conflict);
+    apiRows.create
+      .mockRejectedValueOnce(new ApiError(409, { error: "file_not_ready" }))
+      .mockReturnValueOnce(second.promise);
+    const view = renderProducts();
+    await view;
+    await editThenPhotos();
+    await press("Save draft and exit");
+    await screen.findByText(/Someone changed this product/);
+    await press("Save as new draft");
+    await back();
+    expect(view.getPathname()).toBe("/preview-products/photos");
+    await act(async () => second.resolve({ ...saved, id: "new", version: 1 }));
+    await tick();
+    expect(view.getPathname()).toBe("/preview-products");
+    expect(apiRows.create).toHaveBeenCalledTimes(2);
+    await (await view).unmount();
+  });
+
+  it.each(["held", "just before"])("shows a sent product as sent when Back is %s", async (when) => {
+    const submit = pending<Product>();
+    const ready: Product = { ...row, status: "draft", reason: null };
+    apiRows.list.mockResolvedValue([ready]);
+    apiRows.submit.mockReturnValue(submit.promise);
+    apiRows.preview.mockResolvedValue({
+      item: {
+        name: "Cards", description: "", prep: "", photos: [], formatCodes: ["pdf"],
+        productionTime: draft.productionTime!, pricing: { mode: "job", clientPriceMinor: 1700 },
+        clientFromPriceMinor: 1700, groups: [],
+      },
+      quote: { productionTime: draft.productionTime!, priceMinor: 1234, clientItemSubtotalMinor: 1700 },
+    });
+    const view = renderProducts();
+    await view;
+    await press("Open Cards");
+    await press("Review changes");
+    await tick();
+    if (when === "held") {
+      await press("Send for review");
+      await back();
+      expect(view.getPathname()).toBe("/preview-products/preview");
+    } else {
+      apiRows.submit.mockImplementationOnce(answerAfterBack(submit.promise));
+      await press("Send for review");
+      expect(view.getPathname()).toBe("/preview-products/detail");
+    }
+    await act(async () => submit.resolve({ ...ready, status: "pending", submitAction: null, version: 4 }));
+    await tick();
+    if (when === "held") expect(await screen.findByText("Sent to GRIDGO")).toBeTruthy();
+    else {
+      expect(await screen.findByText("Sent to GRIDGO.")).toBeTruthy();
+      expect(screen.getByText(/GRIDGO is reviewing this version/)).toBeTruthy();
+    }
+    expect(apiRows.submit).toHaveBeenCalledTimes(1);
+    await (await view).unmount();
+  });
+
+  it("holds Back while copying and while adding products, so neither is repeated", async () => {
+    const copy = pending<Product>();
+    apiRows.copy.mockReturnValue(copy.promise);
+    const view = renderProducts();
+    await view;
+    await press("Open Cards");
+    await press("Copy product");
+    await fireEvent.changeText(screen.getByLabelText("New product name"), "More cards");
+    await press("Make a copy");
+    await back();
+    expect(view.getPathname()).toBe("/preview-products/copy");
+    await act(async () => copy.resolve({ ...saved, id: "copy", approved: null }));
+    await tick();
+    expect(view.getPathname()).toBe("/preview-products/prices");
+    await back();
+    const create = pending<Product>();
+    apiRows.create.mockReturnValue(create.promise);
+    await press("Add a product");
+    await press("Drinkware");
+    await press("Set prices for 1 product");
+    await back();
+    expect(view.getPathname()).toBe("/preview-products/pick");
+    await act(async () => create.resolve({ ...saved, id: "mug", approved: null }));
+    await tick();
+    expect(view.getPathname()).toBe("/preview-products/prices");
+    expect(apiRows.create).toHaveBeenCalledTimes(1);
+    await (await view).unmount();
+  });
+
+  it("does not hold Back for a question or a read", async () => {
+    const answer = pending<boolean>();
+    apiRows.list.mockResolvedValue([{ ...row, status: "pending", reason: null }]);
+    const view = renderProducts();
+    await view;
+    await editThenPhotos();
+    jest.mocked(askConfirm).mockReturnValueOnce(answer.promise);
+    await press("Save draft and exit");
+    await back();
+    expect(view.getPathname()).toBe("/preview-products/prices");
+    await act(async () => answer.resolve(true));
+    expect(apiRows.save).not.toHaveBeenCalled();
+    expect(screen.getByLabelText("Product name").props.value).toBe("Kept name");
+    await (await view).unmount();
+  });
+
+  const live: Product = { ...row, status: "approved", reason: null, submitAction: null };
+  const busy = (label: string) => screen.queryByLabelText(label);
+
+  it("shows Saving draft only once the owner agrees to leave prices out", async () => {
+    const mugs: Product = {
+      ...saved,
+      approved: null,
+      draft: { ...draft, name: "Mugs", pricing: { mode: "each", tiers: [{ minQty: 1, priceMinor: 12000 }] } },
+    };
+    const no = pending<boolean>();
+    const yes = pending<boolean>();
+    const save = pending<Product>();
+    apiRows.list.mockResolvedValue([mugs]);
+    apiRows.save.mockReturnValue(save.promise);
+    const view = renderProducts();
+    await view;
+    await press("Open Mugs");
+    jest.mocked(askPick).mockResolvedValueOnce("ask");
+    await press("How do you charge?");
+    await press("Next · Photos");
+    jest.mocked(askConfirm).mockReturnValueOnce(no.promise).mockReturnValueOnce(yes.promise);
+    await press("Save draft and exit");
+    expect(askConfirm).toHaveBeenLastCalledWith(
+      expect.objectContaining({ question: "Save without your other pricing details?" }),
+    );
+    expect(busy("Saving draft")).toBeNull();
+    // The open question still owns the action.
+    await press("Save draft and exit");
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    await act(async () => no.resolve(false));
+    expect(busy("Saving draft")).toBeNull();
+    expect(apiRows.save).not.toHaveBeenCalled();
+    await back();
+    jest.mocked(askPick).mockResolvedValueOnce("each");
+    await press("How do you charge?");
+    expect(screen.getByDisplayValue("120")).toBeTruthy();
+    jest.mocked(askPick).mockResolvedValueOnce("ask");
+    await press("How do you charge?");
+    await press("Next · Photos");
+    await press("Save draft and exit");
+    expect(busy("Saving draft")).toBeNull();
+    await act(async () => yes.resolve(true));
+    expect(busy("Saving draft")).toBeTruthy();
+    await back();
+    expect(view.getPathname()).toBe("/preview-products/photos");
+    await act(async () => save.resolve({ ...mugs, version: 5 }));
+    await tick();
+    expect(view.getPathname()).toBe("/preview-products");
+    expect(apiRows.save).toHaveBeenCalledTimes(1);
+    await (await view).unmount();
+  });
+
+  it("hides the label again for a question between two tries to save", async () => {
+    const answer = pending<boolean>();
+    const second = pending<Product>();
+    apiRows.save.mockRejectedValue(conflict);
+    apiRows.create
+      .mockRejectedValueOnce(new ApiError(409, { error: "file_not_ready" }))
+      .mockReturnValueOnce(second.promise);
+    const view = renderProducts();
+    await view;
+    await editThenPhotos();
+    await press("Save draft and exit");
+    await screen.findByText(/Someone changed this product/);
+    jest.mocked(askConfirm).mockReturnValueOnce(answer.promise);
+    await press("Save as new draft");
+    expect(askConfirm).toHaveBeenLastCalledWith(expect.objectContaining({ question: "Save without the photos?" }));
+    expect(busy("Saving draft")).toBeNull();
+    await press("Save as new draft");
+    expect(apiRows.create).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve(true));
+    expect(busy("Saving draft")).toBeTruthy();
+    await act(async () => second.resolve({ ...saved, id: "new", version: 1 }));
+    await tick();
+    expect(apiRows.create).toHaveBeenCalledTimes(2);
+    await (await view).unmount();
+  });
+
+  it.each([
+    ["Pause product", "Updating visibility", "visibility"],
+    ["Delete product", "Deleting product", "remove"],
+  ] as const)("%s shows busy and holds Back only after the answer", async (button, label, call) => {
+    const answer = pending<boolean>();
+    const write = pending<never>();
+    apiRows.list.mockResolvedValue([live]);
+    apiRows[call].mockReturnValue(write.promise);
+    jest.mocked(askConfirm).mockReturnValueOnce(answer.promise);
+    const view = renderProducts();
+    await view;
+    await press("Open Cards");
+    await press(button);
+    expect(busy(label)).toBeNull();
+    await press(button);
+    expect(askConfirm).toHaveBeenCalledTimes(1);
+    await act(async () => answer.resolve(true));
+    expect(busy(label)).toBeTruthy();
+    await back();
+    expect(view.getPathname()).toBe("/preview-products/detail");
+    // A failure or time limit lets go again.
+    await act(async () => write.reject(new Error("offline")));
+    expect(await screen.findByText(/Could not reach GRIDGO/)).toBeTruthy();
+    expect(busy(label)).toBeNull();
+    await back();
+    expect(view.getPathname()).toBe("/preview-products");
+    expect(apiRows[call]).toHaveBeenCalledTimes(1);
+    await (await view).unmount();
+  });
+
+  it.each(["before", "after"])("shows the new status on the board when its older list lands %s the pause", async (when) => {
+    const paused: Product = { ...live, paused: true, version: 4 };
+    const change = pending<Product>();
+    const list = pending<Product[]>();
+    apiRows.list.mockResolvedValueOnce([live]).mockReturnValue(list.promise);
+    apiRows.visibility
+      .mockImplementationOnce(answerAfterBack(change.promise))
+      .mockResolvedValue({ ...live, version: 5 });
+    const view = renderProducts();
+    await view;
+    await press("Open Cards");
+    await press("Pause product");
+    expect(view.getPathname()).toBe("/preview-products");
+    if (when === "before") await act(async () => list.resolve([live]));
+    await act(async () => change.resolve(paused));
+    if (when === "after") await act(async () => list.resolve([live]));
+    expect(await screen.findByText("Hidden. Your prices are saved.")).toBeTruthy();
+    expect(screen.getByText("Hidden by you")).toBeTruthy();
+    // The next change builds on GRIDGO's version, so it cannot conflict.
+    await fireEvent(screen.getByLabelText("Resume Cards"), "valueChange", true);
+    expect(apiRows.visibility).toHaveBeenLastCalledWith(paused, false);
+    await (await view).unmount();
+  });
+
+  it("offers Reopen Products when a pause meets a newer version", async () => {
+    apiRows.list.mockResolvedValue([live]);
+    apiRows.visibility.mockRejectedValue(conflict);
+    const view = renderProducts();
+    await view;
+    await press("Open Cards");
+    await press("Pause product");
+    expect(await screen.findByText(/Someone changed this product/)).toBeTruthy();
+    await press("Reopen Products");
+    await tick();
+    expect(view.getPathname()).toBe("/preview-products");
+    await (await view).unmount();
+  });
+
+  it.each(["manager", "signed out"])("lets the owner leave at once when access ends during a save: %s", async (how) => {
+    const save = pending<Product>();
+    apiRows.save.mockReturnValue(save.promise);
+    const view = renderProducts();
+    await view;
+    await editThenPhotos();
+    await press("Save draft and exit");
+    await act(async () => {
+      if (how === "manager") useSession.setState({ user: { ...owner, shopRole: "manager" } });
+      else useSession.getState().clearClerkIdentity();
+      router.replace("/account");
+    });
+    expect(view.getPathname()).toBe("/account");
+    await act(async () => save.resolve(saved));
+    await tick();
+    expect(view.getPathname()).toBe("/account");
+    expect(screen.queryByText("Draft saved in Products.", { includeHiddenElements: true })).toBeNull();
+    expect(screen.queryByDisplayValue("Kept name", { includeHiddenElements: true })).toBeNull();
+    await (await view).unmount();
   });
 });

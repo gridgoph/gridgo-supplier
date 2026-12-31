@@ -50,8 +50,8 @@ export default function PickProducts() {
         fail("");
         load(false);
       })
-      .catch((e) => {
-        if (!handleDenial(e) && active() && current()) {
+      .catch(async (e) => {
+        if (!(await handleDenial(e)) && active() && current()) {
           fail(productError(e));
           load(false);
           setChoices(undefined);
@@ -87,13 +87,14 @@ export default function PickProducts() {
         if (!type) draft.categoryCode = selection.categoryCode ?? draft.categoryCode;
         // A changed registry requires a fresh choice, never a silent substitution.
         if (draft.formatCodes.some((code) => !formats.some((f) => f.code === code))) draft.formatCodes = [];
-        const saved = page.check(await previewProducts.create(draft));
+        const saved = page.check(await page.commit("Saving drafts", () => previewProducts.create(draft)));
         if (!current()) return;
         created.push(saved);
         page.setItems((rows) => [saved, ...(rows ?? [])]);
         pick((left) => left.filter((p) => p !== selection));
       }
-      if (created.length) {
+      await page.released();
+      if (created.length && current()) {
         setChoices(editorChoices);
         page.setNewProducts(created.map((p) => p.id));
         page.queue(created.slice(1));

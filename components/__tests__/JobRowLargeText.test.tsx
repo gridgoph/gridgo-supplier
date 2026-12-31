@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import { JobRow } from "@/components/JobRow";
 import type { Order } from "@/lib/api";
+import { primaryAction } from "@/lib/jobState";
 
 const job = {
   id: "ord_7d519e652b99", clientId: "client", supplierId: "supplier", riderId: null,
@@ -75,4 +76,83 @@ it("lays the row out as before until it is measured", async () => {
   await render(<JobRow job={job} onPress={() => {}} />);
   expect(classes("job-row")).toContain("flex-row");
   expect(title().props.numberOfLines).toBe(1);
+});
+
+it("shows the stored preview selection quantity and choices instead of 1 × size not set", async () => {
+  const preview = {
+    ...job,
+    title: "Shirts",
+    quantity: 1,
+    size: "",
+    orderType: undefined,
+    productionItems: [{
+      id: "oli_1",
+      itemName: "Shirts",
+      quantity: 1,
+      pricingUnit: "whole_job",
+      packageQty: null,
+      measurement: null,
+      structuredSpec: {},
+      options: [],
+      productSelection: {
+        name: "Shirts",
+        mode: "each",
+        quantity: 12,
+        choices: [
+          { id: "size_2xl", group: "Size", name: "2XL" },
+          { id: "color_white", group: "Color", name: "White" },
+          { id: "print_back", group: "Finishing", name: "Back print" },
+        ],
+      },
+      artworkFileId: null,
+      mockupFileId: null,
+    }],
+  } as unknown as Order;
+  await render(<JobRow job={preview} onPress={() => {}} />);
+  expect(screen.getByText(/12 × 2XL · White · Back print/)).toBeTruthy();
+  expect(screen.queryByText(/size not set/i)).toBeNull();
+});
+
+it("keeps the next step on its own uncut line under a long spec, and opens the job from the whole row", async () => {
+  const onPress = jest.fn();
+  const long = {
+    ...job, title: "Stickers", orderType: undefined, state: "supplier_assigned",
+    productionItems: [{
+      id: "oli_1", itemName: "Stickers", quantity: 3, pricingUnit: "whole_job", packageQty: 50, measurement: null,
+      structuredSpec: {}, options: [], artworkFileId: null, mockupFileId: null,
+      productSelection: {
+        name: "Stickers", mode: "pack", quantity: 3, packQty: 50,
+        choices: [{ group: "Cut", name: "Round corners with a white border" }, { group: "Finish", name: "Waterproof matte laminate" }],
+      },
+    }],
+  } as unknown as Order;
+  await render(<JobRow job={long} onPress={onPress} />);
+  const spec = screen.getByText("3 packs × 50 per pack · Round corners with a white border · Waterproof matte laminate");
+  expect(spec.props.numberOfLines).toBe(1);
+  const action = screen.getByText("Accept job");
+  expect(action.props.numberOfLines).toBeUndefined();
+  expect(screen.getByLabelText(/, next: Accept job$/)).toBeTruthy();
+  expect(classes("job-row")).toContain("gg-touch");
+  await fireEvent.press(action);
+  expect(onPress).toHaveBeenCalledTimes(1);
+});
+
+it.each([
+  ["regular", undefined, "supplier_assigned", "Accept job"],
+  ["Express", "express", "supplier_assigned", null],
+])("keeps the next step after the spec on a %s row, with the same spoken label", async (_name, orderType, state, label) => {
+  const ordinary = { ...job, orderType, state } as unknown as Order;
+  const next = label ?? primaryAction(ordinary)?.label;
+  expect(next).toBeTruthy();
+  await render(<JobRow job={ordinary} onPress={() => {}} />);
+  const spec = screen.getByText(`10 × size not set · ${next}`);
+  expect(spec.props.numberOfLines).toBe(1);
+  expect(screen.queryByText(next!)).toBeNull();
+  expect(screen.queryByLabelText(/next:/)).toBeNull();
+});
+
+it("adds no next step line when the shop has nothing to do", async () => {
+  await render(<JobRow job={{ ...job, state: "cancelled" } as Order} onPress={() => {}} />);
+  expect(screen.queryByLabelText(/next:/)).toBeNull();
+  expect(screen.getByText("10 × size not set")).toBeTruthy();
 });

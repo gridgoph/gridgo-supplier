@@ -2,9 +2,11 @@ import * as api from "@/lib/api";
 import { PUBLISHED_FILE_FORMATS } from "@/data/fileFormats";
 import { ApiError } from "@/lib/apiErrors";
 import { productChanges } from "@/lib/productChanges";
-import { priceInputs, draftFrom, editForm, example, matchingExample, milli, starter } from "@/lib/productForm";
+import { priceInputs, draftFrom, editForm, example, matchingExample, milli, starter, unfinishedWork, unsavedModes } from "@/lib/productForm";
 import {
+  categoryLabel,
   matchingProducts,
+  pickerCategories,
   type Product,
   income,
   productChoices,
@@ -453,32 +455,218 @@ it("retains tariff limits for a banner starter and for its Ask alternative", () 
   expect(() => draftFrom(form, available, "prices")).toThrow(/square foot/);
 });
 
-it("preserves legacy business card centavos (7.25 and 6.50) while requiring whole pesos on new listings", () => {
-  const cardType = { ...type, code: "business_cards", name: "Business cards" };
-  const available = { ...choices, types: [cardType] };
-  const legacyDraft: ProductDraft = {
+it("requires whole pesos for the types GRIDGO refuses decimals on, including a reopened rate", () => {
+  const available = { ...choices, types: [{ ...type, code: "business_cards", name: "Business cards" }] };
+  const form = editForm({
     ...draft,
     custom: false,
     subcategoryCode: "business_cards",
+    pricing: { mode: "each", tiers: [{ minQty: 100, priceMinor: 725 }] },
+  });
+  // The stored amount stays readable. It is never rounded for the owner.
+  expect(form.tiers[0].price).toBe("7.25");
+  expect(() => draftFrom(form, available, "draft")).toThrow(/whole pesos/);
+  expect(() => priceInputs(form)).toThrow(/whole pesos/);
+  form.tiers[0].price = "7";
+  expect(draftFrom(form, available, "prices").pricing).toEqual({ mode: "each", tiers: [{ minQty: 100, priceMinor: 700 }] });
+});
+
+describe("work a draft cannot hold", () => {
+  const each = editForm({ ...draft, pricing: { mode: "each", tiers: [{ minQty: 1, priceMinor: 500 }] } });
+  const table = editForm({
+    ...draft,
+    pricing: { mode: "table", cells: [{ id: "a", size: "A4", material: "Matte", priceMinor: 3500 }] },
+  });
+
+  it("names a step without a price or a quantity, saves the rest and stops Next", () => {
+    const f = { ...each, tiers: [...each.tiers, { qty: "100", price: "" }, { qty: "", price: "4" }, { qty: "", price: "" }] };
+    const { gaps, rest } = unfinishedWork(f);
+    expect(gaps).toEqual(["Step 2 (from 100) has no price.", "Step 3 (₱4) has no quantity."]);
+    expect(draftFrom(rest, choices, "draft").pricing).toEqual({ mode: "each", tiers: [{ minQty: 1, priceMinor: 500 }] });
+    expect(() => draftFrom({ ...f, tiers: f.tiers.slice(0, 2) }, choices, "prices")).toThrow(/Step 2 \(from 100\) has no price/);
+    // A half step does not hide the sample total for the finished ones.
+    expect(priceInputs(f).complete).toBe(true);
+  });
+
+  it("names sizes, materials and prices that have no partner", () => {
+    const f = {
+      ...table,
+      sizes: ["A4", "A3", ""],
+      materials: ["Matte", "Gloss"],
+      matrix: [
+        [{ id: "a", price: "35" }, { id: "b", price: "" }],
+        [{ id: "c", price: "" }, { id: "d", price: "" }],
+        [{ id: "e", price: "70" }, { id: "f", price: "" }],
+      ],
+    };
+    const { gaps, rest } = unfinishedWork(f);
+    expect(gaps).toEqual(["Size A3 has no price.", "Size 3 has no name (₱70).", "Material Gloss has no price."]);
+    expect(draftFrom(rest, choices, "draft").pricing).toEqual({
+      mode: "table",
+      cells: [{ id: "a", size: "A4", material: "Matte", priceMinor: 3500 }],
+    });
+    expect(() => draftFrom({ ...f, sizes: ["A4", "A3", "A2"] }, choices, "prices")).toThrow(/Size A3 has no price/);
+  });
+
+  it("allows an unavailable cell and an untouched new form without a warning", () => {
+    const f = { ...table, sizes: ["A4", "A3"], materials: ["Matte", "Gloss"], matrix: [
+      [{ id: "a", price: "35" }, { id: "b", price: "40" }],
+      [{ id: "c", price: "70" }, { id: "d", price: "" }],
+    ] };
+    expect(unfinishedWork(f).gaps).toEqual([]);
+    expect(draftFrom(f, choices, "prices").pricing).toMatchObject({ cells: [{ id: "a" }, { id: "b" }, { id: "c" }] });
+    expect(unfinishedWork(editForm(starter({ ...type, code: "drinkware" }, choices.lines[0]))).gaps).toEqual([]);
+    expect(unfinishedWork(editForm(starter({ ...type, code: "posters_standees" }, choices.lines[0]))).gaps).toEqual([]);
+  });
+
+  it("lists what rush still needs and never keeps half of it", () => {
+    const day = { mode: "same_day" as const, minutes: 120 };
+    expect(unfinishedWork({ ...each, rush: true }).gaps).toEqual(["Rush needs a rush time and a fee."]);
+    expect(unfinishedWork({ ...each, time: null, rush: true, rushTime: day, rushFee: "50" }).gaps).toEqual([
+      "Rush needs a usual ready time.",
+    ]);
+    const ask = unfinishedWork({ ...each, mode: "ask", rush: true, rushTime: day, rushFee: "50" });
+    expect(ask.gaps).toEqual([expect.stringMatching(/Rush times and fees are not kept/)]);
+    expect(draftFrom(unfinishedWork({ ...each, rush: true }).rest, choices, "draft").rush).toBeUndefined();
+    const whole = unfinishedWork({ ...each, rush: true, rushTime: day, rushFee: "50" });
+    expect(whole.gaps).toEqual([]);
+    expect(draftFrom(whole.rest, choices, "draft").rush?.feeMinor).toBe(5000);
+  });
+
+  it("keeps refusing a wrong amount instead of offering to drop it", () => {
+    const { gaps, rest } = unfinishedWork({ ...each, tiers: [{ qty: "1", price: "5,50" }] });
+    expect(gaps).toEqual([]);
+    expect(() => draftFrom(rest, choices, "draft")).toThrow(/decimal point/);
+  });
+});
+
+describe("the plan's picker order and labels", () => {
+  const taxonomy = [
+    ["marketing_collateral", "Marketing & Promotional Collateral"],
+    ["corporate_event_merch", "Corporate & Event Merchandise"],
+    ["new_category", "Eco prints"],
+    ["recognition_awards_signage", "Recognition, Awards & Signage"],
+    ["specialized_prototyping", "Specialized & Prototyping Services"],
+    ["document_publication", "Documents & Publications"],
+  ].map(([code, name]) => ({ code, name, supplierServiceIds: [] }));
+
+  it("shortens and orders the known categories and keeps any other one", () => {
+    expect(pickerCategories(taxonomy).map((c) => c.label)).toEqual([
+      "Paper",
+      "Marketing",
+      "Merchandise",
+      "Awards",
+      "Specialty",
+      "Eco prints",
+    ]);
+    expect(pickerCategories([]).map((c) => c.label)).toEqual(["Paper"]);
+    expect(categoryLabel("recognition_awards_signage", "Long", true)).toBe("Awards and signs");
+    expect(categoryLabel("new_category", "Eco prints", true)).toBe("Eco prints");
+  });
+
+  it("lists the plan's products first, keeps every other type and the same order in search", () => {
+    const codes = ["posters_standees", "flyers", "risograph", "business_cards", "tarpaulins_outdoor_banners", "custom_apparel", "drinkware"];
+    const productTypes = codes.map((code) => ({ ...type, code, name: code.replace(/_/g, " ") }));
+    const { catalogue } = productChoices({ services: [], categories: taxonomy, productTypes }, []);
+    const order = ["custom_apparel", "tarpaulins_outdoor_banners", "business_cards", "flyers", "drinkware", "posters_standees", "risograph"];
+    expect(catalogue.map((t) => t.code)).toEqual(order);
+    expect(productTypes.map((t) => t.code)).toEqual(codes);
+    expect(matchingProducts(catalogue, "s").map((t) => t.code)).toEqual(
+      order.filter((code) => matchingProducts(catalogue, "s").some((t) => t.code === code)),
+    );
+  });
+});
+
+it("counts the prices each other way to charge would lose", () => {
+  const f = editForm({
+    ...draft,
     pricing: {
-      mode: "each",
-      tiers: [
-        { minQty: 100, priceMinor: 725 },
-        { minQty: 500, priceMinor: 650 },
+      mode: "table",
+      cells: [
+        { id: "a", size: "A4", material: "Matte", priceMinor: 500 },
+        { id: "b", size: "A3", material: "Matte", priceMinor: 900 },
       ],
     },
-  };
-  const legacyForm = editForm(legacyDraft);
-  expect(legacyForm.legacyDecimals).toBe(true);
-  expect(draftFrom(legacyForm, available, "prices").pricing).toEqual(legacyDraft.pricing);
-  expect(priceInputs(legacyForm).draft?.pricing).toEqual(legacyDraft.pricing);
-
-  const freshForm = editForm({
-    ...legacyDraft,
-    pricing: { mode: "each", tiers: [{ minQty: 100, priceMinor: 700 }] },
   });
-  expect(freshForm.legacyDecimals).toBe(false);
-  freshForm.tiers[0].price = "7.25";
-  expect(() => draftFrom(freshForm, available, "prices")).toThrow(/whole pesos/);
-  expect(() => priceInputs(freshForm)).toThrow(/whole pesos/);
+  expect(unsavedModes(f)).toEqual([]);
+  const other = { ...f, mode: "ask" as const, rates: { pack: "85" } };
+  expect(unsavedModes(other)).toEqual([
+    "Size and material: 2 prices will be removed.",
+    "Per pack: 1 price will be removed.",
+  ]);
+  // Unpriced starting rows of an unused way to charge are not work.
+  expect(unsavedModes({ ...editForm({ ...draft, pricing: { mode: "ask" } }), mode: "job" })).toEqual([]);
+});
+
+it("uses the picker's short names in What changed", () => {
+  const named = {
+    ...choices,
+    catalogue: [
+      ...choices.catalogue,
+      { ...type, code: "custom_apparel", name: "Custom Apparel", starter: { name: "Shirts" } as never },
+    ],
+  };
+  const changes = productChanges(
+    {
+      approved: { ...draft, custom: false, subcategoryCode: "flyers", categoryCode },
+      draft: { ...draft, custom: false, subcategoryCode: "custom_apparel", categoryCode: "awards" },
+      priceComparison: { approved: null, draft: null },
+    } as Product,
+    named,
+  );
+  expect(changes).toContainEqual({ label: "Product type", old: "Flyers", next: "Shirts" });
+  expect(changes).toContainEqual({
+    label: "Category",
+    old: categoryLabel(categoryCode, "x"),
+    next: categoryLabel("awards", "awards"),
+  });
+  expect(categoryLabel(categoryCode, "x")).toBe("Marketing");
+});
+
+it("names setup entered without a price, and only what the save would lose", () => {
+  const base = editForm({ ...draft, pricing: { mode: "job", priceMinor: 500 } });
+  expect(unsavedModes(base)).toEqual([]);
+  expect(
+    unsavedModes({
+      ...base,
+      tiers: [{ qty: "1", price: "" }, { qty: "100", price: "" }],
+      sizes: ["A4", "A3", ""],
+      materials: ["Matte"],
+      matrix: [[{ id: "a", price: "35" }], [{ id: "b", price: "" }], [{ id: "c", price: "" }]],
+      minW: "2",
+      pack: "50",
+      unit: "Ream",
+      lengthUnit: "foot",
+      minLength: "1",
+      width: "4",
+    }),
+  ).toEqual([
+    "Per piece: quantity 100 will be removed.",
+    "Per square foot: smallest size will be removed.",
+    "Size and material: 1 price; size A3 will be removed.",
+    "Per pack: pieces in each pack will be removed.",
+    "Per metre or foot: shortest length; feet as the unit will be removed.",
+    "My own unit: unit name will be removed.",
+    "Printer width will be removed.",
+  ]);
+  // A quote-only product keeps the printer width it shares with square feet.
+  expect(unsavedModes({ ...base, mode: "ask", rates: {}, width: "4" })).toEqual([]);
+});
+
+it.each([
+  { mode: "each", tiers: [] },
+  { mode: "table", cells: [] },
+  { mode: "area", printerMaxWidthFeet: 4, minWidthMilli: 2000 },
+  { mode: "length", unit: "foot", minLengthMilli: 1000 },
+  { mode: "pack", packQty: 50 },
+  { mode: "unit", unit: "Ream" },
+  { mode: "ask", printerMaxWidthFeet: 6 },
+] as const)("keeps an unpriced $mode draft from the dashboard as it was saved", (saved) => {
+  const pricing = structuredClone(saved) as unknown as NonNullable<ProductDraft["pricing"]>;
+  const f = editForm({ ...draft, pricing });
+  expect(unsavedModes(f)).toEqual([]);
+  expect(draftFrom(f, choices, "draft").pricing).toEqual(pricing);
+  // Only entered setup is listed once another way to charge is chosen.
+  const empty = saved.mode === "each" || saved.mode === "table";
+  expect(unsavedModes({ ...f, mode: "job" })).toHaveLength(empty ? 0 : saved.mode === "area" ? 2 : 1);
 });

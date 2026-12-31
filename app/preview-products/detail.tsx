@@ -15,27 +15,29 @@ import { askPick } from "@/store/sheets";
 
 export default function ProductDetail() {
   const page = useProductPage();
-  const { row, push, dirty, dirtyRef, current, check, start, remember, handleDenial } = page;
+  const { row, push, dirty, dirtyRef, current, check, start, remember, handleDenial, fail, gone, rowRef } = page;
   const rowId = row?.id;
   const nextRead = useReadVersion();
-  useFocusEffect(
-    useCallback(() => {
-      if (!rowId || dirty || dirtyRef.current) return;
-      const active = nextRead();
-      previewProducts
-        .get(rowId)
-        .then((fresh) => {
-          if (!active() || !current() || dirtyRef.current) return;
-          const checked = check(fresh);
-          if (checked.id !== rowId) return;
-          start(checked);
-          remember(checked);
-        })
-        .catch((e) => {
-          handleDenial(e);
-        });
-    }, [rowId, dirty, dirtyRef, nextRead, current, check, start, remember, handleDenial]),
-  );
+  const refresh = useCallback(() => {
+    if (!rowId || dirty || dirtyRef.current) return;
+    const active = nextRead();
+    fail("");
+    previewProducts
+      .get(rowId)
+      .then((fresh) => {
+        if (!active() || !current() || dirtyRef.current) return;
+        const checked = check(fresh);
+        // A save can answer after this read began. Never go back to the older version.
+        if (checked.id !== rowId || checked.version < (rowRef.current?.version ?? 0)) return;
+        start(checked);
+        remember(checked);
+      })
+      .catch(async (e) => {
+        if (!(await handleDenial(e, { id: rowId })) && active() && current())
+          fail("Could not check for updates. The status shown here may be old. Try again.");
+      });
+  }, [rowId, dirty, dirtyRef, nextRead, current, check, start, remember, handleDenial, fail, rowRef]);
+  useFocusEffect(refresh);
   const time = row && readProductionChoice(row.draft);
   const filesDetail = row?.draft.formatCodes
     .map((code) => fileFormatName(code, page.choices?.formats ?? []))
@@ -46,6 +48,7 @@ export default function ProductDetail() {
         <SecondaryButton label="Reopen Products" onPress={() => page.finish()} />
       </PageShell>
     );
+  if (gone) return <PageShell page={page}>{null}</PageShell>;
   async function fixAndSend() {
     if (!row) return;
     const target = revisionTarget(row);
@@ -70,6 +73,7 @@ export default function ProductDetail() {
   return (
     <PageShell
       page={page}
+      retry={refresh}
       footer={
         <PrimaryButton
           label={row.status === "needs_revision" ? "Fix and send again" : "Edit product"}
@@ -80,7 +84,7 @@ export default function ProductDetail() {
       <ProductRow
         product={row}
         hideReason={row.status === "needs_revision"}
-        toggle={() => page.toggle(row)}
+        toggle={() => page.toggle(row, nextRead)}
       />
       {row.status === "needs_revision" ? (
         <View className="gg-card gap-1">
@@ -132,11 +136,11 @@ export default function ProductDetail() {
       {row.approved ? (
         <SecondaryButton
           label={row.paused ? "Resume product" : "Pause product"}
-          onPress={() => page.toggle(row)}
+          onPress={() => page.toggle(row, nextRead)}
         />
       ) : null}
       <SecondaryButton label="Copy product" onPress={() => push("copy")} />
-      <SecondaryButton label="Delete product" onPress={() => page.remove(row)} />
+      <SecondaryButton label="Delete product" onPress={() => page.remove(row, nextRead)} />
     </PageShell>
   );
 }
