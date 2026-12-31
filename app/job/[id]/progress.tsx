@@ -12,6 +12,7 @@ import { useJob } from "@/hooks/useJob";
 import * as api from "@/lib/api";
 import { humanizeApiError, offlineMessage } from "@/lib/apiErrors";
 import { expressView } from "@/lib/expressOrder";
+import { orderProgressTotal } from "@/lib/productionSpecs";
 import {
   canReportProgress,
   parseCount,
@@ -37,7 +38,7 @@ export default function ProgressScreen() {
   const { job, loading, error, reload } = useJob(id);
   const last = trackerOf(job)?.steps.find((step) => step.key === "printing")?.progress ?? null;
   const express = expressView(job);
-  const suggestedTotal = last?.total ?? express?.totalPages ?? job?.productionItems?.[0]?.quantity ?? null;
+  const suggestedTotal = last?.total ?? express?.totalPages ?? (job ? orderProgressTotal(job) : null);
 
   const [doneText, setDoneText] = useState<string | null>(null);
   const [totalText, setTotalText] = useState<string | null>(null);

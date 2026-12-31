@@ -164,6 +164,41 @@ export function orderCapacityUnits(order: Pick<Order, "quantity" | "productionIt
   return total;
 }
 
+/**
+ * Whole pieces to print for the job, or null when the stored selections cannot say.
+ * Stricter than `orderCapacityUnits`, because the shop sends this count to the client:
+ * a missing, fractional or overflowing count, a pack with no size, a line without a
+ * readable selection, or a custom unit among several lines gives null, never the
+ * placeholder `item.quantity`. Area, length and pages never multiply.
+ */
+export function orderSelectedPieces(order: Pick<Order, "productionItems">): number | null {
+  const items = order.productionItems ?? [];
+  let total = 0;
+  for (const item of items) {
+    const selection = readProductSelection(item);
+    if (!selection || !Number.isSafeInteger(selection.quantity)) return null;
+    if (selection.mode === "unit" && items.length > 1) return null;
+    if (selection.mode === "pack" && !Number.isSafeInteger(selection.packQty)) return null;
+    const pieces = selection.mode === "pack"
+      ? safePositiveProduct(selection.quantity!, selection.packQty!)
+      : selection.quantity!;
+    if (pieces == null || !Number.isSafeInteger(total + pieces)) return null;
+    total += pieces;
+  }
+  return total > 0 ? total : null;
+}
+
+/**
+ * The total the printing progress form starts from. An order with no stored
+ * selection keeps its first line's quantity, as before.
+ */
+export function orderProgressTotal(order: Pick<Order, "productionItems">): number | null {
+  const items = order.productionItems ?? [];
+  // An unreadable selection still marks a preview line, whose `quantity` may be a placeholder.
+  if (items.some((item) => item.productSelection != null)) return orderSelectedPieces(order);
+  return items[0]?.quantity ?? null;
+}
+
 /** Shop's general listing copy on a preview-product line, kept apart from customer choices. */
 export function productListingDescription(item: Pick<ProductionItem, "productSelection">): string | null {
   const selection = readProductSelection(item);
